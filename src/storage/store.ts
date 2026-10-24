@@ -1,0 +1,147 @@
+import { randomUUID } from 'node:crypto';
+import { Database } from './database.ts';
+import { digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
+import { requireThat } from '../errors.ts';
+import { BindingSchema, MessageRowSchema, ReceiptSchema } from '../types/storage.ts';
+import type { Binding } from '../types/storage.ts';
+import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
+import type { Ack, Message, MutationResult, Send } from '../types/protocol.ts';
+
+export class Store {
+  readonly root: string;
+  readonly policy;
+  readonly policyHash: string;
+  readonly database: Database;
+  constructor(root: string) {
+    const [major, minor] = process.versions.node.split('.').map(Number);
+    requireThat(major === 24 && minor >= 9, 'INVALID_REQUEST', 'Manifold requires Node 24.x >=24.9.');
+    this.root = projectRoot(root);
+    this.policy = loadPolicy(this.root);
+    this.policyHash = digest(this.policy);
+    this.database = new Database(this.root, this.policy.projectId, this.policyHash);
+  }
+  private currentPolicy(): void {
+    requireThat(digest(loadPolicy(this.root)) === this.policyHash, 'STALE_POLICY', 'Policy changed; stop and reconcile before reload.');
+  }
+  private guard(binding: Binding): void {
+    BindingSchema.parse(binding);
+    this.currentPolicy();
+    findAgent(this.policy, binding.agentId);
+    requireThat(this.database.get('SELECT id FROM attempts WHERE id=? AND agent=? AND session=? AND ended_at IS NULL',
+      binding.attemptId, binding.agentId, binding.sessionId), 'STALE_ATTEMPT', 'Attempt is no longer the live binding.');
+  }
+  bind(agentId: string, sessionId: string): Binding {
+    const binding = BindingSchema.parse({ agentId, sessionId, attemptId: randomUUID() });
+    return this.database.transaction(() => {
+      this.currentPolicy(); findAgent(this.policy, agentId);
+      requireThat(!this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agentId),
+        'CONFLICT', 'Agent already bound; reconcile its old attempt before retrying.');
+      const active = Number(this.database.get('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL')!.n);
+      requireThat(active < this.policy.maxActiveAttempts, 'LIMIT', 'Active-attempt limit reached.');
+      this.database.run('INSERT INTO attempts(id,agent,session,started_at) VALUES(?,?,?,?)',
+        binding.attemptId, agentId, sessionId, Date.now());
+      return binding;
+    });
+  }
+  // Trusted lifecycle/operator API only; never exposed as a peer tool operation.
+  release(binding: Binding): void {
+    BindingSchema.parse(binding);
+    this.database.run('UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND session=? AND ended_at IS NULL',
+      Date.now(), binding.attemptId, binding.agentId, binding.sessionId);
+  }
+  private replay(actor: string, request: Send | Ack): MutationResult | undefined {
+    const raw = this.database.get('SELECT digest,result FROM operations WHERE actor=? AND request_id=?', actor, request.requestId);
+    if (!raw) return undefined;
+    const receipt = ReceiptSchema.parse(raw);
+    requireThat(receipt.digest === digest(request), 'CONFLICT', 'Request ID already has different canonical input.');
+    return MutationResultSchema.parse(JSON.parse(receipt.result));
+  }
+  private record(actor: string, request: Send | Ack, result: MutationResult): MutationResult {
+    this.database.run('INSERT INTO operations VALUES(?,?,?,?,?)', actor, request.requestId, digest(request),
+      result.messageId, JSON.stringify(result));
+    return result;
+  }
+  private send(binding: Binding, request: Send): MutationResult {
+    return this.database.transaction(() => {
+      this.guard(binding); permitSend(this.policy, binding.agentId, request.to);
+      const replay = this.replay(binding.agentId, request);
+      if (replay) return replay;
+      const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL')!.n);
+      requireThat(pending < 64, 'LIMIT', 'Inbox capacity reached; recipients can still ACK to drain it.');
+      const id = randomUUID();
+      const inserted = this.database.run(
+        'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
+        id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, Date.now());
+      return this.record(binding.agentId, request, { accepted: true, op: 'send', messageId: id, sequence: Number(inserted.lastInsertRowid) });
+    });
+  }
+  private ack(binding: Binding, request: Ack): MutationResult {
+    return this.database.transaction(() => {
+      this.guard(binding);
+      const row = this.database.get('SELECT seq,recipient FROM messages WHERE id=?', request.messageId);
+      requireThat(row?.recipient === binding.agentId, 'DENIED', 'Only the exact message recipient can acknowledge.');
+      const replay = this.replay(binding.agentId, request);
+      if (replay) return replay;
+      this.database.run('UPDATE messages SET processed_at=COALESCE(processed_at,?) WHERE id=?', Date.now(), request.messageId);
+      return this.record(binding.agentId, request, { accepted: true, op: 'ack', messageId: request.messageId, sequence: Number(row.seq) });
+    });
+  }
+  private message(raw: unknown): Message {
+    const row = MessageRowSchema.parse(raw);
+    return MessageSchema.parse({
+      id: row.id, sequence: row.seq, projectId: this.policy.projectId, sender: row.sender,
+      recipient: row.recipient, conversationId: row.conversation, correlationId: row.correlation,
+      body: row.body, kind: 'note', createdAt: row.created_at, publishedAt: row.published_at,
+      observedAt: row.observed_at, processedAt: row.processed_at,
+    });
+  }
+  execute(binding: Binding, input: unknown) {
+    const request = RequestSchema.parse(input);
+    if (request.op === 'send' || request.op === 'ack') {
+      const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
+      const row = this.database.get('SELECT published_at,observed_at,processed_at FROM messages WHERE id=?', result.messageId)!;
+      return { ok: true, result, delivery: { publishedAt: row.published_at, observedAt: row.observed_at, processedAt: row.processed_at } };
+    }
+    this.guard(binding);
+    if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
+      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
+    if (request.op === 'peers') {
+      const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
+        .sort((a, b) => a.id < b.id ? -1 : 1).slice(0, request.limit + 1);
+      return { ok: true, items: ordered.slice(0, request.limit), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null };
+    }
+    const { after, limit } = request;
+    let rows = this.database.all(request.op === 'inbox'
+      ? 'SELECT * FROM messages WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?'
+      : 'SELECT * FROM messages WHERE recipient=? AND seq>? ORDER BY seq LIMIT ?', binding.agentId, after, limit + 1);
+    if (request.op === 'history') {
+      // Both participant indexes fetch bounded windows; never sort all retained history.
+      rows = rows.concat(this.database.all(
+        'SELECT * FROM messages WHERE sender=? AND seq>? ORDER BY seq LIMIT ?', binding.agentId, after, limit + 1));
+      rows = [...new Map(rows.map(row => [row.seq, row])).values()].sort((a, b) => Number(a.seq) - Number(b.seq)).slice(0, limit + 1);
+    }
+    const items = rows.slice(0, limit).map(row => this.message(row));
+    return { ok: true, items, next: rows.length > limit ? items[items.length - 1].sequence : null };
+  }
+  observe(binding: Binding): void {
+    this.database.transaction(() => {
+      this.guard(binding);
+      const rows = this.database.all('SELECT id FROM messages WHERE recipient=? AND observed_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20', binding.agentId);
+      for (const row of rows) this.database.run('UPDATE messages SET observed_at=? WHERE id=?', Date.now(), row.id!);
+    });
+  }
+  outbox(binding: Binding): Message[] {
+    this.guard(binding);
+    return this.database.all('SELECT * FROM messages WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20', binding.agentId)
+      .map(row => this.message(row));
+  }
+  published(binding: Binding, messageIds: string[]): void {
+    requireThat(messageIds.length <= 20, 'LIMIT', 'Publication batch exceeds 20.');
+    this.database.transaction(() => {
+      this.guard(binding);
+      for (const id of messageIds) this.database.run(
+        'UPDATE messages SET published_at=COALESCE(published_at,?) WHERE id=? AND sender=?', Date.now(), id, binding.agentId);
+    });
+  }
+  close(): void { this.database.close(); }
+}

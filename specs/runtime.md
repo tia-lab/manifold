@@ -2,7 +2,8 @@
 
 Status: proposed v1 technical contract. D3-D7 in the [decision register](README.md)
 must be resolved for affected implementation. The product scope is defined in
-[product.md](product.md); no software described here exists yet.
+[product.md](product.md). The authorized first slice is frozen in
+[communication.md](communication.md); later operations remain proposed.
 
 ## R1. Execution and identity
 
@@ -22,19 +23,19 @@ uncertain old attempt before activating a replacement with write authority.
 
 ## R2. Minimal authoritative records
 
-| Record | Required meaning |
-| --- | --- |
-| Project/policy binding | Stable ID, canonical root, validated manifest digest and schema version |
-| Team/agent | Stable identity, role/team, reporting parent and permitted creation provenance |
-| Attempt | Logical agent, Pi session/pane mapping, current binding and observed lifecycle |
-| Message | Stable ID, project/conversation, sender/recipient, body/kind, correlation, assigned sequence |
-| Operation receipt | Actor-scoped request ID, canonical request digest, accepted result |
-| Notification intent | Message/recipient reference, publication attempts/outcome; recoverable after commit |
-| Receipt | Recipient's observed/processed outcomes, distinct from publication |
-| Feature reference | Content path/digest, runtime state/order, decision and blocker references |
-| Assignment | Feature revision, parent, accountable parties, scope/resources, current attempt and phase references |
-| Resource claim | Assignment/attempt, declared path or shared resource, acquisition/release outcome |
-| Creation intent | Stable request, allowed launch profile, logical identity and reconciled launch outcome |
+| Record                 | Required meaning                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| Project/policy binding | Stable ID, canonical root, validated manifest digest and schema version                              |
+| Team/agent             | Stable identity, role/team, reporting parent and permitted creation provenance                       |
+| Attempt                | Logical agent, Pi session/pane mapping, current binding and observed lifecycle                       |
+| Message                | Stable ID, project/conversation, sender/recipient, body/kind, correlation, assigned sequence         |
+| Operation receipt      | Actor-scoped request ID, canonical request digest, accepted result                                   |
+| Notification intent    | Message/recipient reference, publication attempts/outcome; recoverable after commit                  |
+| Receipt                | Recipient's observed/processed outcomes, distinct from publication                                   |
+| Feature reference      | Content path/digest, runtime state/order, decision and blocker references                            |
+| Assignment             | Feature revision, parent, accountable parties, scope/resources, current attempt and phase references |
+| Resource claim         | Assignment/attempt, declared path or shared resource, acquisition/release outcome                    |
+| Creation intent        | Stable request, allowed launch profile, logical identity and reconciled launch outcome               |
 
 Implementation may combine tables where constraints remain explicit. Do not add a
 second event store, vector database, separate daemon or generic event-sourcing layer.
@@ -48,13 +49,13 @@ One native Pi tool, proposed name `manifold`, exposes a strict discriminated `op
 It uses the bound identity; callers cannot supply another sender/role to impersonate.
 Unknown operations/fields, invalid IDs and unsafe paths reject before effects.
 
-| Operation group | Proposed operations and required purpose |
-| --- | --- |
-| Discover/read | `status`, `peers`, `inbox`, `history`, `tasks`, `features`: bounded current state and canonical targets |
-| Communicate | `send`: recipient/body/correlation; `ack`: exact message after processing |
-| Feature work | `feature.record`: bind/refine a current feature; `feature.question`: correlated unresolved question; `feature.order`: update owner-authorized ordering; `feature.transition`: checked state/revision |
-| Delegate | `assign`: exact ready feature/scope and assignee; `create`: permitted logical team/agent intent |
-| Task handshake | `report`, `finalize`, `complete`, `fail`: exact assignment, revision and evidence/body |
+| Operation group | Proposed operations and required purpose                                                                                                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover/read   | `status`, `peers`, `inbox`, `history`, `tasks`, `features`: bounded current state and canonical targets                                                                                              |
+| Communicate     | `send`: recipient/body/correlation; `ack`: exact message after processing                                                                                                                            |
+| Feature work    | `feature.record`: bind/refine a current feature; `feature.question`: correlated unresolved question; `feature.order`: update owner-authorized ordering; `feature.transition`: checked state/revision |
+| Delegate        | `assign`: exact ready feature/scope and assignee; `create`: permitted logical team/agent intent                                                                                                      |
+| Task handshake  | `report`, `finalize`, `complete`, `fail`: exact assignment, revision and evidence/body                                                                                                               |
 
 These operation names are draft public contracts, not separate tools or existing
 commands. Runtime schemas must enumerate each operation's exact fields before code.
@@ -143,14 +144,14 @@ Atomically record the assignment and exclusive conflicting claims. A worker may
 receive communication while its single incoming execution assignment remains active.
 Nested assignments reference their parent; the reporting/assignment graph is acyclic.
 
-| Phase | Authorized actor and required condition |
-| --- | --- |
-| Assigned | Accountable assigner records exact goal/scope and recipient |
-| Reported | Assignee records final result/evidence after required subordinate reports are resolved; acknowledges assignment |
-| Finalized | Assigner records acceptance or in-scope change decision against that report; acknowledges report |
-| Completion sent | Assignee records that final decision and required subordinate completion; acknowledges decision |
-| Completed | Assigner acknowledges the completion message; release claims only after a safe execution boundary |
-| Failed/cancelled | Explicit accountable decision, retained reason/effects and reconciliation of descendant/attempt ownership |
+| Phase            | Authorized actor and required condition                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| Assigned         | Accountable assigner records exact goal/scope and recipient                                                     |
+| Reported         | Assignee records final result/evidence after required subordinate reports are resolved; acknowledges assignment |
+| Finalized        | Assigner records acceptance or in-scope change decision against that report; acknowledges report                |
+| Completion sent  | Assignee records that final decision and required subordinate completion; acknowledges decision                 |
+| Completed        | Assigner acknowledges the completion message; release claims only after a safe execution boundary               |
+| Failed/cancelled | Explicit accountable decision, retained reason/effects and reconciliation of descendant/attempt ownership       |
 
 An in-scope rework decision records a new linked report cycle; it does not overwrite
 the old report or blindly replay its external effects. Changed feature meaning needs
@@ -193,15 +194,15 @@ These settings are design choices, not measured power-loss durability evidence.
 
 Proposed initial finite limits, validated at activation and acceptance:
 
-| Limit | Default / contract |
-| --- | --- |
-| Active execution attempts | 8 per project; configurable 1..64 |
-| Pending unprocessed messages | 64 per project; reject before accepting overflow |
-| Serialized message body | 64 KiB UTF-8; reject, never truncate |
-| Read page | 20 default, 1..50; stable continuation cursor |
-| SQLite busy wait | 5 seconds; explicit failure/retry hint on exhaustion |
-| NATS reconnect | Backoff 1..30 seconds with bounded jitter |
-| Durable reconciliation | 1 second target while active; no latency guarantee |
+| Limit                        | Default / contract                                   |
+| ---------------------------- | ---------------------------------------------------- |
+| Active execution attempts    | 8 per project; configurable 1..64                    |
+| Pending unprocessed messages | 64 per project; reject before accepting overflow     |
+| Serialized message body      | 64 KiB UTF-8; reject, never truncate                 |
+| Read page                    | 20 default, 1..50; stable continuation cursor        |
+| SQLite busy wait             | 5 seconds; explicit failure/retry hint on exhaustion |
+| NATS reconnect               | Backoff 1..30 seconds with bounded jitter            |
+| Durable reconciliation       | 1 second target while active; no latency guarantee   |
 
 Outstanding attention is coalesced independently of inbox size. Historical agents
 do not count as live attempts, but retained identities are never reused as new agents.

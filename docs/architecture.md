@@ -1,6 +1,6 @@
 # Manifold architecture
 
-Status: proposed v1, documentation only. Normative behavior belongs in
+Status: slice 1 authorized; later components remain proposed. Normative behavior belongs in
 [product](../specs/product.md) and [runtime](../specs/runtime.md).
 
 ## 1. Boundary
@@ -56,8 +56,10 @@ are runtime identities. No UI owns a second scheduler state machine.
 
 ## 3. Proposed maintained source organization
 
-Names are an implementation plan, not existing files. Create only modules required
-by the first approved slice; no empty scaffolding.
+The full maintained layout is in [specs/structure.md](../specs/structure.md).
+Follow [specs/engineering.md](../specs/engineering.md): Zod/types in `src/types/`,
+policy in `src/policy.ts`, SQLite in `src/storage/`, safe errors in `src/errors.ts`.
+Later components below are plans, not empty files to create now.
 
 ```text
 src/

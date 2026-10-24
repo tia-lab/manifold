@@ -1,0 +1,8 @@
+.pi/fabric
+node_modules/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.pi/manifold/state/
+coverage/
+*.tsbuildinfo

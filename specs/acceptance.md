@@ -1,10 +1,45 @@
 # Acceptance ledger and delivery sequence
 
-Status: **specified, not implemented or executed**. No check below is marked passed.
+Status: **initial slice-1 code written; runtime acceptance remains pending**.
+No full acceptance scenario below is marked passed.
 Every implementation claim must name its scenario, command, inputs, observed result
 and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
 
 ## Requirement ledger
+
+### Current execution checkpoint
+
+- Executed: `npm install --ignore-scripts --no-audit --no-fund
+  --registry=https://registry.npmjs.org` succeeded, adding 9 packages. No install
+  lifecycle scripts, broker startup, or schema/model execution was implied.
+- Earlier isolated bundled-jiti/SQLite probe passed commit/rollback/constraints on
+  Node 24.9.0 / SQLite 3.50.4; experimental warning retained. Not a Pi/NATS test.
+- Docker metadata and `ss -ltn` found `mathilde-nats-dev`, `nats:2.10-alpine`,
+  reported Up 4 months; loopback 4222/8222 listeners observed. No configuration,
+  credential, log inspection or broker connection occurred during discovery.
+- Pending: host Pi/typebox development type resolution, deterministic suite,
+  benchmark, actual hint delivery/recovery and real Pi integration. No passing
+  runtime result is inferred from the initial source or from agent readiness.
+
+### Owner-authorized Herdr validation intents
+
+Exactly two independent Pi sessions in caller workspace/tab `w5` / `w5:t8`, split
+from caller pane `w5:pT`, preserving focus and unrelated existing pane `w5:pV`.
+Native Herdr Pi profile; current public provider/model
+`openai-codex/gpt-6.1-sol`, medium thinking, offline startup checks. No subdelegation.
+This is operator validation, not proof of implemented Manifold automated staffing.
+
+| Intent / name | Scope | Launch state |
+| --- | --- | --- |
+| validation-storage-1 / manifold-storage-check | Read-only source; own temp fixtures; schema, durable messaging/retry/limits/recovery, peer-type diagnostics | Shell pane `w5:pX` created; Pi not yet started |
+| validation-nats-1 / manifold-nats-check | Read-only source; own temp fixtures; actual client/pump traffic only on a fresh random test project namespace at 127.0.0.1:4222 | Shell pane `w5:pY` created; Pi not yet started |
+
+Do not read secrets, change auth, inspect other subjects, use JetStream, restart the
+shared broker, or mutate existing projects/databases. An auth failure blocks the
+live test; do not guess credentials. Parent is the sole repository writer and will
+not alter source during these probes. Workers report exact commands, source hashes,
+observed outcomes and limitations; failed/uncertain launch is reconciled, not retried
+blindly. Both tests may fail on the unfinished implementation; report, do not mask.
 
 | ID | Required behavior | Contract | Smallest meaningful probe |
 | --- | --- | --- | --- |

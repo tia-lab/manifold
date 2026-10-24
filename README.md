@@ -5,10 +5,14 @@ Herdr**, using **NATS and durable local state** for asynchronous cooperation.
 
 ## Status
 
-**Documentation baseline; implementation has not started.** The owner authorized
-these documents, not dependency installation, agent launches or implementation.
-The specifications distinguish agreed product requirements from proposed technical
-contracts and unresolved implementation decisions.
+**Slice 1 has an initial implementation; behavioral acceptance is pending.**
+Zod/types, policy checks, SQLite messaging/retries, the NATS adapter and native Pi
+tool are written; pinned project dependencies are installed. Host Pi/typebox type
+resolution remains an open development diagnostic. Tests/benchmarks are not yet
+accepted. The owner authorized two read-only Pi validation agents in Herdr and
+bounded traffic on the existing NATS broker, not service changes or deployment.
+See [engineering](specs/engineering.md), [full layout](specs/structure.md) and the
+[first-slice contract](specs/communication.md).
 
 ## Purpose
 
@@ -56,6 +60,11 @@ The host is responsible for credentials and process authorization. Manifold is
 not an OS sandbox, authenticated multi-user service or correctness oracle.
 
 ## Read next
+
+New agents start with the
+[Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md), or invoke
+`/skill:manifold-onboard` in a trusted Pi session rooted in this repository.
+It carries the discussion's intent, actual preflight evidence and next-step boundaries.
 
 1. [AGENTS.md](AGENTS.md): repository working rules and current authorization.
 2. [Specification index](specs/README.md): status, decisions and reading order.

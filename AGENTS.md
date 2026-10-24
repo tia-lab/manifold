@@ -2,14 +2,24 @@
 
 ## Read and scope
 
+Fresh or resumed agents first load the
+[Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md)
+(`/skill:manifold-onboard` in Pi).
+
 Read [README.md](README.md), [specs/README.md](specs/README.md), the relevant
 specification and [docs/architecture.md](docs/architecture.md) before affected work.
 Read the current files again after resuming; do not rely solely on conversation
 summaries. Follow actual owner instructions and preserve unrelated edits.
 
-**Current authorization: documentation only.** Implementation, installation,
-broker startup, paid model calls, worker/pane launches and service configuration
-changes require subsequent owner authorization. Updating this file does not grant it.
+**Checkpoint: owner-authorized specification updates and slice-1 implementation.**
+The live owner requested the full repository layout, dedicated Zod/types modules,
+semantic small files (maximum 700 lines) and performance-conscious implementation.
+Scope includes normal project dependency installation and local storage tests.
+The owner additionally authorized exactly two independent local Pi validation agents
+in new Herdr panes and bounded test traffic to the existing loopback NATS broker.
+Their repository access is read-only; scratch fixtures stay in their own temporary
+directories. No further delegation, broker startup/restart, service changes,
+deployment or later feature/team slices. Updating this file grants no new scope.
 Do not commit, push, deploy or activate a different project without permission.
 
 The initial repository root is `/home/tia/_DEV/AI/manifold` (currently resolving
@@ -42,7 +52,9 @@ If tools deny the target, stop and correct host rooting; do not bypass the denia
    not become competing copies of feature requirements or coordination state.
 4. Keep implementation write boundaries explicit; parallel agents do not receive
    permission to edit overlapping paths merely because they have separate panes.
-5. Maintain acceptance coverage in [specs/acceptance.md](specs/acceptance.md).
+5. Follow [specs/engineering.md](specs/engineering.md): semantic modules, Zod/types,
+   at most 700 lines per file and measured critical paths.
+   Maintain acceptance coverage in [specs/acceptance.md](specs/acceptance.md).
    Add the smallest meaningful regression check, including failure/recovery paths.
    Test narrowly first; a build alone is not behavioral acceptance.
 6. Label documented, source-inspected, proposed, executed and untested evidence.
