@@ -26,6 +26,7 @@ export function safePath(root: string, path: string): string {
     try {
       const stat = lstatSync(current);
       requireThat(!stat.isSymbolicLink(), 'DENIED', 'Symlinks in policy/state paths are not allowed.');
+      requireThat(stat.isDirectory() || stat.isFile(), 'DENIED', 'Policy/state paths must be regular files or directories.');
       requireThat(current === target || stat.isDirectory(), 'DENIED', 'Invalid state path.');
     } catch (error) {
       if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;

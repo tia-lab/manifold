@@ -1,13 +1,132 @@
 # Acceptance ledger and delivery sequence
 
-Status: **initial slice-1 code written; runtime acceptance remains pending**.
-No full acceptance scenario below is marked passed.
+Status: **bounded live Main + two-Pi relay/offline/busy experiment passed**.
+Full S1-S5 acceptance remains incomplete; the current run covers only the
+communication and idle/busy attention portions detailed below.
 Every implementation claim must name its scenario, command, inputs, observed result
 and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
 
 ## Requirement ledger
 
-### Current execution checkpoint
+### Verified communication prerequisites (current)
+
+- `npm run check`: strict TypeScript against installed Pi/typebox and all maintained
+  files <=700 lines passed. The prior missing-peer/implicit-any errors are resolved
+  by local ignored links to the existing host SDK, not duplicated runtime packages.
+- `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test`: **18 passed, 0 failed, 0
+  skipped**, 539.795443 ms observed. Covers strict native schema, atomic storage,
+  retries/ACK drain, post-commit metadata failure, corrupt receipts, unsafe paths,
+  contention, native attention adapter and real NATS hint/flush/reconciliation.
+- The final provider-schema adjustment was then checked with `npm run check` and
+  `node --test tests/boundaries.test.ts`: all 5 affected cases passed. The provider
+  schema is a derived object root; Zod enforces exact per-operation arguments.
+- Native loading: `pi --offline --no-extensions --no-skills -e
+  /media/Development/AI/manifold/src/extension.ts --help` exited 0 and registered
+  both custom flags without starting a session/model. No current source diagnostics
+  remained; LSP silent-on-clean limitations are distinct from the full tsc pass.
+- `npm run bench`: 200 retained messages/samples; local send median 0.731383 ms,
+  p95 1.479322 ms; idle reconciliation mean 0.11087908 ms. Hardware-local WAL/FULL
+  observations, not throughput/power-loss guarantees. SQLite warning retained.
+- Remaining unproven: live pause/switch/fork cases, broader notification-storm and
+  cancellation coverage, broker-outage reconnection under sustained load,
+  machine-power-loss effects and the later feature/assignment/staffing product.
+
+### Live three-session communication probe (current run)
+
+Owner authorized Main plus exactly two independent low-reasoning Pi sessions,
+communication only, including a busy-recipient scenario. Fresh ignored root:
+`.pi/manifold/experiments/communication-Q1g7ZA`; nonce
+`a7ea6fdc-176e-46cb-b1f0-0475bbc06dfe`. Actual Main session
+`01a16e87-b6f9-76f4-b883-32d1d371d356` in `w9:p1` is bound as human using
+`/manifold-activate`; native status reports connected. New panes alpha `w9:p2`,
+beta `w9:p3`; focus preserved. No existing Manifold agents were live.
+
+Executed: native `herdr agent start` for `manifold-alpha-a7ea6f` and
+`manifold-beta-a7ea6f`, openai-codex/gpt-6.1-sol, `--thinking low`, only
+Manifold extension/tool. Three distinct Pi bindings observed. Main sent seq 1
+before alpha launch; acceptance returned with all delivery timestamps null.
+Alpha recovered/ACKed it through custom attention. After one bounded operator
+protocol per participant, seq 2..4 completed alpha -> beta -> alpha -> human;
+Main fetched/ACKed seq 4 through its actual native tool. No parent body relay.
+
+Busy probe: `herdr agent wait manifold-alpha-a7ea6f --until working` observed
+alpha working at 1792858752692; seq 5 was accepted at 1792858752866 while alpha
+produced a bounded arithmetic list. Pane evidence shows `ARITHMETIC_DONE`, then
+custom notice revision 5, native inbox fetch, reply and exact ACK. Idle beta
+independently handled seq 6. Main's real tool was busy from 1792858752883 to
+1792858772887; both replies seq 7/8 were published and observed inside that
+interval and remained unprocessed. Native Main status: pending=2,
+pendingRevision=8, announcedRevision=0, not paused. After Main settled, one actual
+custom revision-8 notice woke Main; native status then reported announcedRevision=8.
+Main fetched both bodies through its bound tool and ACKed them explicitly with
+`main-beta-busy-ack` and `main-alpha-busy-ack`. After a bounded three-second check,
+pending=0, pendingRevision=0, announcedRevision=8, transport connected; both
+worker agents were idle. No polling inference or manual reply relay was used.
+
+Read-only `node scripts/experiment.ts inspect <root>` and Herdr pane snapshots
+are retained in ignored `<root>/relay-busy-evidence.txt`; final durable snapshot
+is `<root>/final-state.json`. Executed `node --input-type=module -e <assertions>
+<root>` against that snapshot: PASS for exact eight-message route/nonce/order,
+eight publication/observation/processing timestamps, 17 operation receipts, three
+distinct real Pi session IDs, both Main replies arriving during its tool and both
+Main ACKs after the tool. All eight rows processed; no pending mail. Git ignore
+checks passed for both evidence files; runtime databases remain in the ignored run.
+Alpha initially made one invalid
+schema request, safely rejected; it recovered without code changes. Its first
+generic offline ACK preceded protocol setup; later protocol ACK adds a second
+distinct receipt for that same row, not a second message. No coding assignments,
+extra agents, broker changes or source edits during traffic. Publication and
+processing are separate observed facts; SQLite reconciliation can observe a row
+before its recorded publication, so this is not proof of exclusively hint-driven
+delivery. Only documentation was updated; no implementation fixes were needed.
+Pause/switch/fork, exactly-once effects and full S3 remain unproven.
+
+### Actual communication experiment intent (historical handoff)
+
+The owner subsequently requested the two participants also communicate with the
+actual Main Pi session and explicitly required **low reasoning** for both. The
+new isolated root is `.pi/manifold/experiments/communication-qCiMSZ`, project
+`experiment_2c699576-1059-4a03-86ea-c17bc3315bff`; identities human (Main), alpha,
+beta, maximum three bindings. Two existing right-hand experiment panes are
+`w5:p0` and `w5:p11`; caller moved to `w5:pV`. New native names are
+`manifold-alpha-2c6995` and `manifold-beta-2c6995`; only the actual manifold tool is
+enabled. Both use the observed host model openai-codex/gpt-6.1-sol, thinking low.
+Main operator activation is implemented and focused type/adapter checks passed;
+Main must reload the local extension and bind itself, never be impersonated by
+a standalone script. Launch readiness, message exchange and acceptance remain
+separate facts. No results are claimed until observed.
+
+Owner instruction: finish the communication path, then launch the experiment.
+Earlier validation-agent assignments were explicitly the wrong experiment and were
+stopped; those agents/panes were absent on subsequent Herdr reconciliation. Their
+launch/working status is not accepted as communication evidence.
+
+- Isolated ignored root: `.pi/manifold/experiments/communication-4Qg6mA`.
+- Project `experiment_3402ac9e-4a96-4b20-80dd-cb67d2da9c7c`;
+  test nonce `3402ac9e-4a96-4b20-80dd-cb67d2da9c7c`.
+- Exactly two new native Pi sessions: `manifold-alpha-3402ac` (human) and
+  `manifold-beta-3402ac` (worker), same current repo cwd, same explicit experiment
+  root and existing loopback broker. Parent source is frozen during the exchange.
+- Explicit communication-only profile: `--no-extensions --no-skills -e
+  <repo>/src/extension.ts --skill <repo>/skills/manifold/SKILL.md --tools manifold`,
+  operator-approved project trust for this verified repo, host-only identity/root,
+  and the current public provider/model. This intentionally loads only Manifold,
+  not Fabric/subagent/coding tools; it is not an execution-mode fallback after a
+  failed governed workflow. No global settings/trust store changes.
+- Alpha receives one initial operator instruction to send PING while beta is
+  offline. Only after durable acceptance is observed is beta started. Beta must
+  wake from actual custom inbox attention, fetch via native tool, send PONG and
+  ACK PING. Alpha must automatically wake, fetch PONG and ACK it. No parent relay,
+  terminal-injected peer body, implementation assignment, polling inference or
+  synchronous child-response simulation is allowed.
+- Success requires two immutable message rows with the exact nonce, four durable
+  send/ACK receipts and two distinct real Pi bindings, plus native custom-message/
+  tool evidence. NATS publication/SQLite recovery/model processing are reported as
+  separate observed facts. Presence/ready/working alone is not a pass.
+- Pane/process IDs and actual outcomes are pending; uncertain launch or auth/model
+  failure is inspected on the original session, not replaced or blindly retried.
+
+### Initial implementation checkpoint (historical)
 
 - Executed: `npm install --ignore-scripts --no-audit --no-fund
   --registry=https://registry.npmjs.org` succeeded, adding 9 packages. No install
@@ -21,7 +140,7 @@ and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
   benchmark, actual hint delivery/recovery and real Pi integration. No passing
   runtime result is inferred from the initial source or from agent readiness.
 
-### Owner-authorized Herdr validation intents
+### Mistaken validation-agent intents (stopped, historical)
 
 Exactly two independent Pi sessions in caller workspace/tab `w5` / `w5:t8`, split
 from caller pane `w5:pT`, preserving focus and unrelated existing pane `w5:pV`.

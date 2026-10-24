@@ -15,6 +15,7 @@ manifold/
     skills/manifold-onboard/SKILL.md continuation guide (historical evidence)
     manifold/manifest.json          [adopter-owned] project policy
     manifold/state/manifold.sqlite  [ignored] canonical SQLite (+ WAL/SHM)
+    manifold/experiments/<run>/     [ignored] isolated communication test inputs/state
   specs/
     README.md                       index/decisions
     product.md                      roles/authority/feature meaning
@@ -32,6 +33,7 @@ manifold/
       policy.ts                     Zod manifest/connection schemas and types
       protocol.ts                   Zod operations/messages/results and types
       storage.ts                    internal binding/storage boundary types
+      sessions.ts                   attention status and host callback types
     policy.ts                       canonical paths/manifest/routes
     errors.ts                       safe error classification
     storage/
@@ -40,7 +42,7 @@ manifold/
       store.ts                      binding/messages/retries/reconciliation
     transport.ts                    actual Core NATS client/background pump
     extension.ts                    native tool/activation/owned cleanup
-    sessions.ts                     [later] idle/busy/paused attention
+    sessions.ts                     coalesced idle/busy/paused attention
     herdr.ts                        [later] authorized launch/reconciliation
     coordination.ts                 [later] assignments/claims/completion
     features.ts                     [later] feature revision/owner authority
@@ -49,9 +51,13 @@ manifold/
   scripts/
     check.ts                        host-SDK type/size/layout checks
     bench.ts                        repeatable durable communication timings
+    experiment.ts                   prepare/inspect/wait for actual communication fixture
   tests/
     communication.test.ts           messages/retries/limits/binding/recovery
     boundaries.test.ts              schemas/paths/errors/package lifecycle
+    sessions.test.ts                idle/busy/cancelled/failed wake-up regression
+    transport.test.ts               opt-in real Core NATS publication/reconciliation
+    helpers.ts                      test-owned temporary project fixtures
     concurrency.test.ts             separate storage-process contention
     workers/storage.ts              storage-only process probe
 ```

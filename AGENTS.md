@@ -15,10 +15,12 @@ summaries. Follow actual owner instructions and preserve unrelated edits.
 The live owner requested the full repository layout, dedicated Zod/types modules,
 semantic small files (maximum 700 lines) and performance-conscious implementation.
 Scope includes normal project dependency installation and local storage tests.
-The owner additionally authorized exactly two independent local Pi validation agents
-in new Herdr panes and bounded test traffic to the existing loopback NATS broker.
-Their repository access is read-only; scratch fixtures stay in their own temporary
-directories. No further delegation, broker startup/restart, service changes,
+The owner corrected the earlier mistaken general-validation delegation and stopped
+it. The live assignment is to finish and verify the communication path directly,
+including safe Pi attention, THEN launch exactly two independent Pi sessions in
+Herdr to exchange messages through the actual Manifold tool. Those sessions do no
+coding or general project validation. Bounded isolated traffic on the existing
+loopback NATS broker is authorized. No broker startup/restart, service changes,
 deployment or later feature/team slices. Updating this file grants no new scope.
 Do not commit, push, deploy or activate a different project without permission.
 

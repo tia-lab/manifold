@@ -1,12 +1,13 @@
 # Slice 1 — durable communication contract
 
 Frozen under the live owner assignment; refines R1-R4/R7-R8 without weakening
-[runtime.md](runtime.md). Later feature/assignment/model-attention operations deny.
+[runtime.md](runtime.md). Later feature/assignment operations deny. Safe Pi
+attention is now required before the two-session communication experiment.
 
 ## Activation and policy
 
 One native `manifold` tool and shared skill, declared by the Pi package. Zod and
-@ nats-io/transport-node 3.4.0 (without the space) are runtime dependencies.
+`@nats-io/transport-node@3.4.0` are runtime dependencies.
 Node 24.x >=24.9, host Pi API and built-in SQLite are prerequisites. Inspected
 Pi 0.86.1/Node 24.9.0/SQLite 3.50.4: isolated bundled-jiti transaction/constraint
 probe passed, experimental warning retained. This is not live Pi/NATS acceptance.
@@ -16,6 +17,9 @@ a trusted project's `.pi/manifold/manifest.json` on session_start. No flag means
 inactive. Idempotent shutdown closes only owned timer/client/binding. No models,
 panes or brokers are launched. Crash bindings stay blocked until a trusted operator
 reconciles the exact old attempt; no timeout/heartbeat grants takeover.
+An optional host-only `--manifold-root <path>` selects the canonical manifest owner
+without changing Pi's cwd. Peer/tool input cannot select or change it. Operator
+approval covers that selected project, not arbitrary peer-suggested directories.
 
 Strict version-1 manifest (communication subset, not the full future manifest):
 - `version:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).
@@ -75,7 +79,19 @@ Indexed pending queries must not scan retained history. Real client flush preced
 recording publication, never processing. Connect/flush each bounded to 2 seconds;
 reconnect delay 1..30 seconds including jitter. Broker absence reports degradation
 while durable SQLite operations continue. No fabricated success; callbacks contain
-errors, shutdown prevents resurrection. No model wake-up in this slice.
+errors, shutdown prevents resurrection.
+
+## Safe model attention
+
+The background pump passes only SQLite's pending-inbox revision to the Pi adapter.
+Idle sessions receive one trusted metadata-only custom follow-up with triggerTurn.
+Peer bodies are fetched through the tool, never injected as owner input. Busy
+sessions defer the follow-up until agent_settled, allowing cancellation to suppress
+it before another turn starts. Repeats/reconnects at the same revision cause no
+new turns; unacknowledged old mail cannot create a polling inference loop.
+Escape/Ctrl-C, aborted runs and `/manifold-pause` suppress attention until explicit
+`/manifold-resume` or fresh activation. Failed attention pauses instead of spinning.
+Shutdown/switch stops old callbacks before resource cleanup/rebind.
 
 SQLite: WAL, foreign keys, FULL sync, 5-second busy timeout, cached statements and
 database ordering. Synchronous contention may block the event loop up to 5 seconds;

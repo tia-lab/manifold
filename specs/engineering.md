@@ -5,6 +5,8 @@
   splits, compressed code to game the limit, empty scaffolding or speculative layers.
 - Zod schemas and shared inferred types belong in semantic `src/types/` modules.
   Infer with `z.infer`; derive Pi JSON Schema, do not maintain duplicate models.
+  The provider-facing schema has an object root derived from the Zod variant fields;
+  authoritative Zod parsing still rejects cross-operation fields/missing arguments.
 - Separate policy, storage, transport and Pi lifecycle. Types import no runtime
   implementation. Use standard facilities before adding dependencies.
 - Pin dependencies. npm/git Pi installation installs runtime dependencies. Pi and

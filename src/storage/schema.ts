@@ -1,4 +1,10 @@
 export const SCHEMA_VERSION = 1;
+// Force the bounded partial indexes: SQLite may otherwise choose retained history.
+export const INBOX_QUERY = 'SELECT * FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?';
+export const OUTBOX_QUERY = 'SELECT * FROM messages INDEXED BY outbox_pending WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
+export const OBSERVATION_QUERY = 'SELECT id FROM messages INDEXED BY observation_pending WHERE recipient=? AND observed_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
+export const REVISION_QUERY = 'SELECT MAX(seq) AS revision FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL';
+export const COUNT_QUERY = 'SELECT COUNT(*) AS n FROM messages INDEXED BY pending_count WHERE processed_at IS NULL';
 export const SCHEMA = `
 CREATE TABLE metadata (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),

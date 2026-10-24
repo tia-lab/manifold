@@ -18,5 +18,9 @@ results before retrying external effects. A stale binding or changed policy bloc
 work; do not steal another attempt or infer takeover from a timeout. Unknown feature,
 assignment and creation operations are unavailable in the first slice.
 
-No model attention/pane staffing is implemented yet. Operator configuration and
-credentials stay host-side; never put secret values in manifests, messages or logs.
+The listener wakes idle sessions with trusted inbox metadata and defers busy-session
+attention until safe settlement. Peer bodies still come only through the tool.
+Escape/Ctrl-C or `/manifold-pause` pauses attention; `/manifold-resume` explicitly
+resumes it. Repeated hints/unread mail alone never require polling model turns.
+Pane staffing is not automated. Operator configuration/credentials stay host-side;
+never put secret values in manifests, messages or logs.

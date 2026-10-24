@@ -32,6 +32,29 @@ export const MessageSchema = z.strictObject({
   observedAt: z.number().nullable(), processedAt: z.number().nullable(),
 });
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
+export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable() });
+export const MutationEnvelopeSchema = z.object({ ok: z.literal(true), result: MutationResultSchema,
+  delivery: z.union([
+    z.strictObject({ publishedAt: z.number().nullable(), observedAt: z.number().nullable(), processedAt: z.number().nullable() }),
+    z.strictObject({ unavailable: z.literal(true) }),
+  ]),
+});
+// Providers require an object root, not a top-level anyOf. Derive its field union
+// from Zod variants; Zod still enforces exact per-operation fields and byte limits.
+const variants = RequestSchema.options.map(option => z.toJSONSchema(option, { target: 'draft-7', io: 'input' }));
+const fields = new Map<string, unknown[]>();
+for (const variant of variants) for (const [name, schema] of Object.entries(variant.properties ?? {})) {
+  const choices = fields.get(name) ?? [];
+  if (!choices.some(choice => JSON.stringify(choice) === JSON.stringify(schema))) choices.push(schema);
+  fields.set(name, choices);
+}
+export const toolParameters = {
+  type: 'object', additionalProperties: false, required: ['op'],
+  properties: {
+    ...Object.fromEntries([...fields].map(([name, choices]) => [name, choices.length === 1 ? choices[0] : { anyOf: choices }])),
+    op: { type: 'string', enum: RequestSchema.options.map(option => option.shape.op.value) },
+  },
+};
 export type Request = z.infer<typeof RequestSchema>;
 export type Send = z.infer<typeof SendSchema>;
 export type Ack = z.infer<typeof AckSchema>;

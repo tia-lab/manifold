@@ -6,8 +6,8 @@ import type { ConnectionProfile } from './types/policy.ts';
 import { Store } from './storage/store.ts';
 import { ManifoldError, requireThat } from './errors.ts';
 
-export function connectionOptions(profile: ConnectionProfile): NodeConnectionOptions {
-  const value = process.env[profile.serversEnv];
+export function connectionOptions(profile: ConnectionProfile, serverOverride?: string): NodeConnectionOptions {
+  const value = serverOverride ?? process.env[profile.serversEnv];
   requireThat(value && value.length <= 32768, 'TRANSPORT_DEGRADED', 'Host server reference is missing/invalid.');
   const servers = value.split(',').map(s => s.trim());
   requireThat(servers.length <= 8 && servers.every(s => {
@@ -41,7 +41,11 @@ export class NotificationPump {
   private nextConnect = 0;
   readonly store: Store;
   readonly binding: Binding;
-  constructor(store: Store, binding: Binding) { this.store = store; this.binding = binding; }
+  private onInbox: (revision: number) => void;
+  private servers?: string;
+  constructor(store: Store, binding: Binding, onInbox: (revision: number) => void = () => {}, servers?: string) {
+    this.store = store; this.binding = binding; this.onInbox = onInbox; this.servers = servers;
+  }
   start(): void {
     requireThat(!this.timer && !this.stopping, 'CONFLICT', 'Pump cannot be started twice or after shutdown.');
     this.timer = setInterval(() => { this.hintQueued = false; this.tick(); }, 1000);
@@ -53,11 +57,11 @@ export class NotificationPump {
       .finally(() => { this.flight = undefined; });
   }
   private async run(): Promise<void> {
-    this.store.observe(this.binding);
+    this.onInbox(this.store.observe(this.binding));
     if (!this.connection || this.connection.isClosed()) {
       if (Date.now() < this.nextConnect) return;
       try {
-        const options = connectionOptions(this.store.policy.connection);
+        const options = connectionOptions(this.store.policy.connection, this.servers);
         options.reconnectDelayHandler = () => Math.min(30000, 1000 * 2 ** Math.min(this.failures++, 5) + Math.random() * 250);
         const connection = await connect(options);
         if (this.stopping) { await connection.close(); return; }

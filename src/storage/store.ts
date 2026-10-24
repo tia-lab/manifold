@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
+import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUERY } from './schema.ts';
 import { digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
-import { requireThat } from '../errors.ts';
+import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema } from '../types/storage.ts';
 import type { Binding } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
@@ -52,9 +53,11 @@ export class Store {
   private replay(actor: string, request: Send | Ack): MutationResult | undefined {
     const raw = this.database.get('SELECT digest,result FROM operations WHERE actor=? AND request_id=?', actor, request.requestId);
     if (!raw) return undefined;
-    const receipt = ReceiptSchema.parse(raw);
-    requireThat(receipt.digest === digest(request), 'CONFLICT', 'Request ID already has different canonical input.');
-    return MutationResultSchema.parse(JSON.parse(receipt.result));
+    const receipt = ReceiptSchema.safeParse(raw);
+    requireThat(receipt.success, 'STORAGE_UNAVAILABLE', 'Invalid durable receipt; refuse mutation and inspect storage.');
+    requireThat(receipt.data.digest === digest(request), 'CONFLICT', 'Request ID already has different canonical input.');
+    try { return MutationResultSchema.parse(JSON.parse(receipt.data.result)); }
+    catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt durable result; refuse replay and preserve history.'); }
   }
   private record(actor: string, request: Send | Ack, result: MutationResult): MutationResult {
     this.database.run('INSERT INTO operations VALUES(?,?,?,?,?)', actor, request.requestId, digest(request),
@@ -66,7 +69,7 @@ export class Store {
       this.guard(binding); permitSend(this.policy, binding.agentId, request.to);
       const replay = this.replay(binding.agentId, request);
       if (replay) return replay;
-      const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL')!.n);
+      const pending = Number(this.database.get(COUNT_QUERY)!.n);
       requireThat(pending < 64, 'LIMIT', 'Inbox capacity reached; recipients can still ACK to drain it.');
       const id = randomUUID();
       const inserted = this.database.run(
@@ -99,12 +102,18 @@ export class Store {
     const request = RequestSchema.parse(input);
     if (request.op === 'send' || request.op === 'ack') {
       const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
-      const row = this.database.get('SELECT published_at,observed_at,processed_at FROM messages WHERE id=?', result.messageId)!;
-      return { ok: true, result, delivery: { publishedAt: row.published_at, observedAt: row.observed_at, processedAt: row.processed_at } };
+      try {
+        const row = this.database.get('SELECT published_at,observed_at,processed_at FROM messages WHERE id=?', result.messageId)!;
+        return { ok: true, result, delivery: { publishedAt: row.published_at, observedAt: row.observed_at, processedAt: row.processed_at } };
+      } catch {
+        // Acceptance already committed. Never disguise a subsequent metadata failure
+        // as "nothing happened", and never fabricate publication/receipt timestamps.
+        return { ok: true, result, delivery: { unavailable: true } };
+      }
     }
     this.guard(binding);
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
-      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
+      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
     if (request.op === 'peers') {
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
         .sort((a, b) => a.id < b.id ? -1 : 1).slice(0, request.limit + 1);
@@ -112,7 +121,7 @@ export class Store {
     }
     const { after, limit } = request;
     let rows = this.database.all(request.op === 'inbox'
-      ? 'SELECT * FROM messages WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?'
+      ? INBOX_QUERY
       : 'SELECT * FROM messages WHERE recipient=? AND seq>? ORDER BY seq LIMIT ?', binding.agentId, after, limit + 1);
     if (request.op === 'history') {
       // Both participant indexes fetch bounded windows; never sort all retained history.
@@ -123,16 +132,18 @@ export class Store {
     const items = rows.slice(0, limit).map(row => this.message(row));
     return { ok: true, items, next: rows.length > limit ? items[items.length - 1].sequence : null };
   }
-  observe(binding: Binding): void {
-    this.database.transaction(() => {
+  observe(binding: Binding): number {
+    this.guard(binding);
+    const rows = this.database.all(OBSERVATION_QUERY, binding.agentId);
+    if (rows.length) this.database.transaction(() => {
       this.guard(binding);
-      const rows = this.database.all('SELECT id FROM messages WHERE recipient=? AND observed_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20', binding.agentId);
-      for (const row of rows) this.database.run('UPDATE messages SET observed_at=? WHERE id=?', Date.now(), row.id!);
+      for (const row of rows) this.database.run('UPDATE messages SET observed_at=COALESCE(observed_at,?) WHERE id=?', Date.now(), row.id!);
     });
+    return Number(this.database.get(REVISION_QUERY, binding.agentId)!.revision ?? 0);
   }
   outbox(binding: Binding): Message[] {
     this.guard(binding);
-    return this.database.all('SELECT * FROM messages WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20', binding.agentId)
+    return this.database.all(OUTBOX_QUERY, binding.agentId)
       .map(row => this.message(row));
   }
   published(binding: Binding, messageIds: string[]): void {

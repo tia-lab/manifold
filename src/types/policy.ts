@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/);
+export const ActivationSchema = z.strictObject({ agentId: Id, root: z.string().min(1).max(4096), servers: z.string().min(1).max(32768).optional() });
 export const AgentSchema = z.strictObject({
   id: Id, role: Id, team: Id, parentId: Id.optional(),
 });

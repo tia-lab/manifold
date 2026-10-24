@@ -4,5 +4,6 @@ node_modules/
 *.sqlite-wal
 *.sqlite-shm
 .pi/manifold/state/
+.pi/manifold/experiments/
 coverage/
 *.tsbuildinfo

@@ -5,12 +5,14 @@ Herdr**, using **NATS and durable local state** for asynchronous cooperation.
 
 ## Status
 
-**Slice 1 has an initial implementation; behavioral acceptance is pending.**
-Zod/types, policy checks, SQLite messaging/retries, the NATS adapter and native Pi
-tool are written; pinned project dependencies are installed. Host Pi/typebox type
-resolution remains an open development diagnostic. Tests/benchmarks are not yet
-accepted. The owner authorized two read-only Pi validation agents in Herdr and
-bounded traffic on the existing NATS broker, not service changes or deployment.
+**The bounded live three-session communication experiment passed.**
+Zod/types, directed routing, SQLite send/inbox/ACK, retries/recovery, real NATS hints
+and coalesced idle/busy/paused Pi attention are implemented. Host-SDK type checking,
+deterministic checks and the real-broker transport probe have passed; detailed
+commands/limits belong in the acceptance ledger. Actual Main plus two independent
+low-reasoning Pi sessions completed an eight-message relay, offline recovery and
+busy-recipient delivery with explicit ACKs. Live pause/switch/fork and broader
+failure scenarios remain unverified. No service changes or deployment are authorized.
 See [engineering](specs/engineering.md), [full layout](specs/structure.md) and the
 [first-slice contract](specs/communication.md).
 
@@ -59,6 +61,21 @@ substrate, hosted service or multi-host coordination is included.
 The host is responsible for credentials and process authorization. Manifold is
 not an OS sandbox, authenticated multi-user service or correctness oracle.
 
+## Development and use
+
+`npm run check` reuses the installed Pi/typebox host SDK through ignored local
+development links, then checks strict TypeScript and the 700-line file limit.
+`npm test` runs deterministic checks; the live NATS test skips without its explicit
+test endpoint. `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` opts into bounded
+traffic on fresh random test subjects of that authorized broker. `npm run bench`
+measures local WAL/FULL acceptance; it does not claim universal throughput.
+
+A trusted adopter supplies `.pi/manifold/manifest.json` (see the non-secret example).
+Load this Pi package normally, set the host environment references, and activate
+with `--manifold-agent <declared-id>`. A host-only `--manifold-root <path>` can select
+the manifest owner explicitly. No flag means no state/network startup. Escape or
+`/manifold-pause` suppresses attention until `/manifold-resume`.
+
 ## Read next
 
 New agents start with the
@@ -73,4 +90,5 @@ It carries the discussion's intent, actual preflight evidence and next-step boun
 5. [Architecture](docs/architecture.md): component and source-of-truth boundaries.
 6. [Acceptance](specs/acceptance.md): concrete verification scenarios and delivery slices.
 
-These documents describe the target, not existing commands or working software.
+Later feature/team/automated staffing requirements remain targets, not implemented
+commands. Communication tests do not establish owner feature acceptance.
