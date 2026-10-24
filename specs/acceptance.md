@@ -31,8 +31,8 @@ This is operator validation, not proof of implemented Manifold automated staffin
 
 | Intent / name | Scope | Launch state |
 | --- | --- | --- |
-| validation-storage-1 / manifold-storage-check | Read-only source; own temp fixtures; schema, durable messaging/retry/limits/recovery, peer-type diagnostics | Shell pane `w5:pX` created; Pi not yet started |
-| validation-nats-1 / manifold-nats-check | Read-only source; own temp fixtures; actual client/pump traffic only on a fresh random test project namespace at 127.0.0.1:4222 | Shell pane `w5:pY` created; Pi not yet started |
+| validation-storage-1 / manifold-storage-check | Read-only source; own temp fixtures; schema, durable messaging/retry/limits/recovery, peer-type diagnostics | Pi detected idle/interactive-ready in `w5:pX`, terminal `term_65e967dbd1cdad6`; tests not yet submitted |
+| validation-nats-1 / manifold-nats-check | Read-only source; own temp fixtures; actual client/pump traffic only on a fresh random test project namespace at 127.0.0.1:4222 | Pi detected idle/interactive-ready in `w5:pY`, terminal `term_65e967dbf21dbd7`; tests not yet submitted |
 
 Do not read secrets, change auth, inspect other subjects, use JetStream, restart the
 shared broker, or mutate existing projects/databases. An auth failure blocks the
