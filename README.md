@@ -13,7 +13,35 @@ commands/limits belong in the acceptance ledger. Actual Main plus two independen
 low-reasoning Pi sessions completed an eight-message relay, offline recovery and
 busy-recipient delivery with explicit ACKs. Live pause/switch/fork and broader
 failure scenarios remain unverified. No service changes or deployment are authorized.
-See [engineering](specs/engineering.md), [full layout](specs/structure.md) and the
+
+**Slice 3a organization core is implemented (deterministic checks passed).**
+An owner blueprint defines team templates, topologies, caps and organization
+permissions; schema v2 adds teams, tasks, assignments, phases and claims with an
+additive zero-live-attempt migration. Team lifecycle, topology guards, task
+dependencies, the assignment phase machine and path/shared-resource claims are
+enforced in code.
+
+**Slice 3b planner/coordinator is implemented deterministically.**
+`feature.plan` writes a feature task graph atomically with dependency readiness;
+`dispatch` selects a ready task, matches its kind to a template, reuses an active
+team with capacity and a free assignee, and acquires claims atomically. If no
+active team can accept the work it reuses or proposes one logical creation intent;
+a draining team is matching evidence only and never receives new work.
+`team.propose-change` records evidence-backed scale/drain/retire proposals without
+changing lifecycle.
+
+**Slice 3c launch execution is implemented deterministically.**
+The blueprint can carry owner-approved `launchProfiles` (Pi kind, executable,
+model, canonical cwd, arguments and target pane). `team.create`/`team.scale` can
+opt in with `launch: true` to launch unbound members through those profiles, and
+`team.launch` resumes proposed creation intents. Creation intents move
+`proposed -> launch_requested -> reconciled`, with per-member launch rows
+`requested -> launching -> launched/uncertain/failed`. Uncertain launches block
+blind duplication; the owner maps an observed Herdr identity back through
+`team.reconcile` or `/manifold-reconcile`. Tests inject a fake launcher and never
+spawn a real session. No live Herdr launch or owner feature acceptance has been
+verified. See [organization](specs/organization.md),
+[engineering](specs/engineering.md), [full layout](specs/structure.md) and the
 [first-slice contract](specs/communication.md).
 
 ## Purpose
@@ -76,15 +104,46 @@ with `--manifold-agent <declared-id>`. A host-only `--manifold-root <path>` can 
 the manifest owner explicitly. No flag means no state/network startup. Escape or
 `/manifold-pause` suppresses attention until `/manifold-resume`.
 
+Organization is opt-in through a separate owner-authored
+`.pi/manifold/blueprint.json` (see `examples/communication.blueprint.json`). The
+blueprint owns team templates, allowed task kinds, topologies, caps and role
+permissions; changing it after activation fails closed until the project reconciles
+its live teams/assignments. Without a blueprint, communication still works and all
+organization mutations are denied. Organization operations are `org.status`,
+`org.blueprint`, `org.teams`, `org.tasks`, `org.ready`, `org.launches`,
+`team.create`, `team.scale`, `team.drain`, `team.retire`, `team.propose`,
+`team.propose-change`, `team.launch`, `team.reconcile`, `task.create`,
+`task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`, `complete`
+and `fail`. They use stable request IDs,
+exact phase order and bounded pages. `dispatch` and `team.propose-change` return
+proposals; launch only happens through explicit `launch: true`, `team.launch` or
+the operator path. Owner-approved launch profiles live in the blueprint; no peer
+message can supply a profile, model, cwd, pane or credential. The schema-v2 upgrade refuses to run while any Pi attempt is live;
+unknown databases are never reset. Team creation is logical unless `launch: true`
+or `team.launch` explicitly requests an owner-approved profile; nothing is spawned
+implicitly. Load the separate `manifold-organizer` skill for staffing/lifecycle
+conduct; it guides decisions and never grants permissions.
+
 The footer shows this session's broker state, identity, pending mail and pause
-state. `/manifold` opens a read-only connection/route/history inspector;
+state. `/manifold` opens a read-only connection/route/history/teams/task-queue/ready-queue/launch inspector;
 `/manifold <peer-id>` opens that peer's sent/received history. Select a message
 for scrollable details; Escape goes back, Ctrl-C exits directly to chat, neither
 ACKs nor pauses attention. Peer binding
 registration is not proof that its process/model/broker is online. History is
 paged in bounded windows, including empty peer-filtered windows with Next page.
-Reload existing sessions to load extension changes (operator-activated sessions
-must reactivate their identity after reload). The inspector reuses Pi's MIT-licensed
+The operator can reconcile an uncertain launch with
+`/manifold-reconcile {"intent":"...","outcome":"success","observedName":"..."}`;
+only the owner role may do this and the observed identity must map to exactly one
+launch. Reload existing sessions to load extension changes (operator-activated sessions
+must reactivate their identity after reload). A refused database now reports what differs
+(`stored version 2 versus running 1`, or the stored project/root); a failed activation
+keeps `status` diagnosable, refuses mutations, and self-heals on the next call once the
+cause is repaired. A session that was killed leaves its attempt live, so the database
+refuses a second binding or a schema upgrade until the operator runs
+`/manifold-release <agentId> [reason]`: it ends exactly that agent's live attempt,
+appends a `releases` audit row and is idempotent. It is operator-only, not a tool or peer
+operation, never releases the currently bound agent, never touches other agents and
+never expires anything automatically (no heartbeat or lease). The inspector reuses Pi's MIT-licensed
 host TUI package as an optional host peer, not an extra installed runtime.
 
 ## Read next
@@ -101,5 +160,7 @@ It carries the discussion's intent, actual preflight evidence and next-step boun
 5. [Architecture](docs/architecture.md): component and source-of-truth boundaries.
 6. [Acceptance](specs/acceptance.md): concrete verification scenarios and delivery slices.
 
-Later feature/team/automated staffing requirements remain targets, not implemented
-commands. Communication tests do not establish owner feature acceptance.
+Live Herdr launch verification and the later feature loop remain targets, not
+established commands. The 3a organization core, 3b planner/coordinator, 3c
+launch/reconcile and communication tests do not establish owner feature
+acceptance.

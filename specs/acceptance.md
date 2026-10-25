@@ -199,6 +199,154 @@ constructor and imported Text class. Final push-only LSP still retained one old
 missing-TUI diagnostic and could not confirm clean for three paths; no claim of
 a completely clean LSP report. Strict compiler and behavioral checks passed.
 
+### Slice 3a organization core (deterministic, passed; live test-4 entry below)
+
+Owner-authorized D8.1-D8.8 organization core. Implemented: separate strict
+`.pi/manifold/blueprint.json` with template inheritance/caps/permissions and a
+stored digest; additive SQLite schema v2 with zero-live-attempt migration; team
+create/scale/drain/retire under caps and retire policy; planner task queue with
+dependency checks; assignment phase machine with replay-safe receipts; atomic
+path/shared-resource claims released only at completed/failed; sequential, mesh,
+hub, relay and mixed topology guards; bounded `org.status/blueprint/teams/tasks`
+reads. New organization mutations are denied when no blueprint is active. The
+organizer skill is Manifold-owned and agent-agnostic.
+
+Executed commands and observed results:
+
+- `npm run check`: passed strict TypeScript and the repository 700-line limit.
+- `node --test tests/org-blueprint.test.ts tests/team-lifecycle.test.ts
+  tests/topology.test.ts tests/assignments.test.ts tests/claims.test.ts
+  tests/migration-v2.test.ts`: **25 passed, 0 failed/skipped**, 467.840558 ms.
+- `npm test`: **49 passed, 0 failed, 1 skipped**, 744.515738 ms. The skipped case
+  is the opt-in real NATS transport probe because `MANIFOLD_TEST_NATS` was unset.
+
+Covered deterministically: blueprint strictness/version/digest, inheritance depth
+and non-weakening, task-kind/topology validation, team permission/cap/lifecycle
+replay, sequential holder denial, mesh converger closure, hub aggregation
+exclusivity, relay predecessor rejection, mixed phase override, assignment
+phase/replay/one-incoming/lead auto-claim, atomic ancestor/descendant and
+shared-resource claim conflicts, release only after completed/failed, and v1->v2
+additive migration with live-attempt refusal and unknown/future-database refusal
+without reset.
+
+Limitations and unproven claims: no real NATS organization traffic, no live Herdr
+launch verification (3c), no automatic scale/retire execution, and no owner
+feature acceptance. The live test-4 probe and the later 3b deterministic checks are
+recorded separately; neither proves owner acceptance. Claim checks protect cooperating Manifold operations, not arbitrary
+shell writes. Blueprint changes after activation fail closed until a reconcile
+boundary; the only empty-blueprint adoption path requires zero teams, zero
+assignments and zero live attempts. No commit, push, broker restart or service
+change was performed.
+
+### Slice 3a live organization probe (test-4, executed; read-only evidence)
+
+Owner-authorized live organization run against the existing isolated test-4
+project, not a claim of owner feature acceptance. Observed from the session logs
+and the persisted database; no fixture, database, broker or session was modified
+during this review.
+
+- Project `experiment_2421d069-14c0-47c9-9fb7-5df8fc78929e`, blueprint digest
+  `e9333b31…`; two logical teams were created from blueprint templates (`mesh`,
+  two quant members; `delivery`, architect/engineer/reviewer), both `active`.
+- Two completed assignments walked the full assigned -> reported -> finalized ->
+  completion_sent -> completed phase machine; one earlier design assignment was
+  explicitly cancelled. Twelve phase rows record the transitions.
+- Three path claims (`.dev/test-4/out/f1`) were released; zero claims remain
+  active. Task rows include done design/implement work and a cancelled early task;
+  dependency promotion itself is proven by the deterministic 3b tests, not by
+  this earlier live run.
+- Two DENIED probes (three calls) were exercised: a non-permitted worker `team.create`
+  (`DENIED: Role cannot create this template`) and non-assignee `report`
+  (`DENIED: Only the assignee may report this assignment`).
+- Worker schema-error evidence: the engineer and reviewer workers loaded the
+  exact-field `manifold` skill and recorded **zero INVALID_REQUEST** schema
+  errors; their only rejected calls were the DENIED probes above. The requested
+  "zero schema errors after the exact-field skill" target is therefore met for
+  those two workers, but **not across the whole run**: the lead, architect,
+  quant1 and quant2 sessions recorded 15 INVALID_REQUEST calls in total (missing
+  `requestId`/`reason`/`feature`/`body`, extra `task`/`team` fields). This entry
+  records the residual gap rather than claiming a clean six-session run.
+- Three sessions still had live attempts at read-only inspection time; no release
+  or cleanup command was run. Messages, receipts and team history are retained.
+
+Executed-read-only evidence: the session analyzer
+`node .dev/impl-sessions/analyze-errors.mjs` (per-agent op/error counts, two
+distinct DENIED reasons, 15 schema errors) and an inline `node:sqlite` read-only
+snapshot of teams, members, tasks, assignments, phases, claims, intents, attempts,
+messages and receipts. No `.dev/test-*` file was written.
+
+Limitations: this is a live test-4 organization probe, not owner acceptance; the
+architect/quant/lead schema errors remain an operator/skill gap to improve, not a
+contract pass. Topology DENIED coverage beyond the two probes, real NATS
+organization traffic, automated staffing and live 3c launch verification remain unproven.
+
+### Slice 3b planner and coordinator (deterministic, passed; live pending)
+
+Owner-authorized 3b implementation per [organization.md](organization.md): planner
+task graphs, dependency readiness/promotion, coordinator team matching and
+active-team reuse, draining exclusion, creation-intent proposals, atomic claims,
+and evidence-backed scale/retire proposals under `mayDispatch`/`mayAssign`/
+`mayScaleTeam`/`mayRetireTeam`.
+
+Executed commands and observed results:
+
+- `npm run check`: passed strict TypeScript and the repository 700-line limit.
+- `node --test tests/coordination-3b.test.ts`: **7 passed, 0 failed/skipped**,
+  502.450363 ms. Covers task-graph planning/replay, dependency promotion, ready
+  reads, active-team reuse and assignee rotation, atomic claim conflicts,
+  deterministic creation-intent reuse, explicit intent replay/uniqueness, draining exclusion, scale/retire evidence
+  without lifecycle change, planner/dispatch permission denials, cycle rollback
+  and the 64-task/50-page limits.
+- `npm test`: **61 passed, 0 failed, 1 skipped**, 747.658865 ms. The skipped case
+  is the opt-in real NATS transport probe (`MANIFOLD_TEST_NATS` unset).
+
+Limitations: no live Pi/Herdr planner/coordinator probe, no real NATS
+organization traffic, no live 3c launch verification, no automatic scale/retire
+execution and no owner feature acceptance. A proposed team is a logical record
+until an explicit 3c launch is reconciled. Claim enforcement protects cooperating
+Manifold operations, not arbitrary shell writes. Failure/cancelled dependencies
+remain blocked until the planner or owner resolves them. No commit, push, broker
+restart or `.dev/test-*` modification was performed.
+
+### Slice 3c launch execution and reconcile (deterministic, passed; live pending)
+
+Owner-authorized 3c implementation per [organization.md](organization.md). The
+Herdr control surface was inspected read-only (`herdr agent`, `herdr pane`,
+`herdr agent start`, `herdr pane get`, and `herdr api schema --json` for the
+started-agent/pane response identity). No live Herdr session was launched.
+
+Implemented: optional owner-authored blueprint `launchProfiles` with strict
+`kind/executable/model/cwd/arguments/pane/timeoutMs`; credential/env/cwd/panes
+validation; additive `launches` table; creation intent states
+`proposed -> launch_requested -> reconciled (success/failed)`; per-member launch
+states `requested -> launching -> launched/uncertain/failed`; `launch` opt-in on
+`team.create`/`team.scale`; `team.launch` for proposed 3b intents; `org.launches`
+read page; owner-only `team.reconcile` plus `/manifold-reconcile`; pending launches
+block retirement. Storage uses an injected `Launcher`; the extension injects the
+default Herdr launcher; tests inject a fake and never spawn a real session.
+
+Executed commands and observed results:
+
+- `npm run check`: passed strict TypeScript and the repository 700-line limit.
+- `node --test tests/creation-3c.test.ts`: **7 passed, 0 failed/skipped**,
+  415.062734 ms. Covers fake-launcher create/scale success and scale-cap rejection, Herdr command
+  construction, profile strictness and cwd containment, missing-profile failure,
+  uncertain-launch duplication blocking, owner-only observed-identity reconcile,
+  definite-failure termination, proposed-intent launch/member insertion,
+  already-bound skipping, pending-launch retirement blocking and no launch unless
+  explicitly requested.
+- `npm test`: **68 passed, 0 failed, 1 skipped**, 846.366391 ms. The skipped case
+  is the opt-in real NATS transport probe (`MANIFOLD_TEST_NATS` unset).
+
+Limitations: the default Herdr launcher was not executed against a real pane, so
+actual `agent start` arguments, JSON identity extraction, pane-cwd equality,
+`agent_not_ready` handling and uncertain/timeout classification are source/schema-
+inspected but not live-verified. Only the Pi kind is supported in this slice; every
+concurrent launch needs its own available pane. Reconcile ends the creation intent,
+not the observed session. No real NATS organization traffic, live organization
+probe, owner feature acceptance or exactly-once external-effect claim is made. No
+`.dev/test-*` fixture was modified and no session was launched.
+
 ### Verified communication prerequisites (current)
 
 - `npm run check`: strict TypeScript against installed Pi/typebox and all maintained
@@ -418,6 +566,79 @@ boundaries. Reject oversized/unknown-field requests before acceptance. Fill the
 allowed queue and show an explicit drain/closure path. Preserve credentials by
 using test-only placeholders and checking redacted diagnostics. Process crashes
 do not prove machine power-loss durability or exactly-once LLM execution.
+
+## BUG-1 evidence (activation lifecycle, not a slice-3a feature)
+
+Owner report: `STORAGE_UNAVAILABLE: Incompatible database version/project/root`
+recurs on code changes or live Main reloads. Investigated deeply; full analysis and
+fix proposal in `.dev/impl-report.md` (BUG-1). Summary of what is actually proven:
+
+- **executed:** `npm run check` passed; `node --test tests/activation-recovery.test.ts`:
+  3 passed, 0 failed/skipped (~0.46 s); `npm test`: 52 passed, 1 skipped
+  (opt-in real NATS), 0 failed.
+- **executed, isolated probe** `.dev/impl-sessions/bug1/activation-probe.ts`: stored
+  version older/newer, foreign project and foreign root all refuse with
+  `STORAGE_UNAVAILABLE` and retained message history (P1); a failed activation
+  blocks every operation including `status` and clears on an explicit re-activate
+  (P2); a crashed session's live attempt blocks reactivation with `CONFLICT` on
+  every retry until manually reconciled (P3); a v1 database plus a live attempt
+  refuses migration with `STALE_ATTEMPT` on every retry and stays at version 1 with
+  no v2 tables (P4).
+- **read-only inspection:** `.dev/test-4/root` is a consistent v2 database (no live
+  attempts) that the current code opens; `.dev/test-3/root` is a v1 database with 13
+  crashed-session live attempts and can never upgrade under 3a.
+- **source-inspected:** `/reload` tears down the old extension instance
+  (`session_shutdown`, `clearExtensionCache`, `moduleCache: false`) and preserves
+  CLI flag values, so a cached activation error is per-instance; the durable block
+  is the un-ended `attempts` row.
+- Operational answer: a fresh `/manifold-activate` after a settled reload does clear
+  the cached error for version/project/root mismatches; activation is permanently
+  blocked only by a stale live attempt, which has no in-tool recovery today.
+- Limits: the exact live sequence in Main was not observed, no Pi session log was
+  read, no fixture was modified, and no fix was implemented (the proposed changes
+  touch `src/extension.ts` / `src/storage/database.ts`, outside the slice-3a write
+  inventory).
+
+
+### BUG-1 fix implemented (FIX-1..FIX-4, owner-approved)
+
+Owner approved all four proposed fixes. Implemented and deterministically verified:
+
+- FIX-1 activation self-heal: the last explicit activation arguments (agent, root,
+  servers) are retained; while a cached activation error exists, one bounded
+  re-activation is attempted per call (no loop, no timer, never for a never-enabled
+  tool) and success serves the original request. Mutations are still refused when
+  the retry fails, with the same safe error.
+- FIX-2 read-only diagnosis: `status` returns
+  `{ ok: false, active: false, code, message }` while activation is failed instead
+  of throwing; state-changing operations keep throwing.
+- FIX-3 diagnostics name the difference: `checkMetadata` and the v1->v2 preparation
+  now report observed-versus-expected version/project/root (for example
+  `stored version 1 versus running 2`), keep `STORAGE_UNAVAILABLE`, stay fail-closed
+  and never mutate history. The migration target version now comes from
+  `SCHEMA_VERSION` rather than a hardcoded literal.
+- FIX-4 operator reconcile: operator-only `/manifold-release <agentId> [reason]`
+  plus `Store.releaseAgent` and an append-only `releases` audit table
+  (agent, attempt, released_by=operator, request_id, reason, at; immutable and
+  retention triggers). It validates the agent against the current policy, requires
+  a live attempt, ends exactly that agent's attempt, is idempotent per attempt,
+  refuses the currently bound agent, never touches other agents, has no
+  heartbeat/lease/expiry, adds no cap bypass and is not reachable as a tool or peer
+  operation.
+- Hardening noticed while editing: corrupt `tasks.deps_json` now fails closed as
+  `STORAGE_UNAVAILABLE` instead of surfacing a raw `SyntaxError`, and the internal
+  `replay`/`mutate` helpers carry explicit result types (no runtime change).
+
+Executed: `npm run check` passed strict TypeScript and the 700-line limit.
+`node --test tests/activation-recovery.test.ts`: 4 passed, 0 failed/skipped
+(~0.64 s), covering mismatch diagnostics naming version/project/root, retained
+history, diagnosable `status`, one-retry self-heal, release reconcile + audit +
+idempotency, and refusal of release as a tool operation. `npm test`: **53 passed,
+1 skipped** (opt-in real NATS), **0 failed**, 820.947705 ms. `git diff --check`
+clean. No live Pi/Herdr probe of `/manifold-release` was run, no broker traffic was
+produced, no `.dev/test-*` fixture was modified, and no owner acceptance is inferred
+from these checks.
+
 
 ## Proposed incremental delivery
 

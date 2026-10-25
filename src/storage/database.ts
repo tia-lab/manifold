@@ -34,9 +34,15 @@ export class Database {
   }
   private checkMetadata(root: string, project: string, policy: string): void {
     const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get();
-    requireThat(row?.version === SCHEMA_VERSION && row.project === project && row.root === root,
-      'STORAGE_UNAVAILABLE', 'Incompatible database version/project/root; do not reset history.');
-    requireThat(row.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile all attempts before policy changes.');
+    // Report observed-versus-expected so the operator can tell an old runtime from a foreign root.
+    const mismatches = [
+      row?.version === SCHEMA_VERSION ? '' : 'stored version ' + String(row?.version) + ' versus running ' + SCHEMA_VERSION,
+      row?.project === project ? '' : 'stored project ' + String(row?.project) + ' versus running ' + project,
+      row?.root === root ? '' : 'stored root ' + String(row?.root) + ' versus running ' + root,
+    ].filter(Boolean);
+    requireThat(mismatches.length === 0, 'STORAGE_UNAVAILABLE',
+      'Incompatible database (' + mismatches.join('; ') + '); do not reset history.');
+    requireThat(row!.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile all attempts before policy changes.');
   }
   statement(sql: string): StatementSync {
     requireThat(!this.closed, 'STORAGE_UNAVAILABLE', 'Database is closed.');

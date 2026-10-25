@@ -9,6 +9,21 @@ export const MessageRowSchema = z.object({
   processed_at: z.number().nullable(),
 });
 export const ReceiptSchema = z.object({ digest: z.string(), result: z.string() });
+// Operator-only recovery of a crashed session's attempt; never a peer or tool operation.
+export const ReleaseRequestSchema = z.strictObject({
+  agentId: Id,
+  reason: z.string().min(1).max(1024).optional(),
+});
+export const ReleaseRowSchema = z.object({
+  agent: Id, attempt: Id, released_by: z.string().min(1).max(64), request_id: Id,
+  reason: z.string().nullable(), at: z.number(),
+});
+export const ReleaseResultSchema = z.strictObject({
+  ok: z.literal(true), agent: Id, attempt: Id, requestId: Id, at: z.number(),
+  reason: z.string().optional(), replay: z.boolean(),
+});
 export type Binding = z.infer<typeof BindingSchema>;
 export type MessageRow = z.infer<typeof MessageRowSchema>;
 export type TransportState = 'pending' | 'connected' | 'degraded' | 'stopped';
+export type ReleaseRequest = z.infer<typeof ReleaseRequestSchema>;
+export type ReleaseResult = z.infer<typeof ReleaseResultSchema>;

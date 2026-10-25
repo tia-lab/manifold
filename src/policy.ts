@@ -15,6 +15,8 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 export const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
+export const BLUEPRINT_PATH = '.pi/manifold/blueprint.json';
+export const blueprintFile = (root: string) => safePath(root, BLUEPRINT_PATH);
 
 export function safePath(root: string, path: string): string {
   const target = resolve(root, path);

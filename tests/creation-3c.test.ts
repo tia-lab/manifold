@@ -1,0 +1,205 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { LaunchError } from '../src/errors.ts';
+import { validateBlueprint } from '../src/blueprint.ts';
+import { launchCommand, validateLaunchProfiles } from '../src/herdr.ts';
+import { LaunchPageSchema, OrgMutationEnvelopeSchema, TeamPageSchema } from '../src/types/protocol.ts';
+import type { LaunchInput, Launcher } from '../src/types/org.ts';
+import { fixture } from './helpers.ts';
+
+function blueprint(root: string): any {
+  return {
+    version: 1,
+    templates: {
+      pipeline: {
+        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 2 }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
+    },
+    taskKinds: { implement: { template: 'pipeline' } },
+    caps: { maxTeams: 4, maxMembersPerTeam: 3, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
+    permissions: {
+      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
+      lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: false },
+      worker: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false, mayRetireTeam: false, mayProposeTemplate: false },
+    },
+    launchProfiles: {
+      pi: { kind: 'pi', executable: 'pi', model: 'openai-codex/gpt-6.1-sol', cwd: root,
+        arguments: ['--thinking', 'low'], pane: 'w9:p2', timeoutMs: 30000 },
+    },
+  };
+}
+function orgFixture(t: Parameters<typeof fixture>[0]) {
+  const f = fixture(t);
+  f.manifest.maxActiveAttempts = 12;
+  for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents.push(
+    { id: 'lead1', role: 'lead', team: 'main' },
+    { id: 'worker1', role: 'worker', team: 'main' },
+    { id: 'worker2', role: 'worker', team: 'main' },
+    { id: 'worker3', role: 'worker', team: 'main' },
+  );
+  f.save();
+  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(blueprint(realpathSync(f.root))));
+  return f;
+}
+const roster = [
+  { agent: 'lead1', role: 'lead', profile: 'pi' },
+  { agent: 'worker1', role: 'worker', profile: 'pi' },
+];
+class FakeLauncher implements Launcher {
+  calls: LaunchInput[] = [];
+  mode: 'ok' | 'uncertain' | 'failed' = 'ok';
+  launch(input: LaunchInput) {
+    this.calls.push(input);
+    if (this.mode === 'uncertain') throw new LaunchError('simulated uncertain launch', true);
+    if (this.mode === 'failed') throw new LaunchError('simulated launch failure', false);
+    return { name: input.name, pane: input.profile.pane, status: 'idle' };
+  }
+}
+const create = (requestId = 'create', launch = true) => ({ op: 'team.create', requestId,
+  template: 'pipeline', members: roster, reason: '3c launch probe', launch } as const);
+const reconcile = (requestId: string, intent: string, launchRow: { name: string; pane: string }) => ({
+  op: 'team.reconcile', requestId, intent, outcome: 'success' as const,
+  observedName: launchRow.name, observedPane: launchRow.pane, evidence: 'observed in Herdr',
+});
+
+test('team.create launches unbound approved members through the injected launcher', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, create())).result;
+  assert.equal(result.team!.state, 'active');
+  assert.equal(fake.calls.length, 2);
+  assert.equal(result.intent, result.launches![0].intent);
+  assert.ok(result.launches!.every(launch => launch.state === 'launched'));
+  assert.ok(result.launches!.every(launch => launch.observedName === launch.name));
+  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', result.intent!)!.state, 'reconciled');
+  assert.equal(store.database.get('SELECT reconciled_outcome FROM creation_intents WHERE id=?', result.intent!)!.reconciled_outcome, 'success');
+  const page = LaunchPageSchema.parse(store.execute(owner, { op: 'org.launches', intent: result.intent! }));
+  assert.equal(page.items.length, 2);
+});
+
+test('team.scale launches an added member only when requested and remains cap-checked', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  store.execute(owner, create('create-no-launch', false));
+  assert.equal(fake.calls.length, 0);
+  const scaled = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.scale', requestId: 'scale-launch', team: TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].id,
+    add: { agent: 'worker2', role: 'worker', profile: 'pi' }, reason: 'capacity', launch: true,
+  })).result;
+  assert.equal(fake.calls.length, 1);
+  assert.equal(scaled.launches![0].purpose, 'scale');
+  assert.equal(scaled.launches![0].agent, 'worker2');
+  assert.equal(scaled.launches![0].state, 'launched');
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'scale-cap',
+    team: scaled.team!.id, add: { agent: 'worker3', role: 'worker', profile: 'pi' },
+    reason: 'cap check', launch: true }), { code: 'LIMIT' });
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'remove-launch',
+    team: scaled.team!.id, remove: 'worker2', reason: 'no launch on removal', launch: true }), { code: 'INVALID_REQUEST' });
+});
+
+test('uncertain launches block blind duplication until owner reconciliation', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  const worker = store.bind('worker2', 'worker');
+  fake.mode = 'uncertain';
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, create('create-uncertain'))).result;
+  assert.ok(result.launches!.every(launch => launch.state === 'uncertain'));
+  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', result.intent!)!.state, 'launch_requested');
+  assert.throws(() => store.execute(owner, { op: 'team.launch', requestId: 'blind-retry', intent: result.intent! }),
+    { code: 'CONFLICT' });
+  assert.throws(() => store.execute(worker, reconcile('worker-reconcile', result.intent!,
+    result.launches![0])), { code: 'DENIED' });
+  const first = OrgMutationEnvelopeSchema.parse(store.execute(owner, reconcile('owner-reconcile-1', result.intent!,
+    result.launches![0]))).result;
+  assert.equal(first.launches![0].state, 'launched');
+  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', result.intent!)!.state, 'launch_requested');
+  assert.equal(OrgMutationEnvelopeSchema.parse(store.execute(owner, reconcile('owner-reconcile-1', result.intent!,
+    result.launches![0]))).result.launches![0].state, 'launched');
+  const second = OrgMutationEnvelopeSchema.parse(store.execute(owner, reconcile('owner-reconcile-2', result.intent!,
+    result.launches![1]))).result;
+  assert.ok(second.launches!.every(launch => launch.state === 'launched'));
+  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', result.intent!)!.state, 'reconciled');
+  assert.equal(fake.calls.length, 2);
+  assert.throws(() => store.execute(owner, { op: 'team.launch', requestId: 'late-launch', intent: result.intent! }),
+    { code: 'CONFLICT' });
+});
+
+test('definite launch failure reconciles the intent as failed without retrying', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  fake.mode = 'failed';
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, create('create-failed'))).result;
+  assert.ok(result.launches!.every(launch => launch.state === 'failed'));
+  assert.equal(store.database.get('SELECT reconciled_outcome FROM creation_intents WHERE id=?', result.intent!)!.reconciled_outcome, 'failed');
+  assert.throws(() => store.execute(owner, { op: 'team.launch', requestId: 'retry-failed', intent: result.intent! }),
+    { code: 'CONFLICT' });
+  assert.equal(fake.calls.length, 2);
+});
+
+test('a proposed 3b intent launches into an active team and pending launches block retirement', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  const proposed = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.propose', requestId: 'propose', template: 'pipeline', members: roster, reason: 'queue depth',
+  })).result;
+  assert.equal(proposed.team!.state, 'proposed');
+  const launched = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.launch', requestId: 'launch-proposed', intent: proposed.intent!,
+  })).result;
+  assert.equal(launched.team!.state, 'active');
+  assert.ok(launched.launches!.every(launch => launch.state === 'launched'));
+  fake.mode = 'uncertain';
+  const pending = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.scale', requestId: 'scale-pending', team: launched.team!.id,
+    add: { agent: 'worker2', role: 'worker', profile: 'pi' }, reason: 'pending launch', launch: true,
+  })).result;
+  assert.equal(pending.launches![0].state, 'uncertain');
+  store.execute(owner, { op: 'team.drain', requestId: 'drain', team: launched.team!.id });
+  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].state, 'draining');
+  assert.throws(() => store.execute(owner, { op: 'team.retire', requestId: 'retire', team: pending.team!.id }),
+    { code: 'CONFLICT' });
+});
+
+test('already-bound members are skipped and need no launch profile', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  store.bind('lead1', 'lead');
+  store.bind('worker1', 'worker');
+  const proposed = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.propose', requestId: 'propose-bound', template: 'pipeline',
+    members: roster.map(member => ({ agent: member.agent, role: member.role })), reason: 'already running',
+  })).result;
+  const launched = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.launch', requestId: 'launch-bound', intent: proposed.intent!,
+  })).result;
+  assert.equal(fake.calls.length, 0);
+  assert.equal(launched.launches!.length, 0);
+  assert.equal(launched.team!.state, 'active');
+  assert.equal(launched.team!.memberCount, 2);
+  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', proposed.intent!)!.state, 'reconciled');
+});
+
+test('launch profiles are strict, owner-path and never auto-spawn without launch', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  const valid = blueprint(f.root);
+  assert.doesNotThrow(() => validateBlueprint(valid));
+  assert.doesNotThrow(() => validateLaunchProfiles(f.root, valid));
+  for (const bad of [
+    { ...valid.launchProfiles.pi, kind: 'codex' },
+    { ...valid.launchProfiles.pi, executable: 'node' },
+    { ...valid.launchProfiles.pi, arguments: ['--api-key=secret'] },
+    { ...valid.launchProfiles.pi, arguments: ['TOKEN=abc'] },
+    { ...valid.launchProfiles.pi, pane: 'not-a-pane' },
+  ]) assert.throws(() => validateBlueprint({ ...valid, launchProfiles: { pi: bad } }), { code: 'INVALID_REQUEST' });
+  assert.throws(() => validateLaunchProfiles(f.root, { ...valid,
+    launchProfiles: { pi: { ...valid.launchProfiles.pi, cwd: '/' } } }), { code: 'INVALID_REQUEST' });
+  const command = launchCommand('mf-example', valid.launchProfiles.pi);
+  assert.deepEqual(command.slice(0, 9), ['agent', 'start', 'mf-example', '--kind', 'pi', '--pane', 'w9:p2', '--timeout', '30000']);
+  assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol', '--thinking', 'low']);
+  store.execute(owner, { op: 'team.create', requestId: 'no-launch', template: 'pipeline',
+    members: roster, reason: 'no launch requested', launch: false });
+  assert.equal(fake.calls.length, 0);
+  assert.throws(() => store.execute(owner, { op: 'team.create', requestId: 'missing-profile',
+    template: 'pipeline', members: roster.map(member => ({ ...member, profile: undefined })), reason: 'bad', launch: true }),
+  { code: 'INVALID_REQUEST' });
+});

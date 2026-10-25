@@ -1,11 +1,126 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 // Force the bounded partial indexes: SQLite may otherwise choose retained history.
 export const INBOX_QUERY = 'SELECT * FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?';
 export const OUTBOX_QUERY = 'SELECT * FROM messages INDEXED BY outbox_pending WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
 export const OBSERVATION_QUERY = 'SELECT id FROM messages INDEXED BY observation_pending WHERE recipient=? AND observed_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
 export const REVISION_QUERY = 'SELECT MAX(seq) AS revision FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL';
 export const COUNT_QUERY = 'SELECT COUNT(*) AS n FROM messages INDEXED BY pending_count WHERE processed_at IS NULL';
-export const SCHEMA = `
+export const BLUEPRINT_COLUMN = "ALTER TABLE metadata ADD COLUMN blueprint TEXT NOT NULL DEFAULT ''";
+
+export const ORG_SCHEMA = `
+CREATE TABLE IF NOT EXISTS teams (
+  id TEXT PRIMARY KEY, template TEXT NOT NULL, name TEXT NOT NULL,
+  topology_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('proposed','forming','active','draining','retired','archived')),
+  blueprint_digest TEXT NOT NULL, created_at INTEGER NOT NULL,
+  drained_at INTEGER, retired_at INTEGER, archived_at INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS teams_state ON teams(state,id);
+CREATE TABLE IF NOT EXISTS team_members (
+  team TEXT NOT NULL REFERENCES teams(id), agent TEXT NOT NULL, role TEXT NOT NULL,
+  profile TEXT, joined_at INTEGER NOT NULL, left_at INTEGER,
+  PRIMARY KEY(team,agent)
+) STRICT;
+CREATE INDEX IF NOT EXISTS team_members_active ON team_members(team,left_at,joined_at);
+CREATE INDEX IF NOT EXISTS team_members_agent ON team_members(agent,left_at);
+CREATE TABLE IF NOT EXISTS teams_history (
+  team TEXT NOT NULL REFERENCES teams(id), seq INTEGER NOT NULL, event TEXT NOT NULL,
+  detail TEXT NOT NULL, actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(actor,request_id), UNIQUE(team,seq)
+) STRICT;
+CREATE INDEX IF NOT EXISTS teams_history_team ON teams_history(team,seq);
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY, feature TEXT NOT NULL, kind TEXT NOT NULL, deps_json TEXT NOT NULL,
+  body TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','ready','assigned','done','failed','cancelled')),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state,id);
+CREATE TABLE IF NOT EXISTS assignments (
+  id TEXT PRIMARY KEY, parent TEXT REFERENCES assignments(id), task TEXT NOT NULL REFERENCES tasks(id),
+  feature_revision TEXT NOT NULL, assigner TEXT NOT NULL, assignee TEXT NOT NULL,
+  team TEXT NOT NULL REFERENCES teams(id), goal TEXT NOT NULL, exclusions TEXT NOT NULL,
+  acceptance TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('assigned','reported','finalized','completion_sent','completed','failed','cancelled')),
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS assignments_assignee_active ON assignments(assignee,state)
+  WHERE state IN ('assigned','reported','finalized','completion_sent');
+CREATE INDEX IF NOT EXISTS assignments_team_active ON assignments(team,state)
+  WHERE state IN ('assigned','reported','finalized','completion_sent');
+CREATE INDEX IF NOT EXISTS assignments_task ON assignments(task);
+CREATE TABLE IF NOT EXISTS assignment_phases (
+  assignment TEXT NOT NULL REFERENCES assignments(id), phase TEXT NOT NULL, detail TEXT NOT NULL,
+  actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(actor,request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS assignment_phases_assignment ON assignment_phases(assignment,at);
+CREATE TABLE IF NOT EXISTS claims (
+  id TEXT PRIMARY KEY, assignment TEXT NOT NULL REFERENCES assignments(id),
+  kind TEXT NOT NULL CHECK(kind IN ('path','shared-resource')), scope TEXT NOT NULL,
+  acquired_at INTEGER NOT NULL, released_at INTEGER
+) STRICT;
+CREATE INDEX IF NOT EXISTS claims_scope_active ON claims(scope) WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS claims_assignment ON claims(assignment,released_at);
+CREATE TABLE IF NOT EXISTS creation_intents (
+  id TEXT PRIMARY KEY, team TEXT NOT NULL REFERENCES teams(id), template TEXT NOT NULL,
+  members_json TEXT NOT NULL, proposed_by TEXT NOT NULL, state TEXT NOT NULL,
+  reconciled_outcome TEXT
+) STRICT;
+CREATE TABLE IF NOT EXISTS launches (
+  id TEXT PRIMARY KEY, intent TEXT NOT NULL REFERENCES creation_intents(id),
+  team TEXT NOT NULL REFERENCES teams(id), agent TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK(purpose IN ('create','scale')),
+  profile TEXT NOT NULL, name TEXT NOT NULL, pane TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('requested','launching','launched','uncertain','failed')),
+  observed_name TEXT, observed_pane TEXT, detail TEXT,
+  requested_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(intent,agent)
+) STRICT;
+CREATE INDEX IF NOT EXISTS launches_intent ON launches(intent,state,id);
+CREATE INDEX IF NOT EXISTS launches_team ON launches(team,state);
+CREATE TABLE IF NOT EXISTS org_operations (
+  actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(actor,request_id)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_at ON teams
+BEGIN SELECT RAISE(ABORT,'immutable team content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_teams BEFORE DELETE ON teams
+BEGIN SELECT RAISE(ABORT,'retained team history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_member_content BEFORE UPDATE OF team,agent,role,profile,joined_at ON team_members
+BEGIN SELECT RAISE(ABORT,'immutable team member content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_team_members BEFORE DELETE ON team_members
+BEGIN SELECT RAISE(ABORT,'retained team member history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_team_events BEFORE UPDATE ON teams_history
+BEGIN SELECT RAISE(ABORT,'immutable team history'); END;
+CREATE TRIGGER IF NOT EXISTS retain_team_events BEFORE DELETE ON teams_history
+BEGIN SELECT RAISE(ABORT,'retained team history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_task_content BEFORE UPDATE OF id,feature,kind,body,created_at ON tasks
+BEGIN SELECT RAISE(ABORT,'immutable task content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_tasks BEFORE DELETE ON tasks
+BEGIN SELECT RAISE(ABORT,'retained task history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_assignment_content BEFORE UPDATE OF id,parent,task,feature_revision,assigner,assignee,team,goal,exclusions,acceptance,created_at ON assignments
+BEGIN SELECT RAISE(ABORT,'immutable assignment content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_assignments BEFORE DELETE ON assignments
+BEGIN SELECT RAISE(ABORT,'retained assignment history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_phases BEFORE UPDATE ON assignment_phases
+BEGIN SELECT RAISE(ABORT,'immutable assignment phase'); END;
+CREATE TRIGGER IF NOT EXISTS retain_phases BEFORE DELETE ON assignment_phases
+BEGIN SELECT RAISE(ABORT,'retained assignment phase'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_claim_content BEFORE UPDATE OF id,assignment,kind,scope,acquired_at ON claims
+BEGIN SELECT RAISE(ABORT,'immutable claim content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_claims BEFORE DELETE ON claims
+BEGIN SELECT RAISE(ABORT,'retained claim history'); END;
+CREATE TRIGGER IF NOT EXISTS retain_intents BEFORE DELETE ON creation_intents
+BEGIN SELECT RAISE(ABORT,'retained creation intent'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_launch_content BEFORE UPDATE OF id,intent,team,agent,purpose,profile,name,pane,requested_at ON launches
+BEGIN SELECT RAISE(ABORT,'immutable launch content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_launches BEFORE DELETE ON launches
+BEGIN SELECT RAISE(ABORT,'retained launch history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_org_receipts BEFORE UPDATE ON org_operations
+BEGIN SELECT RAISE(ABORT,'immutable org receipt'); END;
+CREATE TRIGGER IF NOT EXISTS retain_org_receipts BEFORE DELETE ON org_operations
+BEGIN SELECT RAISE(ABORT,'retained org receipt'); END;
+`;
+
+export const BASE_SCHEMA = `
 CREATE TABLE metadata (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   version INTEGER NOT NULL, project TEXT NOT NULL, root TEXT NOT NULL, policy TEXT NOT NULL
@@ -41,3 +156,5 @@ BEGIN SELECT RAISE(ABORT,'immutable operation receipt'); END;
 CREATE TRIGGER retain_receipts BEFORE DELETE ON operations
 BEGIN SELECT RAISE(ABORT,'retained operation receipt'); END;
 `;
+
+export const SCHEMA = BASE_SCHEMA + ORG_SCHEMA;

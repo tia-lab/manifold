@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import { Id } from './policy.ts';
+
+const Milliseconds = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const maxIdle = 30 * 24 * 60 * 60 * 1000;
+
+export const TopologyModeSchema = z.enum(['sequential', 'mesh', 'hub', 'relay']);
+export type TopologyMode = z.infer<typeof TopologyModeSchema>;
+
+export interface Topology {
+  mode: TopologyMode;
+  phases?: Record<string, Topology>;
+  rounds?: number;
+  convergerRole?: string;
+}
+export const TopologySchema: z.ZodType<Topology> = z.lazy(() => z.strictObject({
+  mode: TopologyModeSchema,
+  phases: z.record(Id, TopologySchema)
+    .refine(value => Object.keys(value).length <= 16, 'At most 16 phase topologies.').optional(),
+  rounds: z.number().int().min(1).max(3).optional(),
+  convergerRole: Id.optional(),
+}));
+
+export const MemberSlotSchema = z.strictObject({
+  role: Id,
+  count: z.number().int().min(1).max(16).default(1),
+  profile: z.string().min(1).max(128).optional(),
+});
+const BoundFields = {
+  minMembers: z.number().int().min(1).max(16),
+  maxMembers: z.number().int().min(1).max(16),
+  maxConcurrentAssignments: z.number().int().min(1).max(16),
+};
+export const PartialBoundsSchema = z.strictObject({
+  minMembers: BoundFields.minMembers.optional(), maxMembers: BoundFields.maxMembers.optional(),
+  maxConcurrentAssignments: BoundFields.maxConcurrentAssignments.optional(),
+});
+export const BoundsSchema = z.strictObject(BoundFields)
+  .refine(value => value.minMembers <= value.maxMembers, 'minMembers must not exceed maxMembers.');
+
+export const RetirePolicySchema = z.strictObject({
+  mode: z.enum(['owner', 'idle']),
+  idleAfterMs: z.number().int().min(60000).max(maxIdle).optional(),
+});
+
+export const TemplateDefinitionSchema = z.strictObject({
+  extends: Id.optional(),
+  memberSlots: z.array(MemberSlotSchema).min(1).max(16).optional(),
+  topology: TopologySchema.optional(),
+  bounds: PartialBoundsSchema.optional(),
+  acceptedTaskKinds: z.array(Id).max(64).optional(),
+  retirePolicy: RetirePolicySchema.partial().optional(),
+});
+
+export const TaskKindSchema = z.strictObject({
+  template: Id,
+  plannerHint: z.string().min(1).max(2048).optional(),
+});
+
+const LaunchCredential = /(token|secret|password|passwd|api[-_]?key|credential|authorization|bearer|private[-_ ]?key)/i;
+const EmbeddedCredentials = /:\/\/[^/\s@]+@/;
+const noLaunchSecret = (value: string) => !LaunchCredential.test(value) && !EmbeddedCredentials.test(value);
+export const LaunchProfileSchema = z.strictObject({
+  kind: z.literal('pi'),
+  executable: z.string().min(1).max(1024)
+    .refine(value => !/\s/.test(value) && /(^|\/)pi$/.test(value) && noLaunchSecret(value),
+      'Executable must be an approved pi binary path.'),
+  model: z.string().min(1).max(256)
+    .refine(value => !/\s/.test(value) && noLaunchSecret(value), 'Model must be a non-secret identifier.'),
+  cwd: z.string().min(1).max(4096).refine(value => value.startsWith('/'), 'Launch cwd must be absolute.'),
+  arguments: z.array(z.string().min(1).max(1024)
+    .refine(value => noLaunchSecret(value), 'Launch arguments must not contain credentials.')
+    .refine(value => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(value), 'Launch arguments must not contain environment assignments.')
+    .refine(value => !/^--model(?:=|$)/.test(value), 'The launch model is supplied separately.'))
+    .max(32).default([]),
+  pane: z.string().regex(/^[A-Za-z0-9]+:p[A-Za-z0-9]+$/, 'Launch pane must be a Herdr pane id.'),
+  timeoutMs: z.number().int().min(3000).max(300000).default(30000),
+});
+export const LaunchProfilesSchema = z.record(Id, LaunchProfileSchema)
+  .refine(value => Object.keys(value).length <= 64, 'At most 64 launch profiles.');
+
+export const CapsSchema = z.strictObject({
+  maxTeams: z.number().int().min(1).max(64).default(64),
+  maxMembersPerTeam: z.number().int().min(1).max(16).default(16),
+  maxActiveAssignments: z.number().int().min(1).max(64).default(64),
+  maxClaimsPerAssignment: z.number().int().min(1).max(8).default(8),
+  meshMaxRounds: z.number().int().min(1).max(3).default(3),
+});
+
+export const PermissionSchema = z.strictObject({
+  mayAssign: z.boolean().default(false),
+  mayDispatch: z.boolean().default(false),
+  mayCreateTeam: z.array(Id).max(64).default([]),
+  mayScaleTeam: z.boolean().default(false),
+  mayRetireTeam: z.boolean().default(false),
+  mayProposeTemplate: z.boolean().default(false),
+});
+
+export const BlueprintSchema = z.strictObject({
+  version: z.literal(1),
+  templates: z.record(Id, TemplateDefinitionSchema)
+    .refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 64, '1..64 templates required.'),
+  taskKinds: z.record(Id, TaskKindSchema)
+    .refine(value => Object.keys(value).length <= 64, 'At most 64 task kinds.').default({}),
+  caps: CapsSchema.default({ maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64, maxClaimsPerAssignment: 8, meshMaxRounds: 3 }),
+  permissions: z.record(Id, PermissionSchema).refine(value => Object.keys(value).length <= 64, 'At most 64 role permissions.').default({}),
+  launchProfiles: LaunchProfilesSchema.optional(),
+});
+
+export const ClaimKindSchema = z.enum(['path', 'shared-resource']);
+export type ClaimKind = z.infer<typeof ClaimKindSchema>;
+export const ClaimInputSchema = z.strictObject({ kind: ClaimKindSchema, scope: z.string().min(1).max(1024) });
+export const ClaimSchema = z.strictObject({
+  id: Id, assignment: Id, kind: ClaimKindSchema, scope: z.string(),
+  acquiredAt: Milliseconds, releasedAt: Milliseconds.nullable(),
+});
+
+export const MemberInputSchema = z.strictObject({
+  agent: Id, role: Id, profile: z.string().min(1).max(128).optional(),
+});
+export const TeamMemberSchema = z.strictObject({
+  team: Id, agent: Id, role: Id, profile: z.string().max(128).nullable(),
+  joinedAt: Milliseconds, leftAt: Milliseconds.nullable(),
+});
+
+export const LaunchPurposeSchema = z.enum(['create', 'scale']);
+export const LaunchStateSchema = z.enum(['requested', 'launching', 'launched', 'uncertain', 'failed']);
+export const LaunchSchema = z.strictObject({
+  id: Id, intent: Id, team: Id, agent: Id, purpose: LaunchPurposeSchema,
+  profile: Id, name: z.string().min(1).max(64), pane: z.string().min(1).max(128),
+  state: LaunchStateSchema, observedName: z.string().min(1).max(64).nullable(),
+  observedPane: z.string().min(1).max(128).nullable(), detail: z.string().min(1).max(2048).nullable(),
+  requestedAt: Milliseconds, updatedAt: Milliseconds,
+});
+export const CreationIntentStateSchema = z.enum(['proposed', 'launch_requested', 'reconciled']);
+export const CreationIntentOutcomeSchema = z.enum(['success', 'failed', 'active']);
+export const CreationIntentSchema = z.strictObject({
+  id: Id, team: Id, template: Id, members: z.array(MemberInputSchema).max(16),
+  proposedBy: Id, state: CreationIntentStateSchema,
+  reconciledOutcome: CreationIntentOutcomeSchema.nullable(),
+});
+
+export const TeamStateSchema = z.enum(['proposed', 'forming', 'active', 'draining', 'retired', 'archived']);
+export const TaskStateSchema = z.enum(['pending', 'ready', 'assigned', 'done', 'failed', 'cancelled']);
+export const AssignmentStateSchema = z.enum([
+  'assigned', 'reported', 'finalized', 'completion_sent', 'completed', 'failed', 'cancelled',
+]);
+
+export const TeamSchema = z.strictObject({
+  id: Id, template: Id, name: z.string().max(128), topology: TopologySchema,
+  state: TeamStateSchema, blueprintDigest: z.string(),
+  createdAt: Milliseconds, drainedAt: Milliseconds.nullable(), retiredAt: Milliseconds.nullable(),
+  archivedAt: Milliseconds.nullable(), members: z.array(TeamMemberSchema),
+  memberCount: z.number().int().min(0).max(16),
+});
+export const TaskSchema = z.strictObject({
+  id: Id, feature: Id, kind: Id, deps: z.array(Id), body: z.string(),
+  state: TaskStateSchema, createdAt: Milliseconds,
+});
+export const PlanTaskSchema = z.strictObject({
+  ref: Id, kind: Id, deps: z.array(Id).max(64).default([]),
+  body: z.string().min(1).max(65536),
+});
+export const ProposalKindSchema = z.enum(['creation', 'scale', 'drain', 'retire']);
+export const CoordinationSignalSchema = z.strictObject({
+  readyTasks: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  activeAssignments: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  teamActiveAssignments: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  teamMembers: z.number().int().min(0).max(16),
+});
+export const TeamProposalSchema = z.strictObject({
+  kind: ProposalKindSchema, team: Id.nullable(), template: Id, intent: Id.optional(),
+  evidence: z.string().min(1).max(8192),
+  members: z.array(MemberInputSchema).max(16).default([]),
+  signal: CoordinationSignalSchema, createdAt: Milliseconds,
+});
+export const AssignmentSchema = z.strictObject({
+  id: Id, parent: Id.nullable(), task: Id, featureRevision: z.string(),
+  assigner: Id, assignee: Id, team: Id, goal: z.string(), exclusions: z.array(z.string()),
+  acceptance: z.string(), state: AssignmentStateSchema,
+  createdAt: Milliseconds, updatedAt: Milliseconds, claims: z.array(ClaimSchema),
+});
+
+export type Blueprint = z.infer<typeof BlueprintSchema>;
+export type Caps = z.infer<typeof CapsSchema>;
+export type Permission = z.infer<typeof PermissionSchema>;
+export type MemberSlot = z.infer<typeof MemberSlotSchema>;
+export type Bounds = z.infer<typeof BoundsSchema>;
+export type RetirePolicy = z.infer<typeof RetirePolicySchema>;
+export type TemplateDefinition = z.infer<typeof TemplateDefinitionSchema>;
+export type TaskKind = z.infer<typeof TaskKindSchema>;
+export type MemberInput = z.infer<typeof MemberInputSchema>;
+export type TeamMember = z.infer<typeof TeamMemberSchema>;
+export type Team = z.infer<typeof TeamSchema>;
+export type Task = z.infer<typeof TaskSchema>;
+export type Assignment = z.infer<typeof AssignmentSchema>;
+export type PlanTask = z.infer<typeof PlanTaskSchema>;
+export type ProposalKind = z.infer<typeof ProposalKindSchema>;
+export type CoordinationSignal = z.infer<typeof CoordinationSignalSchema>;
+export type TeamProposal = z.infer<typeof TeamProposalSchema>;
+export type LaunchProfile = z.infer<typeof LaunchProfileSchema>;
+export type Launch = z.infer<typeof LaunchSchema>;
+export type CreationIntent = z.infer<typeof CreationIntentSchema>;
+export type LaunchPurpose = z.infer<typeof LaunchPurposeSchema>;
+export type LaunchState = z.infer<typeof LaunchStateSchema>;
+export type Claim = z.infer<typeof ClaimSchema>;
+export type ClaimInput = z.infer<typeof ClaimInputSchema>;
+export type TeamState = z.infer<typeof TeamStateSchema>;
+export type TaskState = z.infer<typeof TaskStateSchema>;
+export type AssignmentState = z.infer<typeof AssignmentStateSchema>;
+
+export interface LaunchInput {
+  name: string;
+  profileId: string;
+  profile: LaunchProfile;
+}
+export interface LaunchObservation {
+  name: string;
+  pane: string;
+  status: string;
+}
+export interface Launcher {
+  launch(input: LaunchInput): LaunchObservation;
+}
+
+export interface ResolvedTemplate {
+  id: string;
+  extends?: string;
+  memberSlots: MemberSlot[];
+  topology: Topology;
+  bounds: Bounds;
+  acceptedTaskKinds: string[];
+  retirePolicy: RetirePolicy;
+}

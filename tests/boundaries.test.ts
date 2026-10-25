@@ -47,6 +47,19 @@ test('endpoint diagnostics redact userinfo and storage errors never echo raw inp
   } finally { delete process.env[env]; }
 });
 
+test('schema validation errors name the offending fields instead of a generic message', () => {
+  for (const bad of [{ op: 'send' }, { op: 'assign' }, { op: 'team.create', requestId: 'x', template: 'mesh' }]) {
+    try { RequestSchema.parse(bad); assert.fail('expected rejection'); }
+    catch (error) {
+      const err = safeError(error);
+      assert.equal(err.code, 'INVALID_REQUEST');
+      assert.doesNotMatch(err.message, /inspect the operation schema/);
+    }
+  }
+  try { RequestSchema.parse({ op: 'send', requestId: 'r', to: 'a', conversationId: 'c' }); assert.fail('expected rejection'); }
+  catch (error) { assert.match(safeError(error).message, /body/); }
+});
+
 test('native adapter registers without startup; busy/cancelled mail uses only safe custom attention', async t => {
   const f = fixture(t);
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();

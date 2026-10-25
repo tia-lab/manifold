@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { AgentSchema, Id } from './policy.ts';
 import { BindingSchema } from './storage.ts';
+import {
+  AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
+  PlanTaskSchema, RetirePolicySchema, TaskSchema, TeamProposalSchema, TeamSchema, TopologySchema,
+} from './org.ts';
 
 export const ErrorCodeSchema = z.enum([
   'INVALID_REQUEST', 'DENIED', 'STALE_POLICY', 'STALE_ATTEMPT', 'CONFLICT',
@@ -9,6 +13,10 @@ export const ErrorCodeSchema = z.enum([
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const page = { after: sequence.default(0), limit: z.number().int().min(1).max(50).default(20) };
+const orgPage = { after: Id.optional(), limit: z.number().int().min(1).max(50).default(20) };
+const reason = z.string().min(1).max(2048);
+const evidence = z.string().min(1).max(65536);
+const ClaimRequestSchema = z.strictObject({ kind: z.enum(['path', 'shared-resource']), scope: z.string().min(1).max(1024) });
 export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
   body: z.string().min(1).max(65536).refine(s => Buffer.byteLength(JSON.stringify(s), 'utf8') <= 65536),
@@ -17,14 +25,105 @@ export const SendSchema = z.strictObject({
 export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,
 });
+export const TeamCreateSchema = z.strictObject({
+  op: z.literal('team.create'), requestId: Id, template: Id,
+  members: z.array(MemberInputSchema).min(1).max(16), reason,
+  launch: z.boolean().default(false),
+});
+export const TeamScaleSchema = z.strictObject({
+  op: z.literal('team.scale'), requestId: Id, team: Id,
+  add: MemberInputSchema.optional(), remove: Id.optional(), reason,
+  launch: z.boolean().default(false),
+});
+export const TeamLaunchSchema = z.strictObject({
+  op: z.literal('team.launch'), requestId: Id, intent: Id,
+});
+export const TeamReconcileSchema = z.strictObject({
+  op: z.literal('team.reconcile'), requestId: Id, intent: Id,
+  outcome: z.enum(['success', 'failed']),
+  observedName: z.string().min(1).max(64).optional(),
+  observedPane: z.string().min(1).max(128).optional(),
+  agent: Id.optional(), evidence: z.string().min(1).max(8192).optional(),
+});
+export const TeamDrainSchema = z.strictObject({ op: z.literal('team.drain'), requestId: Id, team: Id });
+export const TeamRetireSchema = z.strictObject({ op: z.literal('team.retire'), requestId: Id, team: Id });
+export const TaskCreateSchema = z.strictObject({
+  op: z.literal('task.create'), requestId: Id, feature: Id, kind: Id,
+  deps: z.array(Id).max(64).default([]), body: z.string().min(1).max(65536),
+});
+export const TaskDepsSchema = z.strictObject({
+  op: z.literal('task.deps'), requestId: Id, task: Id, deps: z.array(Id).max(64),
+});
+export const AssignSchema = z.strictObject({
+  op: z.literal('assign'), requestId: Id, task: Id, team: Id, assignee: Id.optional(),
+  parent: Id.optional(), goal: z.string().min(1).max(4096),
+  exclusions: z.array(z.string().min(1).max(1024)).max(16).default([]),
+  acceptance: z.string().min(1).max(8192),
+  claims: z.array(ClaimRequestSchema).max(8).default([]),
+});
+export const FeaturePlanSchema = z.strictObject({
+  op: z.literal('feature.plan'), requestId: Id, feature: Id,
+  tasks: z.array(PlanTaskSchema).min(1).max(64),
+});
+export const DispatchSchema = z.strictObject({
+  op: z.literal('dispatch'), requestId: Id, task: Id,
+  goal: z.string().min(1).max(4096), acceptance: z.string().min(1).max(8192),
+  exclusions: z.array(z.string().min(1).max(1024)).max(16).default([]),
+  claims: z.array(ClaimRequestSchema).max(8).default([]),
+  assignee: Id.optional(), parent: Id.optional(),
+});
+export const TeamProposeSchema = z.strictObject({
+  op: z.literal('team.propose'), requestId: Id, template: Id,
+  members: z.array(MemberInputSchema).min(1).max(16),
+  reason: z.string().min(1).max(2048),
+});
+export const TeamProposeChangeSchema = z.strictObject({
+  op: z.literal('team.propose-change'), requestId: Id, team: Id,
+  action: z.enum(['scale', 'drain', 'retire']),
+  evidence: z.string().min(1).max(8192),
+});
+export const ReportSchema = z.strictObject({ op: z.literal('report'), requestId: Id, assignment: Id, evidence });
+export const FinalizeSchema = z.strictObject({
+  op: z.literal('finalize'), requestId: Id, assignment: Id, decision: z.enum(['accept', 'rework']),
+});
+export const CompleteSchema = z.strictObject({ op: z.literal('complete'), requestId: Id, assignment: Id, evidence });
+export const FailSchema = z.strictObject({
+  op: z.literal('fail'), requestId: Id, assignment: Id, reason,
+  outcome: z.enum(['failed', 'cancelled']).default('failed'),
+});
 export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('status') }),
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit }),
   z.strictObject({ op: z.literal('inbox'), ...page }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional() }), SendSchema, AckSchema,
+  z.strictObject({ op: z.literal('org.status') }),
+  z.strictObject({ op: z.literal('org.blueprint') }),
+  z.strictObject({ op: z.literal('org.teams'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.tasks'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.ready'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
+    limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
+  TeamCreateSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema,
+  TeamProposeSchema, TeamProposeChangeSchema, TeamLaunchSchema, TeamReconcileSchema,
+  TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
+  AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);
 export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
+});
+export const OrgMutationOpSchema = z.enum([
+  'team.create', 'team.scale', 'team.drain', 'team.retire', 'team.propose', 'team.propose-change',
+  'team.launch', 'team.reconcile',
+  'task.create', 'task.deps', 'feature.plan', 'dispatch',
+  'assign', 'report', 'finalize', 'complete', 'fail',
+]);
+export const OrgMutationResultSchema = z.strictObject({
+  accepted: z.literal(true), op: OrgMutationOpSchema, id: Id,
+  team: TeamSchema.optional(), task: TaskSchema.optional(),
+  tasks: z.array(TaskSchema).min(1).max(64).optional(),
+  assignment: AssignmentSchema.optional(), claims: z.array(ClaimSchema).optional(),
+  proposal: TeamProposalSchema.optional(), intent: Id.optional(),
+  launches: z.array(LaunchSchema).max(64).optional(),
 });
 export const MessageSchema = z.strictObject({
   id: Id, sequence, projectId: Id, sender: Id, recipient: Id, conversationId: Id,
@@ -37,6 +136,30 @@ export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(
 export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
 export const PeerSchema = AgentSchema.extend({ canSend: z.boolean(), canReceive: z.boolean(), bindingRegistered: z.boolean() });
 export const PeerPageSchema = z.object({ ok: z.literal(true), items: z.array(PeerSchema), next: Id.nullable() });
+export const OrgStatusSchema = z.strictObject({
+  ok: z.literal(true), projectId: Id, blueprintDigest: z.string().nullable(),
+  teams: sequence, tasks: sequence, assignments: sequence, activeAssignments: sequence, readyTasks: sequence,
+});
+export const BlueprintSummarySchema = z.strictObject({
+  ok: z.literal(true), version: z.literal(1), digest: z.string(),
+  templates: z.array(z.strictObject({
+    id: Id, extends: Id.nullable(), memberSlots: z.array(MemberSlotSchema),
+    topology: TopologySchema, bounds: BoundsSchema, acceptedTaskKinds: z.array(Id),
+    retirePolicy: RetirePolicySchema,
+  })),
+  taskKinds: z.array(z.strictObject({ kind: Id, template: Id, plannerHint: z.string().optional() })),
+  caps: CapsSchema, launchProfiles: z.array(Id),
+});
+export const TeamPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TeamSchema), next: Id.nullable() });
+export const TaskPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TaskSchema), next: Id.nullable() });
+export const ReadyTaskSchema = TaskSchema.extend({ template: Id });
+export const ReadyTaskPageSchema = z.strictObject({
+  ok: z.literal(true), items: z.array(ReadyTaskSchema), next: Id.nullable(),
+});
+export const LaunchPageSchema = z.strictObject({
+  ok: z.literal(true), items: z.array(LaunchSchema), next: Id.nullable(),
+});
+export const OrgMutationEnvelopeSchema = z.strictObject({ ok: z.literal(true), result: OrgMutationResultSchema });
 export const MutationEnvelopeSchema = z.object({ ok: z.literal(true), result: MutationResultSchema,
   delivery: z.union([
     z.strictObject({ publishedAt: z.number().nullable(), observedAt: z.number().nullable(), processedAt: z.number().nullable() }),
@@ -64,5 +187,6 @@ export type Send = z.infer<typeof SendSchema>;
 export type Ack = z.infer<typeof AckSchema>;
 export type Message = z.infer<typeof MessageSchema>;
 export type MutationResult = z.infer<typeof MutationResultSchema>;
+export type OrgMutationResult = z.infer<typeof OrgMutationResultSchema>;
 export type Hint = z.infer<typeof HintSchema>;
 export type Status = z.infer<typeof StatusSchema>;

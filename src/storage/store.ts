@@ -2,24 +2,51 @@ import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
 import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUERY } from './schema.ts';
 import { canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
+import { blueprintDigest, loadBlueprint, validateBlueprintPolicy } from '../blueprint.ts';
+import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org.ts';
+import type { Blueprint, Launcher } from '../types/org.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
-import { BindingSchema, MessageRowSchema, ReceiptSchema } from '../types/storage.ts';
-import type { Binding } from '../types/storage.ts';
+import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
+import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
-import type { Ack, Message, MutationResult, Send } from '../types/protocol.ts';
+import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
+
+// Operator-only reconcile audit: append-only, one row per released attempt.
+const RELEASES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS releases (
+  agent TEXT NOT NULL, attempt TEXT NOT NULL, released_by TEXT NOT NULL,
+  request_id TEXT NOT NULL, reason TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY(agent, request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS releases_agent ON releases(agent,at);
+CREATE TRIGGER IF NOT EXISTS immutable_releases BEFORE UPDATE ON releases
+BEGIN SELECT RAISE(ABORT,'immutable release audit'); END;
+CREATE TRIGGER IF NOT EXISTS retain_releases BEFORE DELETE ON releases
+BEGIN SELECT RAISE(ABORT,'retained release audit'); END;
+`;
 
 export class Store {
   readonly root: string;
   readonly policy;
   readonly policyHash: string;
+  readonly blueprint: Blueprint | undefined;
+  readonly blueprintHash: string;
   readonly database: Database;
-  constructor(root: string) {
+  readonly org: OrgStorage;
+  constructor(root: string, options?: { launcher?: Launcher }) {
     const [major, minor] = process.versions.node.split('.').map(Number);
     requireThat(major === 24 && minor >= 9, 'INVALID_REQUEST', 'Manifold requires Node 24.x >=24.9.');
     this.root = projectRoot(root);
     this.policy = loadPolicy(this.root);
     this.policyHash = digest(this.policy);
+    this.blueprint = loadBlueprint(this.root);
+    if (this.blueprint) validateBlueprintPolicy(this.blueprint, this.policy);
+    this.blueprintHash = blueprintDigest(this.blueprint);
+    prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.blueprintHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash);
+    ensureOrgSchema(this.database, this.blueprintHash);
+    this.database.db.exec(RELEASES_SCHEMA);
+    this.org = new OrgStorage(this.database, this.root, this.policy, this.blueprint, this.blueprintHash, options?.launcher);
   }
   private currentPolicy(): void {
     requireThat(digest(loadPolicy(this.root)) === this.policyHash, 'STALE_POLICY', 'Policy changed; stop and reconcile before reload.');
@@ -49,6 +76,31 @@ export class Store {
     BindingSchema.parse(binding);
     this.database.run('UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND session=? AND ended_at IS NULL',
       Date.now(), binding.attemptId, binding.agentId, binding.sessionId);
+  }
+  // Operator-only recovery for a crashed session. Never a peer/tool operation: it ends exactly one
+  // agent's live attempt, records an append-only audit row and is idempotent per attempt.
+  // It never expires other agents and never changes the maxActiveAttempts limit.
+  releaseAgent(input: unknown): ReleaseResult {
+    const request = ReleaseRequestSchema.parse(input);
+    return this.database.transaction(() => {
+      this.currentPolicy();
+      findAgent(this.policy, request.agentId);
+      const live = this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', request.agentId);
+      if (!live) {
+        const prior = this.database.get('SELECT * FROM releases WHERE agent=? ORDER BY at DESC LIMIT 1', request.agentId);
+        requireThat(prior, 'STALE_ATTEMPT', 'No live attempt for this agent; nothing to reconcile.');
+        return ReleaseResultSchema.parse({ ok: true, agent: prior.agent, attempt: prior.attempt,
+          requestId: prior.request_id, at: Number(prior.at), reason: prior.reason ?? undefined, replay: true });
+      }
+      const requestId = 'release-' + String(live.id), at = Date.now();
+      this.database.run('UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND ended_at IS NULL',
+        at, live.id, request.agentId);
+      this.database.run('INSERT INTO releases(agent,attempt,released_by,request_id,reason,at) VALUES(?,?,?,?,?,?)',
+        request.agentId, live.id, 'operator', requestId, request.reason ?? null, at);
+      const row = this.database.get('SELECT * FROM releases WHERE agent=? AND request_id=?', request.agentId, requestId)!;
+      return ReleaseResultSchema.parse({ ok: true, agent: row.agent, attempt: row.attempt, requestId: row.request_id,
+        at: Number(row.at), reason: row.reason ?? undefined, replay: false });
+    });
   }
   private replay(actor: string, request: Send | Ack): MutationResult | undefined {
     const raw = this.database.get('SELECT digest,result FROM operations WHERE actor=? AND request_id=?', actor, request.requestId);
@@ -110,6 +162,11 @@ export class Store {
         // as "nothing happened", and never fabricate publication/receipt timestamps.
         return { ok: true, result, delivery: { unavailable: true } };
       }
+    }
+    if (request.op !== 'status' && request.op !== 'peers' && request.op !== 'inbox' && request.op !== 'history') {
+      this.guard(binding);
+      const result = this.org.execute(binding.agentId, request);
+      return this.org.finishLaunches(result as typeof result & { ok: true; result?: OrgMutationResult });
     }
     this.guard(binding);
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
