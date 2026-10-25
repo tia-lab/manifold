@@ -3,8 +3,10 @@ import { findAgent } from './policy.ts'
 import type { Manifest } from './types/policy.ts'
 import type {
 	AssignmentState,
+	AwaitedPhase,
 	Blueprint,
 	CoordinationSignal,
+	Deadlines,
 	MemberInput,
 	ResolvedTemplate,
 	Task,
@@ -12,6 +14,7 @@ import type {
 	Team,
 	TeamState
 } from './types/org.ts'
+import { DEFAULT_DEADLINES } from './types/org.ts'
 import { activeMembers } from './teams.ts'
 import { resolveTemplate, taskTemplate } from './blueprint.ts'
 
@@ -302,4 +305,21 @@ export function teamOccupants(teams: Team[]): Set<string> {
 			)
 			.flatMap((team) => activeMembers(team.members).map((member) => member.agent))
 	)
+}
+
+export function resolveDeadlines(blueprint?: Blueprint): Deadlines {
+	return blueprint?.deadlines ?? DEFAULT_DEADLINES
+}
+export function expectationDeadline(
+	deadlines: Deadlines,
+	phase: AwaitedPhase,
+	createdAt: number,
+	override?: number
+): number {
+	const base = phase === 'reported'
+		? deadlines.reportedMs
+		: phase === 'finalized'
+			? deadlines.finalizedMs
+			: deadlines.completionSentMs
+	return createdAt + (override ?? base)
 }

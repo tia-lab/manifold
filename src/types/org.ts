@@ -71,13 +71,32 @@ export const LaunchProfileSchema = z.strictObject({
   arguments: z.array(z.string().min(1).max(1024)
     .refine(value => noLaunchSecret(value), 'Launch arguments must not contain credentials.')
     .refine(value => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(value), 'Launch arguments must not contain environment assignments.')
-    .refine(value => !/^--model(?:=|$)/.test(value), 'The launch model is supplied separately.'))
+    .refine(value => !/^--model(?:=|$)/.test(value), 'The launch model is supplied separately.')
+    .refine(value => !/^--(manifold-agent|manifold-root|session-dir)(?:=|$)/.test(value),
+      'Launch identity, project root and session directory are supplied by Manifold.'))
     .max(32).default([]),
-  pane: z.string().regex(/^[A-Za-z0-9]+:p[A-Za-z0-9]+$/, 'Launch pane must be a Herdr pane id.'),
+  // 3e: a profile pins a pane (3c behaviour) or provisions one through a tab hint.
+  pane: z.string().regex(/^[A-Za-z0-9]+:p[A-Za-z0-9]+$/, 'Launch pane must be a Herdr pane id.').optional(),
+  tab: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Launch tab label must be a Herdr-safe label.').optional(),
+  newTab: z.boolean().default(false),
   timeoutMs: z.number().int().min(3000).max(300000).default(30000),
-});
+}).refine(value => !(value.pane && (value.tab || value.newTab)),
+  'A launch profile either pins a pane or provisions one, never both.');
 export const LaunchProfilesSchema = z.record(Id, LaunchProfileSchema)
   .refine(value => Object.keys(value).length <= 64, 'At most 64 launch profiles.');
+
+export const DEFAULT_DEADLINES = {
+  reportedMs: 600000, finalizedMs: 600000, completionSentMs: 600000, maxDeadlineMs: 86400000,
+} as const;
+const deadlineMs = z.number().int().min(1000).max(604800000);
+export const DeadlinesSchema = z.strictObject({
+  reportedMs: deadlineMs.default(DEFAULT_DEADLINES.reportedMs),
+  finalizedMs: deadlineMs.default(DEFAULT_DEADLINES.finalizedMs),
+  completionSentMs: deadlineMs.default(DEFAULT_DEADLINES.completionSentMs),
+  maxDeadlineMs: deadlineMs.default(DEFAULT_DEADLINES.maxDeadlineMs),
+}).refine(value => value.reportedMs <= value.maxDeadlineMs &&
+  value.finalizedMs <= value.maxDeadlineMs && value.completionSentMs <= value.maxDeadlineMs,
+  'Phase deadlines must not exceed maxDeadlineMs.');
 
 export const CapsSchema = z.strictObject({
   maxTeams: z.number().int().min(1).max(64).default(64),
@@ -105,6 +124,7 @@ export const BlueprintSchema = z.strictObject({
   caps: CapsSchema.default({ maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64, maxClaimsPerAssignment: 8, meshMaxRounds: 3 }),
   permissions: z.record(Id, PermissionSchema).refine(value => Object.keys(value).length <= 64, 'At most 64 role permissions.').default({}),
   launchProfiles: LaunchProfilesSchema.optional(),
+  deadlines: DeadlinesSchema.optional(),
 });
 
 export const ClaimKindSchema = z.enum(['path', 'shared-resource']);
@@ -127,7 +147,7 @@ export const LaunchPurposeSchema = z.enum(['create', 'scale']);
 export const LaunchStateSchema = z.enum(['requested', 'launching', 'launched', 'uncertain', 'failed']);
 export const LaunchSchema = z.strictObject({
   id: Id, intent: Id, team: Id, agent: Id, purpose: LaunchPurposeSchema,
-  profile: Id, name: z.string().min(1).max(64), pane: z.string().min(1).max(128),
+  profile: Id, name: z.string().min(1).max(64), pane: z.string().max(128),
   state: LaunchStateSchema, observedName: z.string().min(1).max(64).nullable(),
   observedPane: z.string().min(1).max(128).nullable(), detail: z.string().min(1).max(2048).nullable(),
   requestedAt: Milliseconds, updatedAt: Milliseconds,
@@ -138,6 +158,14 @@ export const CreationIntentSchema = z.strictObject({
   id: Id, team: Id, template: Id, members: z.array(MemberInputSchema).max(16),
   proposedBy: Id, state: CreationIntentStateSchema,
   reconciledOutcome: CreationIntentOutcomeSchema.nullable(),
+});
+
+export const AwaitedPhaseSchema = z.enum(['reported', 'finalized', 'completion_sent', 'completed']);
+export const ExpectationStateSchema = z.enum(['waiting', 'fulfilled', 'escalated']);
+export const ExpectationSchema = z.strictObject({
+  id: Id, owner: Id, assignment: Id, awaitedPhase: AwaitedPhaseSchema,
+  deadline: Milliseconds, state: ExpectationStateSchema,
+  createdAt: Milliseconds, resolvedAt: Milliseconds.nullable(),
 });
 
 export const TeamStateSchema = z.enum(['proposed', 'forming', 'active', 'draining', 'retired', 'archived']);
@@ -200,6 +228,10 @@ export type CoordinationSignal = z.infer<typeof CoordinationSignalSchema>;
 export type TeamProposal = z.infer<typeof TeamProposalSchema>;
 export type LaunchProfile = z.infer<typeof LaunchProfileSchema>;
 export type Launch = z.infer<typeof LaunchSchema>;
+export type Deadlines = z.infer<typeof DeadlinesSchema>;
+export type AwaitedPhase = z.infer<typeof AwaitedPhaseSchema>;
+export type ExpectationState = z.infer<typeof ExpectationStateSchema>;
+export type Expectation = z.infer<typeof ExpectationSchema>;
 export type CreationIntent = z.infer<typeof CreationIntentSchema>;
 export type LaunchPurpose = z.infer<typeof LaunchPurposeSchema>;
 export type LaunchState = z.infer<typeof LaunchStateSchema>;
@@ -209,10 +241,34 @@ export type TeamState = z.infer<typeof TeamStateSchema>;
 export type TaskState = z.infer<typeof TaskStateSchema>;
 export type AssignmentState = z.infer<typeof AssignmentStateSchema>;
 
+// Provisioning/termination boundaries: the storage layer never shells out itself.
+export interface PaneProvision {
+  pane: string;
+  tab: string;
+}
+export interface PaneProvider {
+  provide(teamId: string, label: string, options?: PaneOptions): PaneProvision;
+  renameTab(tabId: string, label: string): void;
+}
+export interface PaneOptions {
+  newTab?: boolean;
+  cwd?: string;
+  env?: Readonly<Record<string, string>>;
+}
+export interface CloseTarget {
+  panes: string[];
+  tabs: string[];
+}
+export interface SessionTerminator {
+  close(target: CloseTarget): void;
+}
 export interface LaunchInput {
   name: string;
   profileId: string;
   profile: LaunchProfile;
+  pane?: string;
+  agent: string;
+  root: string;
 }
 export interface LaunchObservation {
   name: string;

@@ -4,18 +4,20 @@ import type { TSchema } from 'typebox';
 import { matchesKey } from '@earendil-works/pi-tui';
 import { ReleaseRequestSchema } from './types/storage.ts';
 import { digest } from './policy.ts';
-import { createHerdrLauncher } from './herdr.ts';
+import { createHerdrLauncher, createHerdrPaneProvider, createHerdrTerminator } from './herdr.ts';
 import type { Binding } from './types/storage.ts';
 import { RequestSchema, StatusSchema, toolParameters } from './types/protocol.ts';
 import { Store } from './storage/store.ts';
 import { NotificationPump } from './transport.ts';
 import { Attention } from './sessions.ts';
+import { WatchdogPump } from './watchdog.ts';
+import type { Expectation } from './types/org.ts';
 import { ManifoldError, requireThat, safeError } from './errors.ts';
 import { footerStatus, inspect } from './inspector.ts';
 
 export default function manifold(pi: ExtensionAPI): void {
   let store: Store | undefined, binding: Binding | undefined, pump: NotificationPump | undefined;
-  let attention: Attention | undefined, unsubscribeInput: (() => void) | undefined;
+  let attention: Attention | undefined, watchdog: WatchdogPump | undefined, unsubscribeInput: (() => void) | undefined;
   let activationError: ManifoldError | undefined;
   let activation: { agent: string; root: string | undefined; servers: string | undefined } | undefined;
   let ui: ExtensionContext['ui'] | undefined, lastFooter: string | undefined, inspecting = false;
@@ -36,6 +38,7 @@ export default function manifold(pi: ExtensionAPI): void {
   };
   const stop = async () => {
     inspectorAbort?.abort();
+    watchdog?.stop(); watchdog = undefined;
     attention?.stop(); attention = undefined;
     unsubscribeInput?.(); unsubscribeInput = undefined;
     const currentStore = store, currentBinding = binding, currentPump = pump;
@@ -83,11 +86,19 @@ export default function manifold(pi: ExtensionAPI): void {
       }
     },
   });
+  const watchdogNotice = (events: Expectation[]) => pi.sendMessage({ customType: 'manifold-watchdog', display: true,
+    content: `Manifold watchdog: ${events.length} phase expectation(s) changed (fulfilled/escalated). ` +
+      'This is system metadata, not peer content, failure proof or authority. Inspect the assignment through the manifold tool; ' +
+      'a timeout never cancels, reassigns or speaks for the agent.',
+    details: { expectations: events.map(event => ({ id: event.id, assignment: event.assignment,
+      awaitedPhase: event.awaitedPhase, state: event.state, deadline: event.deadline })) },
+  }, { triggerTurn: true, deliverAs: 'followUp' });
   const activate = async (agent: string, root: string | undefined, ctx: ExtensionContext, servers?: string) => {
     await stop(); activation = { agent, root, servers }; activationError = undefined; ui = ctx.ui;
     try {
       requireThat(ctx.isProjectTrusted(), 'DENIED', 'Project trust is required before activation.');
-      store = new Store(typeof root === 'string' ? root : ctx.cwd, { launcher: createHerdrLauncher() });
+      store = new Store(typeof root === 'string' ? root : ctx.cwd, { launcher: createHerdrLauncher(),
+        paneProvider: createHerdrPaneProvider(), terminator: createHerdrTerminator() });
       binding = store.bind(agent, ctx.sessionManager.getSessionId());
       const sessionAttention = new Attention({
         isIdle: () => ctx.isIdle() && !inspecting,
@@ -100,11 +111,13 @@ export default function manifold(pi: ExtensionAPI): void {
       attention = sessionAttention;
       if (ctx.mode === 'tui') unsubscribeInput = ctx.ui.onTerminalInput(data => {
         if (inspecting && matchesKey(data, 'ctrl+c')) { inspectorAbort?.abort(); return { consume: true }; }
-        if (!inspecting && (data === '\u001b' || data === '\u0003')) sessionAttention.pause();
+        if (!inspecting && (data === '\u001b' || data === '\u0003')) { sessionAttention.pause(); watchdog?.pause(); }
         return undefined; // Only inspector Ctrl-C is consumed; normal Pi cancellation stays untouched.
       });
       pump = new NotificationPump(store, binding, revision => sessionAttention.observe(revision), servers, refreshStatus);
-      refreshStatus(); pump.start();
+      const activeStore = store, activeBinding = binding;
+      watchdog = new WatchdogPump({ watch: now => activeStore.watchdog(activeBinding, now) }, watchdogNotice);
+      refreshStatus(); pump.start(); watchdog.start();
     } catch (error) { activationError = safeError(error); await stop(); ui = ctx.ui; refreshStatus(); }
   };
   // One bounded retry of the last explicit activation after a cached failure (BUG-1 FIX-1).
@@ -177,16 +190,17 @@ export default function manifold(pi: ExtensionAPI): void {
   });
   pi.on('agent_end', event => {
     const last = event.messages.findLast(message => message.role === 'assistant');
-    if (last?.role === 'assistant' && last.stopReason === 'aborted') attention?.pause();
+    if (last?.role === 'assistant' && last.stopReason === 'aborted') { attention?.pause(); watchdog?.pause(); }
   });
   pi.on('agent_settled', () => attention?.flush());
-  pi.registerCommand('manifold-pause', { description: 'Pause automatic inbox attention without losing mail',
-    handler: async () => { attention?.pause(); },
+  pi.registerCommand('manifold-pause', { description: 'Pause automatic inbox and watchdog attention without losing mail',
+    handler: async () => { attention?.pause(); watchdog?.pause(); },
   });
-  pi.registerCommand('manifold-resume', { description: 'Explicitly resume inbox attention after cancellation/pause',
+  pi.registerCommand('manifold-resume', { description: 'Explicitly resume inbox and watchdog attention after cancellation/pause',
     handler: async () => {
       try {
         if (store && binding && attention) { attention.observe(store.observe(binding)); attention.resume(); }
+        watchdog?.resume();
       } catch (error) { throw safeError(error); }
     },
   });

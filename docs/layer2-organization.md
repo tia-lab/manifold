@@ -1,8 +1,9 @@
 # Layer 2 - Composable, evolving team organization (design draft)
 
-Status: **design rationale; slices 3a, 3b and 3c are implemented under the frozen
-contracts in specs/organization.md. 3c launch/reconciliation is deterministic and
-fake-launcher tested; no live Herdr launch has been verified.** The frozen
+Status: **design rationale; slices 3a-3f are implemented under the frozen
+contracts in specs/organization.md. A bounded live `small-squad` launch verified
+exact 2x2/x-of-y tabs, five named sessions, NATS publication and a full assignment
+cycle; live termination and watchdog timing remain unverified.** The frozen
 slice-1 contract (specs/communication.md) and the existing specs remain
 authoritative where this design is broader than an agreed slice. Occam is referenced as the atom
 layer; integration stays deferred (Occam is unfinished) - Manifold must work
@@ -188,6 +189,8 @@ scale - heuristics the model applies within what config allows.
 - src/storage/launch.ts - creation-intent/launch persistence, injected launcher and reconcile.
 - src/coordination.ts - readiness, team matching, scaling signals and proposals.
 - src/herdr.ts - owner launch-profile validation, command construction and default launcher.
+- src/storage/expectations.ts - phase expectations, deadlines and escalation reads.
+- src/watchdog.ts - SQLite-only coalesced watchdog pump with injected clock.
 - src/teams.ts - topology state machines.
 - extension.ts gains the new ops and operator reconcile; the inspector gains
   teams/tasks/ready/launch views.
@@ -200,10 +203,13 @@ scale - heuristics the model applies within what config allows.
 - **3a - org core, no spawning**: teams + topology guards + assignment/claim/phase
   ops; provable with the existing bound agents (an *enforced* version of the test-3 run).
 - **3b (implemented)** - planner/coordinator: task queue, dispatch policy, scale proposals.
-- **3c (implemented deterministically)** - creation execution: owner-approved
-  profiles -> Herdr launch/reconciliation; no automatic scale/retire decision and
-  no live launch verification yet.
-- **3d (deferred indefinitely)** - optional generic profile references; no Occam dependency.
+- **3c (implemented and bounded live verified)** - creation execution:
+  owner-approved profiles -> Herdr launch/reconciliation; no automatic
+  scale/retire decision; broader live behavior remains pending.
+- **3d (implemented deterministically)** - proactive watchdog: durable phase
+  expectations, bounded deadlines and coalesced owner attention; live timer
+  verification pending.
+- **3e (deferred indefinitely)** - optional generic profile references; no Occam dependency.
 
 ## 14. Open questions to iterate on
 

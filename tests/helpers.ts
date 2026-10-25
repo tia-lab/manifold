@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { Store } from '../src/storage/store.ts';
 import { validatePolicy } from '../src/policy.ts';
-import type { Launcher } from '../src/types/org.ts';
+import type { Launcher, PaneProvider, SessionTerminator } from '../src/types/org.ts';
 
 export function fixture(t?: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'manifold-test-'));
@@ -18,6 +18,9 @@ export function fixture(t?: TestContext) {
   save();
   const cleanup = () => { for (const s of stores) s.close(); rmSync(root, { recursive: true, force: true }); };
   t?.after(cleanup);
-  return { root, manifest, save, cleanup, open: (launcher?: Launcher) => { const s = new Store(root, { launcher }); stores.push(s); return s; } };
+  return { root, manifest, save, cleanup, open: (launcher?: Launcher, paneProvider?: PaneProvider,
+    terminator?: SessionTerminator) => {
+    const s = new Store(root, { launcher, paneProvider, terminator }); stores.push(s); return s;
+  } };
 }
 export const send = (requestId: string, to = 'worker', body = 'ping') => ({ op: 'send', requestId, to, conversationId: 'test', body });

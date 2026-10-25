@@ -1,8 +1,9 @@
 # Acceptance ledger and delivery sequence
 
-Status: **bounded live Main + two-Pi relay/offline/busy experiment passed**.
-Full S1-S5 acceptance remains incomplete; the current run covers only the
-communication and idle/busy attention portions detailed below.
+Status: **bounded live Main + two-Pi relay/offline/busy experiment passed**, and a
+**live two-session Manifold-provisioned launch with native-tool exchange passed**.
+Full S1-S5 acceptance remains incomplete; the current runs cover the
+communication, idle/busy attention and bounded launch portions detailed below.
 Every implementation claim must name its scenario, command, inputs, observed result
 and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
 
@@ -347,18 +348,43 @@ not the observed session. No real NATS organization traffic, live organization
 probe, owner feature acceptance or exactly-once external-effect claim is made. No
 `.dev/test-*` fixture was modified and no session was launched.
 
-### Verified communication prerequisites (current)
+### Slice 3d proactive watchdog (deterministic, passed; live timer pending)
 
-- `npm run check`: strict TypeScript against installed Pi/typebox and all maintained
-  files <=700 lines passed. The prior missing-peer/implicit-any errors are resolved
-  by local ignored links to the existing host SDK, not duplicated runtime packages.
+Owner-authorized 3d implementation per [organization.md](organization.md): additive `expectations` table with a partial unique open-expectation index; assign -> assigner awaits reported, report -> assignee awaits finalized, finalize -> assigner awaits completion_sent, complete -> assignee awaits completed, and the closing finalize accept fulfills completed; fail/cancel closes open rows. Blueprint `reportedMs`/`finalizedMs`/`completionSentMs`/`maxDeadlineMs` defaults with bounded `assign.deadlineMs`; the final completed row uses the completion-sent deadline. The SQLite-only watchdog has no role gate, never writes assignments or claims, coalesces fresh fulfilled/escalated rows into one metadata-only custom notice, pauses on escape/`/manifold-pause`, and stops on shutdown.
+
+Executed: `npm run check` passed strict TypeScript and the 700-line limit. `node --test tests/watchdog.test.ts`: **6 passed, 0 failed/skipped**, 396.542921 ms, with an injected clock and fake notify callback (no real timer): fulfillment wakes once, overdue escalates once, deadline override and the full phase sequence work, a worker-owned expectation needs no role gate, two fulfilled expectations coalesce into one notice, failure closes expectations, and timeout mutates no assignment/task/claim. `npm test`: **74 passed, 0 failed, 1 skipped**, 893.102795 ms; the skip is the opt-in real NATS probe.
+
+Limitations: the one-second timer and Pi custom-notice path were not exercised in a live session (tests call `tick`); expectations are not backfilled for pre-3d assignments; the in-memory announced set may repeat one notice after restart. A deadline or quiet pane is not failure proof: the watchdog never cancels, reassigns, asks a peer or speaks for the agent. No real NATS/model traffic, owner acceptance or `.dev/test-*` change occurred.
+
+### Slice 3e pane provisioning (deterministic + bounded live passed)
+
+Owner-authorized 3e per [organization.md](organization.md) and D8.20-D8.23. Herdr was inspected read-only (`tab list`, `pane list`, `api schema --json`, `tab create`/`pane split --help`); no tab, pane, agent or session was created. Implemented: optional `LaunchProfile.pane` plus optional `tab` label and `newTab`, with a "pins or provisions, never both" refinement; `PaneProvider.provide(teamId, label, options?)` with a fail-closed default; `src/panes.ts` layout planning (exact 2x2: A right, A down, right pane down; x-of-y pages beyond four); a Herdr CLI provider over `tab list/create` and `pane list/split` injected by the extension; meaningful team-scoped names (`team-<teamName>-<agentId>`, leads `lead-<agentId>`, lead tab `lead`, Herdr's 32-character lowercase limit); one provisioned pane per unbound member for `team.create`/`team.scale` with `launch: true`, recorded once in the launch row (write-once trigger) before `herdr agent start`; provisioning failures are definite pre-effect failures and are never retried.
+
+Executed: `npm run check` passed strict TypeScript and the 700-line limit (`src/storage/org.ts` 699, `tests/provision-3e.test.ts` 252). `node --test tests/provision-3e.test.ts`: **10 passed, 0 failed/skipped**, 591.683504 ms, using a fake `PaneProvider`, a fake launcher and an injected Herdr CLI runner (no spawn): 2x2 cap and `lead-1`/`lead-2` overflow, `newTab` forcing the next tab, provider tab-create/split arguments and definite failure on unparseable output, per-member team-scoped names and recorded panes, pinned profiles skipping provisioning, scale provisioning, no double provision on replay or late retry, fail-closed without a provider, profile schema exclusion and bounded unique names. `npm test`: **84 passed, 0 failed, 1 skipped** of 85 (934.687838 ms); the skip is the opt-in real NATS probe.
+
+Limitations: no live provisioning or `agent start` was executed, so CLI result parsing, the pane-cwd equality check on a freshly created pane and agent readiness are source-inspected only; the cap is four panes per tab, not literal square geometry; a provisioning failure can leave an orphan tab or pane; lead detection is the `lead` member role. No real NATS/model traffic, owner feature acceptance or exactly-once external-effect claim is made, and no `.dev/test-*` fixture was read or modified.
+
+### Slice 3f launch identity and session termination (deterministic, passed; live pending)
+
+Owner-authorized 3f per [organization.md](organization.md) and D8.24-D8.27. Implemented: the launch command carries `--model <model> --manifold-agent <agentId> --manifold-root <root> --session-dir <root>/sessions/<agentId>` before the owner-approved profile arguments, with identity taken from the launch intent and canonical store root and profile arguments schema-rejected if they name any identity flag; every provision is recorded append-only in `provisioned_panes(team, agent, pane, tab)`; `team.retire` closes only those panes plus a tab only when no other team still has an open provisioned pane in it, through an injected `SessionTerminator` (default `herdr pane close`/`tab close`), after the team reaches `retired`; closure is recorded write-once, idempotent on replay, refused while an active assignment or a live member attempt remains, and a missing or failing terminator fails closed with the team still `draining`.
+
+Executed: `npm run check` passed strict TypeScript and the 700-line limit (`src/storage/org.ts` 698, `tests/termination-3f.test.ts` 240). `node --test tests/termination-3f.test.ts`: **8 passed, 0 failed/skipped** (768.13556 ms); `node --test tests/creation-3c.test.ts`: **8 passed** (identity flags, per-agent session directory, profile override rejection); `node --test tests/provision-3e.test.ts`: **10 passed**; `npm test`: **93 passed, 0 failed, 1 skipped** of 94 (988.592152 ms), the skip being the opt-in real NATS probe. No tab, pane, agent or close command was executed live; `herdr pane close`/`tab close` were inspected read-only through `--help`.
+
+Limitations: no live provisioning, `agent start` or termination was executed, so close-result parsing, a crash between closing and recording, and Herdr tab-id reuse are unverified; a terminator failure leaves the team draining for an explicit retry and never claims a close happened; lead detection remains the `lead` member role; no real NATS/model traffic, owner feature acceptance or exactly-once external-effect claim is made and no `.dev/test-*` fixture was read or modified.
+
+### Slice 3g/3h exact layout, meaningful names, x-of-y tabs and small live test (executed, passed)
+Fixed Herdr's 1..32 lowercase name limit and the 3+1 split bug. `launchName` is meaningful and bounded; `planPane` now splits A right, A down, then the right pane down, giving exact 2x2. `team.create`/`team.propose` accept a unique meaningful `name`; tabs are `team-<name>`, or `team-<name>-<x>-of-<y>` when more than four members need panes; the non-secret `serversEnv` value is passed to provisioned panes. Workspace correction pins discovery/create/rename to captured caller `HERDR_WORKSPACE_ID`, explicitly passes `--workspace`, rejects foreign creation results and refuses missing context (no UI-focus fallback). `npm run check` passed; `tests/provision-3e.test.ts` 16/16; `npm test` 99 passed, 1 skipped (opt-in NATS).
+Live ignored fixture `.dev/small5pad5`: lead-1 used the native tool to create named team `small-squad` (template `squad`, five workers, `launch: true`). Tabs `team-small-squad-1-of-2` (four 82x26 panes) and `team-small-squad-2-of-2` (one pane) were correct; all five launches reached `launched` and bound distinct sessions. NATS was `connected` and the lead-to-w01 message has non-null `published_at`/observed/processed times.
+The same run completed one native assign -> report `SMALL_OK` -> finalize accept -> completion_sent -> completed cycle; task `done`, zero pending mail. `verify.mjs` asserted names, 4+1 tabs, exact rectangles, five launches/sessions, NATS publication and phases. Corrected workspace run: `node .dev/test-5-workspace.ts verify .dev/test-5-manifold-972d774e/run.json` passed: four named teams, 16 launched workers plus lead, all 17 panes in Manifold `w9`, four exact 2x2 tabs (`w9:t1Q`..`w9:t1T`), all DeepSeek Flash/low (actual TUI footers; lead session metadata too), Occam pane IDs unchanged. Evidence: `.dev/test-5-manifold-972d774e/verified.json`. Previous test panels/processes were already absent; this used a fresh root and preserved old databases. This corrected run tested staffing/location/model selection only, not task execution or feature acceptance.
+Limitations: `team.scale` relabeling is covered by a deterministic 4-to-5 test (existing tab renamed to `-1-of-2`, next tab `-2-of-2`) but not yet exercised live; termination, live watchdog timing, owner acceptance and exactly-once effects remain unverified. The failed old test-5/3g panels were closed; no `.dev/test-*` fixture or broker service was changed.
+
+### Verified communication prerequisites (current)
+- `npm run check`: strict TypeScript and the 700-line limit passed; host SDK resolved by local ignored links, not duplicated packages.
 - `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test`: **18 passed, 0 failed, 0
   skipped**, 539.795443 ms observed. Covers strict native schema, atomic storage,
   retries/ACK drain, post-commit metadata failure, corrupt receipts, unsafe paths,
   contention, native attention adapter and real NATS hint/flush/reconciliation.
-- The final provider-schema adjustment was then checked with `npm run check` and
-  `node --test tests/boundaries.test.ts`: all 5 affected cases passed. The provider
-  schema is a derived object root; Zod enforces exact per-operation arguments.
+- Provider-schema regression: missing `requestId` reproduced before fix; object-root `allOf`/nested `anyOf` now derives per-operation required fields from Zod. `node --test tests/boundaries.test.ts tests/communication.test.ts tests/activation-recovery.test.ts`: 18/18 passed, including reads without IDs, missing send/ACK fields and stable/conflicting retries; `npm run check` and `git diff --check` passed. Existing sessions need reload; live DeepSeek acceptance of this schema is not yet tested.
 - Native loading: `pi --offline --no-extensions --no-skills -e
   /media/Development/AI/manifold/src/extension.ts --help` exited 0 and registered
   both custom flags without starting a session/model. No current source diagnostics

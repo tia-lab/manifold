@@ -4,7 +4,7 @@ import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUE
 import { canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
 import { blueprintDigest, loadBlueprint, validateBlueprintPolicy } from '../blueprint.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org.ts';
-import type { Blueprint, Launcher } from '../types/org.ts';
+import type { Blueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
@@ -33,7 +33,10 @@ export class Store {
   readonly blueprintHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
-  constructor(root: string, options?: { launcher?: Launcher }) {
+  constructor(root: string, options?: {
+    launcher?: Launcher; paneProvider?: PaneProvider; terminator?: SessionTerminator;
+    launchEnv?: Readonly<Record<string, string>>;
+  }) {
     const [major, minor] = process.versions.node.split('.').map(Number);
     requireThat(major === 24 && minor >= 9, 'INVALID_REQUEST', 'Manifold requires Node 24.x >=24.9.');
     this.root = projectRoot(root);
@@ -46,7 +49,11 @@ export class Store {
     this.database = new Database(this.root, this.policy.projectId, this.policyHash);
     ensureOrgSchema(this.database, this.blueprintHash);
     this.database.db.exec(RELEASES_SCHEMA);
-    this.org = new OrgStorage(this.database, this.root, this.policy, this.blueprint, this.blueprintHash, options?.launcher);
+    const serverKey = this.policy.connection.serversEnv;
+    const serverValue = process.env[serverKey];
+    const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
+    this.org = new OrgStorage(this.database, this.root, this.policy, this.blueprint, this.blueprintHash,
+      options?.launcher, options?.paneProvider, options?.terminator, launchEnv);
   }
   private currentPolicy(): void {
     requireThat(digest(loadPolicy(this.root)) === this.policyHash, 'STALE_POLICY', 'Policy changed; stop and reconcile before reload.');
@@ -206,6 +213,13 @@ export class Store {
       for (const row of rows) this.database.run('UPDATE messages SET observed_at=COALESCE(observed_at,?) WHERE id=?', Date.now(), row.id!);
     });
     return Number(this.database.get(REVISION_QUERY, binding.agentId)!.revision ?? 0);
+  }
+  // Watchdog read/escalation is SQLite-only: no broker, model or manifest reload.
+  watchdog(binding: Binding, now: number): Expectation[] {
+    BindingSchema.parse(binding);
+    requireThat(this.database.get('SELECT id FROM attempts WHERE id=? AND agent=? AND session=? AND ended_at IS NULL',
+      binding.attemptId, binding.agentId, binding.sessionId), 'STALE_ATTEMPT', 'Attempt is no longer the live binding.');
+    return this.org.watchdog(binding.agentId, now);
   }
   outbox(binding: Binding): Message[] {
     this.guard(binding);

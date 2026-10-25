@@ -39,10 +39,65 @@ opt in with `launch: true` to launch unbound members through those profiles, and
 `requested -> launching -> launched/uncertain/failed`. Uncertain launches block
 blind duplication; the owner maps an observed Herdr identity back through
 `team.reconcile` or `/manifold-reconcile`. Tests inject a fake launcher and never
-spawn a real session. No live Herdr launch or owner feature acceptance has been
-verified. See [organization](specs/organization.md),
+spawn a real session. Bounded live launches have since passed; owner feature
+acceptance has not been claimed. See [organization](specs/organization.md),
 [engineering](specs/engineering.md), [full layout](specs/structure.md) and the
 [first-slice contract](specs/communication.md).
+
+**Slice 3d proactive watchdog is implemented deterministically.**
+Assignments derive durable expectations from the phase machine (assigner awaits
+reported, assignee awaits finalized, assigner awaits completion_sent, assignee
+awaits completed). Blueprint per-phase deadlines are bounded and an assign may
+override the first deadline. A one-second SQLite-only watchdog wakes the current
+owner once on fulfillment or overdue with a coalesced metadata-only notice; it
+never mutates assignments/claims or speaks for the agent. Escape,
+`/manifold-pause` and `/manifold-resume` control it; shutdown stops it. The
+deterministic tests use an injected clock and no real timer. Live timer/notice
+behavior and owner feature acceptance remain unverified.
+
+**A bounded live two-session launch with native-tool exchange passed.**
+`team.create` with `launch: true` provisioned one pane per member, started alpha
+and beta as real Pi sessions in Herdr and both launch rows reached `launched` with
+matching observed identities. The sessions bound separately, exchanged one
+`PING`/`PONG` pair through the native manifold tool with two explicit ACKs, and
+ended with zero pending mail. This fixed a real Herdr name constraint: names are
+1-32 lowercase characters, not the 64 previously assumed. See the
+[acceptance ledger](specs/acceptance.md).
+
+**Slice 3e pane provisioning is implemented and live-verified.**
+A launch profile may carry a layout hint (a `tab` label and `newTab`) instead of a
+hard-coded pane. With `launch: true`, `team.create`/`team.scale` provision one free
+pane per unbound member through an injectable `PaneProvider`. Four members fill one
+exact 2x2 tab (A right, A down, right pane down); additional members use x-of-y
+tabs such as `team-<name>-1-of-2` and `team-<name>-2-of-2`. Team create/propose
+accept a unique meaningful `name`; agent working names use
+`team-<teamName>-<agentId>` (leads `lead-<agentId>`) within Herdr's 32-character
+lowercase limit. The created pane is recorded once in the launch row, the
+non-secret `serversEnv` value is passed to the pane, and `herdr agent start` runs
+afterwards. A provisioning failure is definite and never retried. The extension
+injects the Herdr CLI provider; tests inject fakes. A live `small-squad` launch
+verified exact 2x2 geometry, 4+1 x-of-y tabs, five named bindings, NATS publication
+and a full assignment/report/finalize/completion cycle. Scale relabeling is covered
+by a deterministic 4-to-5 test; live scale remains unverified.
+
+Provisioning is pinned to the calling pane's `HERDR_WORKSPACE_ID`: tab creation
+passes `--workspace`, reuse/rename excludes foreign workspaces, and missing
+workspace context fails closed rather than following another client's UI focus.
+The corrected four-team test is in Manifold `w9`; all 17 test agents were checked
+as DeepSeek Flash/low and Occam's pane IDs stayed unchanged.
+
+**Slice 3f launch identity and session termination are implemented deterministically.**
+Every launched Pi now binds to this project: the command carries
+`--manifold-agent <agentId> --manifold-root <root> --session-dir <root>/sessions/<agentId>`
+before the owner-approved profile arguments, taken from the launch intent and the
+canonical store root; a profile argument can never override identity or root. Each
+provision is recorded append-only, and `team.retire` closes only the panes and tabs
+Manifold provisioned (never a pinned pane or another team's, and a shared `lead` tab
+only with its last owning team) through an injected `SessionTerminator` (default
+`herdr pane close`/`tab close`) once the team reaches retired with no active
+assignment and no live member attempt. Closures are write-once, replay-safe and
+fail-closed. Tests inject fake terminators and never spawn or close a real pane; no
+live termination has been verified.
 
 ## Purpose
 
@@ -118,7 +173,7 @@ and `fail`. They use stable request IDs,
 exact phase order and bounded pages. `dispatch` and `team.propose-change` return
 proposals; launch only happens through explicit `launch: true`, `team.launch` or
 the operator path. Owner-approved launch profiles live in the blueprint; no peer
-message can supply a profile, model, cwd, pane or credential. The schema-v2 upgrade refuses to run while any Pi attempt is live;
+message can supply a profile, model, cwd, pane, tab or credential. The schema-v2 upgrade refuses to run while any Pi attempt is live;
 unknown databases are never reset. Team creation is logical unless `launch: true`
 or `team.launch` explicitly requests an owner-approved profile; nothing is spawned
 implicitly. Load the separate `manifold-organizer` skill for staffing/lifecycle
@@ -160,7 +215,9 @@ It carries the discussion's intent, actual preflight evidence and next-step boun
 5. [Architecture](docs/architecture.md): component and source-of-truth boundaries.
 6. [Acceptance](specs/acceptance.md): concrete verification scenarios and delivery slices.
 
-Live Herdr launch verification and the later feature loop remain targets, not
-established commands. The 3a organization core, 3b planner/coordinator, 3c
-launch/reconcile and communication tests do not establish owner feature
-acceptance.
+Live session-termination verification, live watchdog timer/notice behavior and the
+later feature loop remain targets, not established commands. A bounded live
+launch and native-tool exchange passed; broader Herdr reliability, restore and
+termination behavior are still unverified. The 3a organization core, 3b
+planner/coordinator, 3c launch/reconcile, 3d watchdog, 3e pane provisioning, 3f
+termination and communication tests do not establish owner feature acceptance.

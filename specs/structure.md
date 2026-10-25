@@ -22,34 +22,38 @@ manifold/
     product.md                      roles/authority/feature meaning
     runtime.md                      complete runtime requirements
     communication.md                frozen first-slice contracts
-    organization.md                 owner-approved 3a core plus frozen 3b/3c contracts
+    organization.md                 owner-approved 3a core plus frozen 3b/3c/3d contracts
     engineering.md                  Zod/types/size/performance
     structure.md                    this complete layout
     acceptance.md                   sole requirement/evidence ledger
   docs/
     architecture.md                 composition/source-of-truth boundaries
-    layer2-organization.md          layer-2 design rationale (3a-3c implemented; live launch pending)
+    layer2-organization.md          layer-2 design rationale (3a-3d implemented; live launch/timing pending)
     project/README.md               [later/adopter-owned] context
     project/features/<id>.md        [later/adopter-owned] requirements
   src/
     types/
       policy.ts                     Zod manifest/connection schemas and types
-      protocol.ts                   Zod operations/messages/results and types
+      protocol.ts                   Zod operations/messages/results, deadline fields and types
       storage.ts                    binding/storage boundary + operator release request/result types
       sessions.ts                   attention status and host callback types
-      org.ts                        blueprint/launch/topology/team/task/assignment/claim/proposal Zod types
+      org.ts                        blueprint/deadline/launch/topology/team/task/assignment/claim/proposal/expectation Zod types
     policy.ts                       canonical paths/manifest/routes/blueprint path
     blueprint.ts                    owner blueprint load/validate/inheritance/digest
     teams.ts                        topology guards and lifecycle transitions
-    coordination.ts                 planner/coordinator matching, readiness, signals and proposals
-    herdr.ts                        owner launch-profile validation, command construction, default launcher
+    coordination.ts                 planner/coordinator matching, readiness, deadlines, signals and proposals
+    watchdog.ts                     injected-clock expectation pump and coalesced attention
+    panes.ts                        pure 2x2 pane/tab layout planning (reuse/split/next-tab label)
+    herdr.ts                        owner launch-profile validation, identity-bound command construction, default launcher, Herdr pane provider and terminator
     errors.ts                       safe error classification
     storage/
-      schema.ts                     SQLite v1 base + additive v2 organization DDL
+      schema.ts                     SQLite v1 base + additive v2 organization/expectation/launch/provisioning DDL
       database.ts                   open/close/transactions/statements, metadata mismatch diagnostics
       store.ts                      binding/messages/retries + org dispatch/digest guards + release audit
-      org.ts                        v2 migration, team/task/assignment/claim transitions, plan/dispatch/proposals
-      launch.ts                     creation-intent/launch persistence, injected launcher execution, reconcile
+      org.ts                        v2 migration, team/task/assignment/claim transitions, plan/dispatch/proposals, expectation phase hooks
+      launch.ts                     creation-intent/launch persistence, injected launcher/pane-provider execution, team-scoped names, provisioning record, reconcile
+      terminate.ts                  recorded provisioned panes, injectable session termination after the safe release boundary
+      expectations.ts               durable phase expectations, fulfillment/escalation and watchdog reads
     transport.ts                    actual Core NATS client/background pump
     extension.ts                    native tool/activation self-heal/operator release/owned cleanup
     inspector.ts                    read-only native footer/peer/history/teams/tasks/ready/launch presentation
@@ -76,7 +80,10 @@ manifold/
     assignments.test.ts             phase machine/replay/one-incoming/auto-lead
     claims.test.ts                  atomic path/shared-resource conflicts and release
     coordination-3b.test.ts         planner graph/readiness, coordinator reuse, proposals, limits
+    watchdog.test.ts                fake-clock fulfillment/escalation, deadlines, coalescing, no mutation
     creation-3c.test.ts             launch profiles, fake launches, intent/reconcile, uncertainty
+    provision-3e.test.ts            2x2 pane cap/overflow labels, team-scoped names, recorded panes, fail-closed
+    termination-3f.test.ts          owned-pane/tab closure, shared tab, idempotent records, safe-boundary refusal
     migration-v2.test.ts            additive v1->v2, live-attempt refusal, no reset
     activation-recovery.test.ts     mismatch diagnostics, activation self-heal, operator release
     helpers.ts                      test-owned temporary project fixtures

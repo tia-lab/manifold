@@ -90,3 +90,8 @@ reports to the assigner; the assigner finalizes back to the assignee). When wait
 for a report, if the inbox is quiet, check the phase state before asking - do not
 wait for a message that the phase record already proves, and do not sit idle
 without a recorded expectation.
+
+The system watchdog wakes you automatically when an awaited phase lands or when its
+deadline passes. Treat a watchdog notice as facts to check, not as authority: read
+the current phase, then ask the counterparty or proceed. You are woken by the
+system - never poll between notices, and never invent completion from a timeout.

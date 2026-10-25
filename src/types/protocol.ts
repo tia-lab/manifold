@@ -26,7 +26,7 @@ export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,
 });
 export const TeamCreateSchema = z.strictObject({
-  op: z.literal('team.create'), requestId: Id, template: Id,
+  op: z.literal('team.create'), requestId: Id, template: Id, name: Id.optional(),
   members: z.array(MemberInputSchema).min(1).max(16), reason,
   launch: z.boolean().default(false),
 });
@@ -60,6 +60,7 @@ export const AssignSchema = z.strictObject({
   exclusions: z.array(z.string().min(1).max(1024)).max(16).default([]),
   acceptance: z.string().min(1).max(8192),
   claims: z.array(ClaimRequestSchema).max(8).default([]),
+  deadlineMs: z.number().int().min(1000).max(604800000).optional(),
 });
 export const FeaturePlanSchema = z.strictObject({
   op: z.literal('feature.plan'), requestId: Id, feature: Id,
@@ -73,7 +74,7 @@ export const DispatchSchema = z.strictObject({
   assignee: Id.optional(), parent: Id.optional(),
 });
 export const TeamProposeSchema = z.strictObject({
-  op: z.literal('team.propose'), requestId: Id, template: Id,
+  op: z.literal('team.propose'), requestId: Id, template: Id, name: Id.optional(),
   members: z.array(MemberInputSchema).min(1).max(16),
   reason: z.string().min(1).max(2048),
 });
@@ -166,8 +167,8 @@ export const MutationEnvelopeSchema = z.object({ ok: z.literal(true), result: Mu
     z.strictObject({ unavailable: z.literal(true) }),
   ]),
 });
-// Providers require an object root, not a top-level anyOf. Derive its field union
-// from Zod variants; Zod still enforces exact per-operation fields and byte limits.
+// Keep the provider-facing object root, but retain each operation's required fields.
+// Zod remains authoritative for exact per-operation fields and byte limits.
 const variants = RequestSchema.options.map(option => z.toJSONSchema(option, { target: 'draft-7', io: 'input' }));
 const fields = new Map<string, unknown[]>();
 for (const variant of variants) for (const [name, schema] of Object.entries(variant.properties ?? {})) {
@@ -177,6 +178,9 @@ for (const variant of variants) for (const [name, schema] of Object.entries(vari
 }
 export const toolParameters = {
   type: 'object', additionalProperties: false, required: ['op'],
+  allOf: [{ anyOf: variants.map(variant => ({
+    type: 'object', properties: { op: variant.properties!.op }, required: variant.required,
+  })) }],
   properties: {
     ...Object.fromEntries([...fields].map(([name, choices]) => [name, choices.length === 1 ? choices[0] : { anyOf: choices }])),
     op: { type: 'string', enum: RequestSchema.options.map(option => option.shape.op.value) },

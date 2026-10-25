@@ -19,6 +19,20 @@ test('Zod-derived native JSON Schema compiles and rejects forged/unknown operati
   assert.equal(validator.Check({ ...send('two'), sender: 'forged' }), false);
   assert.equal(validator.Check({ op: 'create' }), false);
   assert.equal('anyOf' in toolParameters, false);
+  assert.equal(toolParameters.type, 'object');
+  for (const field of ['requestId', 'to', 'conversationId', 'body']) {
+    const incomplete = { ...send('missing-field') } as Record<string, unknown>;
+    delete incomplete[field];
+    assert.equal(validator.Check(incomplete), false, `send requires ${field}`);
+  }
+  assert.equal(validator.Check({ op: 'ack', requestId: 'ack-one', messageId: 'one' }), true);
+  assert.equal(validator.Check({ op: 'ack', messageId: 'one' }), false);
+  assert.equal(validator.Check({ op: 'ack', requestId: 'ack-one' }), false);
+  assert.equal(validator.Check({ op: 'report', assignment: 'one', evidence: 'result' }), false);
+  for (const variant of RequestSchema.options) {
+    const bare = { op: variant.shape.op.value };
+    assert.equal(validator.Check(bare), variant.safeParse(bare).success, bare.op);
+  }
   assert.throws(() => RequestSchema.parse({ ...send('cross-operation'), after: 0 }));
   assert.throws(() => RequestSchema.parse({ op: 'send' }));
 });

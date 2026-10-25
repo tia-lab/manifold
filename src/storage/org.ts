@@ -12,37 +12,30 @@ import {
 import { ManifoldError, requireThat, safeError } from '../errors.ts'
 import type { Manifest } from '../types/policy.ts'
 import type {
-  Assignment, Blueprint, Claim, ClaimInput, CoordinationSignal, Launch, Launcher, Permission,
-  Task, TaskState, Team, TeamMember, TeamProposal} from '../types/org.ts'
+  Assignment, Blueprint, Claim, ClaimInput, CoordinationSignal, Expectation, Launch, Launcher, PaneProvider,
+  Permission, SessionTerminator, Task, TaskState, Team, TeamMember, TeamProposal} from '../types/org.ts'
 import {
   AssignmentSchema, ClaimSchema, TaskSchema, TeamProposalSchema, TeamSchema} from '../types/org.ts'
 import {
   activeMembers, assertFinalizeAllowed, assertReportAllowed, assertTeamTransition, leadMember} from '../teams.ts'
 import {
   coordinationSignal, dependenciesDone, dispatchTemplate, matchTeams, reconcileBoundary, selectDispatchTeam, suggestMembers, teamOccupants,
-  TERMINAL_ASSIGNMENT_STATES, validateScale, validateTeamMembers} from '../coordination.ts'
+  resolveDeadlines, TERMINAL_ASSIGNMENT_STATES, validateScale, validateTeamMembers} from '../coordination.ts'
 import type { OrgMutationResult, Request } from '../types/protocol.ts'
 import { OrgMutationResultSchema } from '../types/protocol.ts'
-import { LaunchService, NO_LAUNCHER } from './launch.ts'
+import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER } from './launch.ts'
+import { ExpectationStore } from './expectations.ts'
+import { NO_TERMINATOR, TerminationService } from './terminate.ts'
 
 const STATE = '.pi/manifold/state/manifold.sqlite'
 const ACTIVE = "('assigned','reported','finalized','completion_sent')"
 const SHARED_RESOURCES = ['db-schema', 'generated-output', 'api-surface']
+type StoredJson = Record<string, unknown> | unknown[]
+const json = (text: string): StoredJson => {
+  try { return JSON.parse(text) as StoredJson } catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.') } }
 type CreateTeam = Extract<Request, { op: 'team.create' }>
 type ScaleTeam = Extract<Request, { op: 'team.scale' }>
-type SimpleTeam = Extract<Request, { op: 'team.drain' | 'team.retire' }>
-type CreateTask = Extract<Request, { op: 'task.create' }>
-type TaskDeps = Extract<Request, { op: 'task.deps' }>
-type FeaturePlan = Extract<Request, { op: 'feature.plan' }>
-type ReadyTasks = Extract<Request, { op: 'org.ready' }>
 type Dispatch = Extract<Request, { op: 'dispatch' }>
-type ProposeTeam = Extract<Request, { op: 'team.propose' }>
-type ProposeChange = Extract<Request, { op: 'team.propose-change' }>
-type Assign = Extract<Request, { op: 'assign' }>
-type Report = Extract<Request, { op: 'report' }>
-type Finalize = Extract<Request, { op: 'finalize' }>
-type Complete = Extract<Request, { op: 'complete' }>
-type Fail = Extract<Request, { op: 'fail' }>
 type AnyTeam = {
   accepted: true
   op: 'team.drain' | 'team.retire'
@@ -111,20 +104,30 @@ export class OrgStorage {
   private readonly blueprint: Blueprint | undefined
   private readonly hash: string
   private readonly launchService: LaunchService
+  private readonly expectations: ExpectationStore
+  private readonly terminations: TerminationService
   constructor(database: Database, root: string, policy: Manifest,
-    blueprint: Blueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER) {
+    blueprint: Blueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER,
+    paneProvider: PaneProvider = NO_PANE_PROVIDER, terminator: SessionTerminator = NO_TERMINATOR, launchEnv?: Readonly<Record<string, string>>) {
     this.database = database
     this.root = root
     this.policy = policy
     this.blueprint = blueprint
     this.hash = hash
     this.launchService = new LaunchService({
-      database, blueprint, launcher, parse: (schema, value) => this.parse(schema, value),
+      database, root, blueprint, launcher, paneProvider, launchEnv, parse: (schema, value) => this.parse(schema, value),
       team: (id) => this.team(id), requireCreate: (actor, template) => this.requireCreate(actor, template),
       requireScale: (actor) => this.requireScale(actor), isOwner: (actor) => this.isOwner(actor),
-      history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request), liveAttempt: (agent) => Boolean(
-          this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent)
-        ), mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})}
+      history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),
+      liveAttempt: (agent) => this.liveAttempt(agent),
+      mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})
+    this.terminations = new TerminationService({ database, terminator,
+      liveAttempt: (agent) => this.liveAttempt(agent)})
+    this.expectations = new ExpectationStore({ database, deadlines: () => resolveDeadlines(blueprint),
+      parse: (schema, value) => this.parse(schema, value)})}
+  watchdog(owner: string, now: number): Expectation[] { return this.expectations.watchdog(owner, now) }
+  private liveAttempt(agent: string): boolean {
+    return Boolean(this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent))}
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
   assertCurrent(): void {
@@ -155,7 +158,7 @@ export class OrgStorage {
     requireThat(row, 'INVALID_REQUEST', 'Unknown team.')
     const members = this.database.all('SELECT * FROM team_members WHERE team=? ORDER BY rowid', id).map((m) => this.member(m))
     return this.parse(TeamSchema, {
-      id: row.id, template: row.template, name: row.name, topology: JSON.parse(String(row.topology_json)),
+      id: row.id, template: row.template, name: row.name, topology: json(String(row.topology_json)),
       state: row.state, blueprintDigest: row.blueprint_digest, createdAt: row.created_at, drainedAt: row.drained_at,
       retiredAt: row.retired_at, archivedAt: row.archived_at, members, memberCount: activeMembers(members).length})}
   private member(row: Record<string, SQLInputValue>): TeamMember {
@@ -165,7 +168,7 @@ export class OrgStorage {
     const row = this.database.get('SELECT * FROM tasks WHERE id=?', id) as | Record<string, SQLInputValue> | undefined
     requireThat(row, 'INVALID_REQUEST', 'Unknown task.')
     return this.parse(TaskSchema, {
-      id: row.id, feature: row.feature, kind: row.kind, deps: JSON.parse(String(row.deps_json)),
+      id: row.id, feature: row.feature, kind: row.kind, deps: json(String(row.deps_json)),
       body: row.body, state: row.state, createdAt: row.created_at})}
   private allTeams(): Team[] {
     return this.database.all('SELECT id FROM teams ORDER BY id').map((row) => this.team(String(row.id)))}
@@ -200,7 +203,7 @@ export class OrgStorage {
     return this.parse(AssignmentSchema, {
       id: row.id, parent: row.parent, task: row.task, featureRevision: row.feature_revision,
       assigner: row.assigner, assignee: row.assignee, team: row.team, goal: row.goal,
-      exclusions: JSON.parse(String(row.exclusions)), acceptance: row.acceptance, state: row.state, createdAt: row.created_at,
+      exclusions: json(String(row.exclusions)), acceptance: row.acceptance, state: row.state, createdAt: row.created_at,
       updatedAt: row.updated_at, claims})}
   private replay(actor: string, request: { requestId: string }): OrgMutationResult | undefined {
     const row = this.database.get('SELECT digest,result FROM org_operations WHERE actor=? AND request_id=?', actor, request.requestId
@@ -306,7 +309,7 @@ export class OrgStorage {
     const window = rows.slice(0, request.limit)
     return {
       items: window.map((row) => this.task(row.id)), next: rows.length > request.limit ? window.at(-1)!.id : null}}
-  readyTasks(request: ReadyTasks) {
+  readyTasks(request: Extract<Request, { op: 'org.ready' }>) {
     requireThat(this.blueprint, 'DENIED', 'No owner blueprint is active.')
     const rows = this.database.all("SELECT id FROM tasks WHERE state='ready' AND id>? ORDER BY id LIMIT ?",
       request.after ?? '', request.limit + 1) as Array<{ id: string }>
@@ -322,7 +325,8 @@ export class OrgStorage {
         validateTeamMembers(template, request.members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
         const count = Number((this.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
         requireThat(count < this.blueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
-        const id = randomUUID(), now = Date.now(), name = request.template + '-' + id.slice(0, 8)
+        const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
+        requireThat(!this.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
         this.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)',
           id, request.template, name, JSON.stringify(template.topology), 'forming', this.hash, now)
         for (const member of request.members)
@@ -378,7 +382,7 @@ export class OrgStorage {
       team: Team
       intent?: string
       launches?: Launch[]}}
-  private simpleTeam(actor: string, request: SimpleTeam) {
+  private simpleTeam(actor: string, request: Extract<Request, { op: 'team.drain' | 'team.retire' }>) {
     return this.mutate(actor, request, () => this.requireRetire(actor), () => {
         const team = this.team(request.team)
         const template = resolveTemplate(this.blueprint!, team.template)
@@ -393,10 +397,12 @@ export class OrgStorage {
           if (template.retirePolicy.mode === 'owner')
             requireThat(this.isOwner(actor), 'DENIED', 'This template requires the owner path to retire.')
           this.database.run('UPDATE teams SET state=?,retired_at=? WHERE id=?', 'retired', Date.now(), team.id)
-          this.history(team.id, 'retired', 'zero active assignments', actor, request)}
+          const closed = this.terminations.close(actor, request, team.id)
+          this.history(team.id, 'retired', 'zero active assignments; closed ' + closed.panes.length +
+            ' pane(s) and ' + closed.tabs.length + ' tab(s)', actor, request)}
         return {
           accepted: true, op: request.op, id: team.id, team: this.team(team.id)}}) as AnyTeam}
-  private createTask(actor: string, request: CreateTask) {
+  private createTask(actor: string, request: Extract<Request, { op: 'task.create' }>) {
     return this.mutate(actor, request, () => this.requireDispatch(actor), () => {
         requireThat(this.blueprint!.taskKinds[request.kind], 'INVALID_REQUEST', 'Unknown task kind.')
         const id = randomUUID()
@@ -408,7 +414,7 @@ export class OrgStorage {
           request.kind, JSON.stringify(request.deps), request.body, this.depsDone(draft) ? 'ready' : 'pending', Date.now())
         return { accepted: true, op: 'task.create', id, task: this.task(id) }}
     ) as { accepted: true; op: 'task.create'; id: string; task: Task }}
-  private taskDeps(actor: string, request: TaskDeps) {
+  private taskDeps(actor: string, request: Extract<Request, { op: 'task.deps' }>) {
     return this.mutate(actor, request, () => this.requireDispatch(actor), () => {
         const task = this.task(request.task)
         requireThat(task.state === 'pending' || task.state === 'ready', 'CONFLICT', 'Task dependencies are frozen after dispatch.')
@@ -419,7 +425,7 @@ export class OrgStorage {
         return {
           accepted: true, op: 'task.deps', id: task.id, task: this.task(task.id)
         }}) as { accepted: true; op: 'task.deps'; id: string; task: Task }}
-  private featurePlan(actor: string, request: FeaturePlan) {
+  private featurePlan(actor: string, request: Extract<Request, { op: 'feature.plan' }>) {
     return this.mutate(actor, request, () => this.requireDispatch(actor), () => {
         const refs = new Map<string, string>()
         for (const entry of request.tasks) {
@@ -446,7 +452,8 @@ export class OrgStorage {
         return {
           accepted: true, op: 'feature.plan', id: request.feature, tasks: drafts.map((item) => this.task(item.id))
         }}) as { accepted: true; op: 'feature.plan'; id: string; tasks: Task[] }}
-  private createAssignment(actor: string, request: Assign | Dispatch, team: Team, override?: string): Assignment {
+  private createAssignment(actor: string, request: Extract<Request, { op: 'assign' }> | Dispatch, team: Team,
+    override?: string): Assignment {
     const task = this.task(request.task)
     requireThat(task.state === 'ready', 'CONFLICT', 'Only a ready task can be assigned.')
     const template = dispatchTemplate(this.blueprint!, team, task.kind)
@@ -467,6 +474,7 @@ export class OrgStorage {
         'INVALID_REQUEST', 'Unknown parent assignment.')
     this.assertClaims(claims)
     const id = randomUUID(), now = Date.now()
+    const deadlineMs = 'deadlineMs' in request ? request.deadlineMs : undefined
     const revision = digest({
       task: task.id, feature: task.feature, kind: task.kind, body: task.body, deps: task.deps})
     this.database.run(
@@ -478,8 +486,9 @@ export class OrgStorage {
         claim.kind, claim.scope, now)
     this.database.run("UPDATE tasks SET state='assigned' WHERE id=?", task.id)
     this.phase(id, 'assigned', request.goal, actor, request)
+    this.expectations.onAssign(actor, id, now, deadlineMs)
     return this.assignment(id)}
-  private assign(actor: string, request: Assign) {
+  private assign(actor: string, request: Extract<Request, { op: 'assign' }>) {
     return this.mutate(actor, request, () => this.requireAssign(actor), () => {
         const assignment = this.createAssignment(actor, request, this.team(request.team))
         return { accepted: true, op: 'assign', id: assignment.id, assignment }}
@@ -500,7 +509,7 @@ export class OrgStorage {
       return {
         kind: 'creation', team: existing.id, template: existing.template, intent: existing.intent_id,
         evidence: 'existing creation intent for template ' + existing.template, signal, createdAt: existing.created_at, members: this.parse(
-          TeamProposalSchema.shape.members, JSON.parse(existing.members_json))}
+          TeamProposalSchema.shape.members, json(existing.members_json))}
     const members = suggestMembers(template, this.policy, teamOccupants(this.allTeams()))
     validateTeamMembers(template, members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
     const count = Number((this.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
@@ -545,7 +554,7 @@ export class OrgStorage {
       assignment?: Assignment
       proposal?: TeamProposal
       intent?: string}}
-  private proposeTeam(actor: string, request: ProposeTeam) {
+  private proposeTeam(actor: string, request: Extract<Request, { op: 'team.propose' }>) {
     return this.mutate(actor, request, () => this.requireCreate(actor, request.template), () => {
         const template = resolveTemplate(this.blueprint!, request.template)
         validateTeamMembers(template, request.members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
@@ -553,9 +562,10 @@ export class OrgStorage {
         requireThat(count < this.blueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
         requireThat(!this.database.get("SELECT id FROM teams WHERE state='proposed' AND template=?", request.template
           ), 'LIMIT', 'A creation intent is already proposed for this template.')
-        const id = randomUUID(), now = Date.now()
+        const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
+        requireThat(!this.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
         this.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)',
-          id, request.template, request.template + '-' + id.slice(0, 8), JSON.stringify(template.topology), 'proposed', this.hash, now)
+          id, request.template, name, JSON.stringify(template.topology), 'proposed', this.hash, now)
         const intent = randomUUID()
         this.database.run(
           'INSERT INTO creation_intents(id,team,template,members_json,proposed_by,state,reconciled_outcome) VALUES(?,?,?,?,?,?,?)', intent,
@@ -572,7 +582,7 @@ export class OrgStorage {
       team: Team
       intent: string
       proposal: TeamProposal}}
-  private proposeChange(actor: string, request: ProposeChange) {
+  private proposeChange(actor: string, request: Extract<Request, { op: 'team.propose-change' }>) {
     return this.mutate(actor, request, () => request.action === 'scale' ? this.requireScale(actor) : this.requireRetire(actor), () => {
         const team = this.team(request.team)
         const template = resolveTemplate(this.blueprint!, team.template)
@@ -592,7 +602,7 @@ export class OrgStorage {
       op: 'team.propose-change'
       id: string
       proposal: TeamProposal}}
-  private report(actor: string, request: Report) {
+  private report(actor: string, request: Extract<Request, { op: 'report' }>) {
     const initial = this.assignment(request.assignment)
     requireThat(actor === initial.assignee, 'DENIED', 'Only the assignee may report this assignment.')
     return this.mutate(actor, request, () => {}, () => {
@@ -605,10 +615,11 @@ export class OrgStorage {
           capRounds: this.blueprint!.caps.meshMaxRounds})
         this.database.run("UPDATE assignments SET state='reported',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'reported', request.evidence, actor, request)
+        this.expectations.onReport(assignment.id, assignment.assignee, Date.now())
         return {
           accepted: true, op: 'report', id: assignment.id, assignment: this.assignment(assignment.id)
         }}) as { accepted: true; op: 'report'; id: string; assignment: Assignment }}
-  private finalize(actor: string, request: Finalize) {
+  private finalize(actor: string, request: Extract<Request, { op: 'finalize' }>) {
     const initial = this.assignment(request.assignment)
     requireThat(actor === initial.assigner, 'DENIED', 'Only the assigner may finalize this assignment.')
     return this.mutate(actor, request, () => {}, () => {
@@ -620,6 +631,7 @@ export class OrgStorage {
           this.database.run("UPDATE tasks SET state='done' WHERE id=?", assignment.task)
           this.promoteReadyTasks()
           this.phase(assignment.id, 'completed', 'assigner accepted completion', actor, request)
+          this.expectations.onCompleted(assignment.id, Date.now())
           return {
             accepted: true, op: 'finalize', id: assignment.id, assignment: this.assignment(assignment.id)}}
         requireThat(assignment.state === 'reported', 'CONFLICT', 'Assignment is not awaiting a decision.')
@@ -630,10 +642,11 @@ export class OrgStorage {
           capRounds: this.blueprint!.caps.meshMaxRounds})
         this.database.run("UPDATE assignments SET state='finalized',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'finalized', request.decision, actor, request)
+        this.expectations.onFinalize(assignment.id, assignment.assigner, Date.now())
         return {
           accepted: true, op: 'finalize', id: assignment.id, assignment: this.assignment(assignment.id)
         }}) as { accepted: true; op: 'finalize'; id: string; assignment: Assignment }}
-  private complete(actor: string, request: Complete) {
+  private complete(actor: string, request: Extract<Request, { op: 'complete' }>) {
     const initial = this.assignment(request.assignment)
     requireThat(actor === initial.assignee, 'DENIED', 'Only the assignee may complete this assignment.')
     return this.mutate(actor, request, () => {}, () => {
@@ -641,10 +654,11 @@ export class OrgStorage {
         requireThat(assignment.state === 'finalized', 'CONFLICT', 'Assignment is not finalized for completion.')
         this.database.run("UPDATE assignments SET state='completion_sent',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'completion_sent', request.evidence, actor, request)
+        this.expectations.onComplete(assignment.id, assignment.assignee, Date.now())
         return {
           accepted: true, op: 'complete', id: assignment.id, assignment: this.assignment(assignment.id)
         }}) as { accepted: true; op: 'complete'; id: string; assignment: Assignment }}
-  private fail(actor: string, request: Fail) {
+  private fail(actor: string, request: Extract<Request, { op: 'fail' }>) {
     const initial = this.assignment(request.assignment)
     requireThat(actor === initial.assigner || actor === initial.assignee, 'DENIED', 'Only an accountable actor may fail this assignment.')
     return this.mutate(actor, request, () => {}, () => {
@@ -654,6 +668,7 @@ export class OrgStorage {
         this.release(assignment.id)
         this.database.run('UPDATE tasks SET state=? WHERE id=?', request.outcome, assignment.task)
         this.phase(assignment.id, request.outcome, request.reason, actor, request)
+        this.expectations.onClose(assignment.id, Date.now())
         return {
           accepted: true, op: 'fail', id: assignment.id, assignment: this.assignment(assignment.id)
         }}) as { accepted: true; op: 'fail'; id: string; assignment: Assignment }}

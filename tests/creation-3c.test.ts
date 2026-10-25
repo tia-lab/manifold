@@ -58,7 +58,7 @@ class FakeLauncher implements Launcher {
     this.calls.push(input);
     if (this.mode === 'uncertain') throw new LaunchError('simulated uncertain launch', true);
     if (this.mode === 'failed') throw new LaunchError('simulated launch failure', false);
-    return { name: input.name, pane: input.profile.pane, status: 'idle' };
+    return { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'idle' };
   }
 }
 const create = (requestId = 'create', launch = true) => ({ op: 'team.create', requestId,
@@ -179,6 +179,29 @@ test('already-bound members are skipped and need no launch profile', t => {
   assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', proposed.intent!)!.state, 'reconciled');
 });
 
+test('a launch binds the agent identity, project root and session directory', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
+  const valid = blueprint(f.root), root = realpathSync(f.root);
+  const command = launchCommand('lead-lead1', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root });
+  assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
+    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, 'sessions/lead1'),
+    '--thinking', 'low']);
+  const worker = launchCommand('team-x-worker1', valid.launchProfiles.pi, 'w9:p2', { agent: 'worker1', root });
+  assert.equal(worker[worker.indexOf('--session-dir') + 1], join(root, 'sessions/worker1'));
+  assert.equal(worker[worker.indexOf('--manifold-agent') + 1], 'worker1');
+  const identity = worker.indexOf('--manifold-agent');
+  assert.ok(identity > worker.indexOf('--'), 'identity flags are Pi arguments');
+  assert.ok(identity < worker.indexOf('--thinking'), 'profile arguments follow the identity flags');
+  assert.throws(() => launchCommand('x', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root: 'relative' }),
+    (error: unknown) => error instanceof LaunchError && error.uncertain === false);
+  for (const override of [['--manifold-agent', 'evil'], ['--manifold-root=/'], ['--session-dir', '/tmp/x']])
+    assert.throws(() => validateBlueprint({ ...valid,
+      launchProfiles: { pi: { ...valid.launchProfiles.pi, arguments: override } } }), { code: 'INVALID_REQUEST' });
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, create('create-identity')));
+  assert.deepEqual(fake.calls.map(call => call.agent).sort(), ['lead1', 'worker1']);
+  assert.ok(fake.calls.every(call => call.root === store.root));
+});
+
 test('launch profiles are strict, owner-path and never auto-spawn without launch', t => {
   const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
   const valid = blueprint(f.root);
@@ -193,9 +216,12 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
   ]) assert.throws(() => validateBlueprint({ ...valid, launchProfiles: { pi: bad } }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateLaunchProfiles(f.root, { ...valid,
     launchProfiles: { pi: { ...valid.launchProfiles.pi, cwd: '/' } } }), { code: 'INVALID_REQUEST' });
-  const command = launchCommand('mf-example', valid.launchProfiles.pi);
+  const root = realpathSync(f.root);
+  const command = launchCommand('mf-example', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root });
   assert.deepEqual(command.slice(0, 9), ['agent', 'start', 'mf-example', '--kind', 'pi', '--pane', 'w9:p2', '--timeout', '30000']);
-  assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol', '--thinking', 'low']);
+  assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
+    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, 'sessions/lead1'),
+    '--thinking', 'low']);
   store.execute(owner, { op: 'team.create', requestId: 'no-launch', template: 'pipeline',
     members: roster, reason: 'no launch requested', launch: false });
   assert.equal(fake.calls.length, 0);

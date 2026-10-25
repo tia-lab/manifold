@@ -400,15 +400,22 @@ change until the project reconciles. The strict profile fields are:
 | `executable` | approved binary identity; must be a non-whitespace path ending in `pi` |
 | `model` | non-secret model identifier, supplied as `--model` |
 | `cwd` | absolute path inside the canonical project root; the target pane must report the same cwd |
-| `arguments` | at most 32 native Pi arguments; no credential markers and no environment assignments |
+| `arguments` | at most 32 native Pi arguments; no credential markers, no environment assignments and never `--manifold-agent`, `--manifold-root` or `--session-dir` (identity is supplied by Manifold) |
 | `pane` | existing free Herdr pane id such as `w9:p2`; the launcher refuses an occupied pane and each concurrent launch needs its own pane |
 | `timeoutMs` | 3000..300000, default 30000 |
 
 The launcher command is:
 
 ```
-herdr agent start <name> --kind pi --pane <pane> --timeout <ms> -- --model <model> ...arguments
+herdr agent start <name> --kind pi --pane <pane> --timeout <ms> -- \
+  --model <model> --manifold-agent <agentId> --manifold-root <root> \
+  --session-dir <root>/sessions/<agentId> ...arguments
 ```
+
+Every launched Pi must bind to this project, so the launcher appends the agent
+identity from the launch intent, the canonical project root from the store and a
+per-agent session directory; profile arguments follow those flags and can never
+override them (slice 3f, D8.24).
 
 `executable` is the owner-approved binary identity and is schema-checked against
 `pi`; it is not forwarded as a separate process argument because Herdr resolves
@@ -505,6 +512,10 @@ intent launch/member insertion, and pending-launch retirement blocking.
 
 ## Slice 3d - proactive watchdog (frozen)
 
+Status: **owner-authorized 3d contract; deterministic implementation complete.**
+Tests use an injected clock and fake notification callback; no real timer or model
+turn is used in the deterministic suite.
+
 Purpose: make waiting on a phase transition a durable, enforced fact so the
 waiting agent is always woken - on fulfillment or overdue - by the system,
 never by model discipline alone. A lead that dispatched work and is waiting is
@@ -514,8 +525,9 @@ its team; the human is out of that loop.
 Resolved decisions (recorded in specs/README.md as D8.16-D8.19):
 
 - D8.16 expectations are auto-derived from the phase machine: assign -> assigner
-  awaits reported; finalize -> assignee awaits decision; complete -> assigner
-  awaits completion ack. No separate expect op.
+  awaits reported; report -> assignee awaits finalized; finalize -> assigner awaits
+  completion_sent; complete -> assignee awaits completed; the closing finalize
+  accept fulfills completed. No separate expect op.
 - D8.17 a watchdog pump (sibling of the notification pump) ticks each second over
   SQLite only, no model turns; it wakes the expectation owner once when the
   awaited phase lands and once when the deadline passes (escalated). Escalation
@@ -538,21 +550,137 @@ unique active expectation per (assignment, awaited_phase, owner)
 Behavior:
 
 - assign creates expectation(owner=assigner, awaited_phase=reported, deadline=
-  now + policy).
+  now + policy or the bounded assign override).
+- report fulfills reported and creates expectation(owner=assignee,
+  awaited_phase=finalized).
+- finalize fulfills finalized and creates expectation(owner=assigner,
+  awaited_phase=completion_sent).
+- complete fulfills completion_sent and creates expectation(owner=assignee,
+  awaited_phase=completed). The closing finalize accept fulfills completed.
 - the awaited phase landing marks it fulfilled; the watchdog wakes the owner once.
 - the deadline passing while still waiting marks it escalated; the watchdog wakes
   the owner once with facts and leaves it until the phase resolves.
-- finalize and complete mirror the reverse direction.
+- a failed/cancelled assignment closes all its open expectations. The final
+  `completed` expectation uses the completion_sent deadline because it is the
+  closing acknowledgement.
 
 Safety: a deadline or quiet pane is not proof of failure; the watchdog never
 mutates assignments or claims and never speaks for the lead. Coalescing matches
 the inbox pump (one outstanding notice per expectation state).
 
-Module and tests: src/watchdog.ts (pump + transitions), storage/org/blueprint/
-extension wiring, activated on session_start and stopped on shutdown;
-tests/watchdog.test.ts with a fake clock proving fulfillment wakes once, overdue
-escalates once, a phase transition closes the expectation, deadline override is
-honored, no role gate is required, and a timeout never auto-mutates state.
+Module and tests: src/watchdog.ts (pump + transitions), src/storage/expectations.ts
+(durable expectation transitions), storage/org/blueprint/extension wiring,
+activated on session_start and stopped on shutdown; tests/watchdog.test.ts with
+a fake clock proving fulfillment wakes once, overdue escalates once, a phase
+transition closes the expectation, deadline override is honored, no role gate is
+required, coalesced notices, failure closure, and a timeout never auto-mutates
+state.
+
+## Slice 3e - pane provisioning (frozen, deterministic + bounded live passed)
+
+Status: **owner-authorized; bounded live launch passed.** `small-squad` provisioned
+five panes in exact 2x2/1-pane pages and started five agents (3g).
+
+Purpose: a launch provisions its own pane and tab so a lead can organize its own
+teams without any pre-created panes. The owner no longer pins panes in the
+blueprint; the launcher creates them under the approved profile.
+
+Decisions (specs/README.md D8.20-D8.23):
+
+- D8.20 launch profiles carry a layout hint (a tab label or new tab), not a
+  hard-coded pane. The launcher provisions a free pane through an injectable
+  PaneProvider.
+- D8.21 each tab holds at most a 2x2 grid (4 equal panes); A splits right, A
+  down, then the right pane down. A fifth member starts `team-<name>-2-of-N`;
+  page series use `team-<name>-<x>-of-<y>` and scale relabels existing pages.
+- D8.22 team names are meaningful and unique; agent working names are
+  `team-<teamName>-<agentId>` within Herdr's 32-character lowercase limit, leads
+  `lead-<agentId>`; lead tabs use lead-1 and lead-2 when more than one exists.
+- D8.23 the provider creates tabs and panes through the Herdr CLI in the
+  extension runtime, records the created pane in the launch row (append-only),
+  and fails closed on provisioning failure (a definite pre-effect failure, no
+  retry).
+
+Schema: LaunchProfile gains optional tab (label) and newTab (boolean); pane and
+`team.create`/`team.propose` `name` are optional. The default tab label is
+`team-<team name>`; a profile tab wins.
+
+Behavior: team.create and team.scale with launch true provision one free pane
+per unbound member, record the pane, then run herdr agent start with the
+meaningful team-scoped name. Four members fill one exact 2x2 tab; further members
+use x-of-y tabs. Lead launches use tab lead. The non-secret serversEnv value is
+forwarded to the pane so launched Pi sessions can connect without credentials.
+
+Implementation notes (frozen contract above unchanged):
+
+- `src/panes.ts` owns the pure decision: reuse a free pane of the label series,
+  split inside the four-pane cap, otherwise create the next label. `src/herdr.ts`
+  owns the CLI adapter (`tab list/create`, `pane list/split`) and receives the
+  profile cwd as a layout option.
+- `PaneProvider.provide(teamId, label, options?)` returns `{ pane, tab }` for one
+  free pane (the tab is needed by 3f termination); `options` carries the `newTab`
+  hint, approved `cwd` and non-secret env; `renameTab` relabels an existing page.
+  The default provider fails closed. Each provision is recorded append-only in
+  `provisioned_panes(team, agent, pane, tab)`, the only set termination may close.
+- Provisioning runs after the launch row is inserted and before `launching`: the
+  created pane is written once to the launch row (append-only trigger) and the
+  launcher receives the resolved pane. A provisioning failure is normalised to a
+  definite pre-effect failure, so the intent ends failed and is never retried.
+- Names: `team-<teamName>-<agentId>` (digest-suffixed only when over 32 chars),
+  `lead-<agentId>` for a lead. Herdr requires 1-32 lowercase letters/digits/-/_
+  starting with a letter, so ids are sanitized. Tabs default to `lead` for leads
+  and `team-<teamName>` (or `-<x>-of-<y>`) otherwise; a profile `tab` wins.
+
+Tests (tests/provision-3e.test.ts, fake PaneProvider and injected CLI runner):
+2x2 split target, x-of-y pages, 4-to-5 scale relabel, meaningful names, env
+forwarding, recorded pane, no double-provision, fail-closed, lead tab.
+
+## Slice 3f - session termination (frozen, implemented deterministically)
+
+Status: **owner-authorized 3f contract; deterministic implementation complete.** No
+pane, tab or agent was closed or started live; tests inject a fake terminator.
+
+Purpose: shrink must reclaim real terminal capacity. A plan-only retire left panes and
+tabs open, so a lead could not re-staff within the 2x2 grid limit. Termination closes
+exactly what Manifold created, never a pinned pane or another team's.
+
+Decisions (specs/README.md D8.24-D8.27):
+
+- D8.24 every launched Pi binds `--manifold-agent`, `--manifold-root` and
+  `--session-dir <root>/sessions/<agentId>`; values come from the launch intent and
+  the store root, never from peer text, and profile arguments cannot override them.
+- D8.25 termination closes only panes and tabs recorded as Manifold-provisioned for
+  that team. A pinned profile pane, an owner pane or another team's pane is never
+  closed; a tab is closed only when no other team still has an open provisioned pane
+  in it (leads share the `lead` tab).
+- D8.26 termination is behind an injectable `SessionTerminator` (default
+  `herdr pane close` then `herdr tab close`), recorded append-only in
+  `provisioned_panes.closed_at/closed_by/close_request` (write-once), idempotent
+  per request and on replay, and fail-closed: a missing or failing terminator ends
+  the operation with the team still `draining` and nothing recorded as closed.
+- D8.27 termination runs only at the safe release boundary: `team.retire` still
+  requires `draining`, zero active assignments and no `requested`/`launching`/
+  `uncertain` launch rows, and additionally refuses while any member with a
+  provisioned pane still has a live Pi attempt. No timer, no heartbeat and no
+  automatic termination exist; drain alone closes nothing.
+
+Storage (additive, v2, no schema version bump):
+
+```
+provisioned_panes(team, agent, pane, tab, created_at,
+                  closed_at, closed_by, close_request, PRIMARY KEY(team,pane))
+```
+
+Triggers keep provisioned content immutable, closure fields write-once and rows
+retained. `team.retire` commits the state first (the safe boundary), then closes the
+recorded panes and eligible tabs, then records each closure in one transaction; a
+terminator failure rolls back the retirement and leaves the team draining.
+
+Tests (tests/termination-3f.test.ts, fake terminator): closes only own panes and
+tabs, pinned profile panes untouched, shared `lead` tab kept while another team owns
+it, idempotent replay and write-once closure, refusal with an active assignment,
+refusal with a live member attempt (then success after release), failing and missing
+terminator fail closed and stay retryable.
 
 ## Rollout after 3c
 
@@ -561,5 +689,12 @@ honored, no role gate is required, and a timeout never auto-mutates state.
 - 3c (implemented deterministically): owner-profile Herdr launch, creation
   intent/launch state machines and owner reconciliation. Live launch verification
   remains pending.
-- 3d (deferred indefinitely): optional generic profile references; a launcher
-  may supply a profile string; no dependency on Occam or any specific agent framework.
+- 3d (implemented deterministically): durable phase expectations, blueprint
+  deadlines, one-second SQLite watchdog and coalesced owner attention.
+- 3e (implemented deterministically): launch profiles carry a layout hint and the
+  launch provisions its own pane and tab through an injectable provider; live
+  provisioning remains pending. Optional generic profile references and any Occam or
+  agent-framework dependency remain deferred.
+- 3f (implemented deterministically): launches bind identity/root/session-dir and a
+  retire closes only the panes/tabs Manifold provisioned, after the safe release
+  boundary; live termination remains pending.

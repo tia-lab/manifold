@@ -59,6 +59,17 @@ CREATE TABLE IF NOT EXISTS claims (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS claims_scope_active ON claims(scope) WHERE released_at IS NULL;
 CREATE INDEX IF NOT EXISTS claims_assignment ON claims(assignment,released_at);
+CREATE TABLE IF NOT EXISTS expectations (
+  id TEXT PRIMARY KEY, owner TEXT NOT NULL,
+  assignment TEXT NOT NULL REFERENCES assignments(id),
+  awaited_phase TEXT NOT NULL CHECK(awaited_phase IN ('reported','finalized','completion_sent','completed')),
+  deadline INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('waiting','fulfilled','escalated')),
+  created_at INTEGER NOT NULL, resolved_at INTEGER
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS expectations_open
+  ON expectations(assignment,awaited_phase,owner) WHERE state != 'fulfilled';
+CREATE INDEX IF NOT EXISTS expectations_owner_state ON expectations(owner,state,deadline);
 CREATE TABLE IF NOT EXISTS creation_intents (
   id TEXT PRIMARY KEY, team TEXT NOT NULL REFERENCES teams(id), template TEXT NOT NULL,
   members_json TEXT NOT NULL, proposed_by TEXT NOT NULL, state TEXT NOT NULL,
@@ -76,6 +87,21 @@ CREATE TABLE IF NOT EXISTS launches (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS launches_intent ON launches(intent,state,id);
 CREATE INDEX IF NOT EXISTS launches_team ON launches(team,state);
+CREATE TABLE IF NOT EXISTS provisioned_panes (
+  team TEXT NOT NULL REFERENCES teams(id), agent TEXT NOT NULL,
+  pane TEXT NOT NULL, tab TEXT NOT NULL, created_at INTEGER NOT NULL,
+  closed_at INTEGER, closed_by TEXT, close_request TEXT,
+  PRIMARY KEY(team,pane)
+) STRICT;
+CREATE INDEX IF NOT EXISTS provisioned_panes_open ON provisioned_panes(team,closed_at);
+CREATE INDEX IF NOT EXISTS provisioned_panes_tab ON provisioned_panes(tab,closed_at);
+CREATE TRIGGER IF NOT EXISTS immutable_provisioned_content BEFORE UPDATE OF team,agent,pane,tab,created_at ON provisioned_panes
+BEGIN SELECT RAISE(ABORT,'immutable provisioned pane'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_closure BEFORE UPDATE OF closed_at,closed_by,close_request ON provisioned_panes
+WHEN old.closed_at IS NOT NULL
+BEGIN SELECT RAISE(ABORT,'immutable session closure'); END;
+CREATE TRIGGER IF NOT EXISTS retain_provisioned_panes BEFORE DELETE ON provisioned_panes
+BEGIN SELECT RAISE(ABORT,'retained provisioned pane'); END;
 CREATE TABLE IF NOT EXISTS org_operations (
   actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY(actor,request_id)
@@ -108,10 +134,17 @@ CREATE TRIGGER IF NOT EXISTS immutable_claim_content BEFORE UPDATE OF id,assignm
 BEGIN SELECT RAISE(ABORT,'immutable claim content'); END;
 CREATE TRIGGER IF NOT EXISTS retain_claims BEFORE DELETE ON claims
 BEGIN SELECT RAISE(ABORT,'retained claim history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_expectation_content BEFORE UPDATE OF id,owner,assignment,awaited_phase,deadline,created_at ON expectations
+BEGIN SELECT RAISE(ABORT,'immutable expectation content'); END;
+CREATE TRIGGER IF NOT EXISTS retain_expectations BEFORE DELETE ON expectations
+BEGIN SELECT RAISE(ABORT,'retained expectation history'); END;
 CREATE TRIGGER IF NOT EXISTS retain_intents BEFORE DELETE ON creation_intents
 BEGIN SELECT RAISE(ABORT,'retained creation intent'); END;
-CREATE TRIGGER IF NOT EXISTS immutable_launch_content BEFORE UPDATE OF id,intent,team,agent,purpose,profile,name,pane,requested_at ON launches
+CREATE TRIGGER IF NOT EXISTS immutable_launch_content BEFORE UPDATE OF id,intent,team,agent,purpose,profile,name,requested_at ON launches
 BEGIN SELECT RAISE(ABORT,'immutable launch content'); END;
+-- 3e: a provisioned pane is recorded once, never rewritten.
+CREATE TRIGGER IF NOT EXISTS immutable_launch_pane BEFORE UPDATE OF pane ON launches WHEN old.pane != ''
+BEGIN SELECT RAISE(ABORT,'immutable launch pane'); END;
 CREATE TRIGGER IF NOT EXISTS retain_launches BEFORE DELETE ON launches
 BEGIN SELECT RAISE(ABORT,'retained launch history'); END;
 CREATE TRIGGER IF NOT EXISTS immutable_org_receipts BEFORE UPDATE ON org_operations

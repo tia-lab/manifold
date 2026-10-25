@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { ZodType } from 'zod';
 import { digest } from '../policy.ts';
-import { LaunchError, requireThat } from '../errors.ts';
+import { LaunchError, ManifoldError, requireThat } from '../errors.ts';
 import { assertTeamTransition } from '../teams.ts';
 import type { Database } from './database.ts';
 import type {
-  Blueprint, CreationIntent, Launch, LaunchPurpose, Launcher, MemberInput, Team,
+  Blueprint, CreationIntent, Launch, LaunchProfile, LaunchPurpose, Launcher, MemberInput, PaneProvider,
+  PaneProvision, Team,
 } from '../types/org.ts';
 import { CreationIntentSchema, LaunchSchema } from '../types/org.ts';
 import type { OrgMutationResult, Request } from '../types/protocol.ts';
@@ -16,6 +17,7 @@ type LaunchPage = Extract<Request, { op: 'org.launches' }>;
 
 export interface LaunchEnvironment {
   database: Database;
+  root: string;
   blueprint: Blueprint | undefined;
   parse<T>(schema: ZodType<T>, value: unknown): T;
   team(id: string): Team;
@@ -25,6 +27,8 @@ export interface LaunchEnvironment {
   history(team: string, event: string, detail: string, actor: string, request: { requestId: string }): void;
   liveAttempt(agent: string): boolean;
   launcher: Launcher;
+  paneProvider: PaneProvider;
+  launchEnv?: Readonly<Record<string, string>>;
   mutate<T extends { requestId: string }>(actor: string, request: T, guard: () => void,
     work: () => OrgMutationResult): OrgMutationResult;
 }
@@ -32,6 +36,39 @@ export interface LaunchEnvironment {
 export const NO_LAUNCHER: Launcher = {
   launch: () => { throw new LaunchError('No launch adapter is configured.', false); },
 };
+export const NO_PANE_PROVIDER: PaneProvider = {
+  provide: () => {
+    throw new LaunchError('No pane provider is configured; this profile needs a pinned pane.', false);
+  },
+  renameTab: () => {
+    throw new LaunchError('No pane provider is configured; cannot relabel a page tab.', false);
+  },
+};
+
+const PANE_ID = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
+const TAB_ID = /^[A-Za-z0-9]+:t[A-Za-z0-9]+$/;
+const MAX_LAUNCH_NAME = 32;
+// Herdr agent names are 1..32 lowercase letters/digits/-/_ and must start with a
+// lowercase letter. Team scope is carried by a digest suffix because the full
+// team id and agent id together exceed that bound.
+export function launchName(team: string, agent: string, lead: boolean): string {
+  const clean = (value: string) => value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^[^a-z]+/, '').slice(0, 20);
+  const teamPart = clean(team) || 'team';
+  const agentPart = clean(agent) || 'agent';
+  const full = lead ? 'lead-' + agentPart : 'team-' + teamPart + '-' + agentPart;
+  if (full.length <= MAX_LAUNCH_NAME) return full;
+  const tag = digest({ team, agent, lead }).slice(0, 8);
+  const prefix = lead ? 'lead-' : 'team-';
+  const body = lead ? agentPart : teamPart + '-' + agentPart;
+  return prefix + body.slice(0, MAX_LAUNCH_NAME - prefix.length - tag.length - 1) + '-' + tag;
+}
+const isLead = (role: string | undefined): boolean => role === 'lead';
+// A lead gets its own tab series; teammates share team-<meaningful name>. A profile hint wins.
+const tabLabel = (teamName: string, role: string | undefined, profile: LaunchProfile): string =>
+  profile.tab ?? (isLead(role) ? 'lead' : 'team-' + teamName);
+interface TabPage { page: number; total: number; first: boolean }
+interface PageRelabel { total: number; tabs: string[]; base: string }
 
 export class LaunchService {
   private readonly env: LaunchEnvironment;
@@ -52,9 +89,14 @@ export class LaunchService {
     requireThat(row, 'INVALID_REQUEST', 'Unknown creation intent.');
     return this.env.parse(CreationIntentSchema, {
       id: row.id, team: row.team, template: row.template,
-      members: JSON.parse(String(row.members_json)), proposedBy: row.proposed_by,
+      members: this.members(String(row.members_json)), proposedBy: row.proposed_by,
       state: row.state, reconciledOutcome: row.reconciled_outcome,
     });
+  }
+  private members(json: string): MemberInput[] {
+    try { return JSON.parse(json) as MemberInput[]; } catch {
+      throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt creation intent members; preserve history.');
+    }
   }
   private rows(intent: string): Launch[] {
     return (this.env.database.all('SELECT id FROM launches WHERE intent=? ORDER BY id', intent) as
@@ -73,17 +115,48 @@ export class LaunchService {
       'Launch profile is not owner-approved: ' + member.profile + '.');
     return member.profile;
   }
-  private prepareRows(team: string, intent: string, members: MemberInput[], purpose: LaunchPurpose): Launch[] {
+  private prepareRows(team: Team, intent: string, members: MemberInput[], purpose: LaunchPurpose): Launch[] {
     for (const member of members) {
       if (this.env.liveAttempt(member.agent)) continue;
       const profileId = this.profileFor(member);
       const profile = this.env.blueprint!.launchProfiles![profileId];
       const now = Date.now();
       this.env.database.run(`INSERT INTO launches(id,intent,team,agent,purpose,profile,name,pane,state,requested_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)`, randomUUID(), intent, team, member.agent, purpose, profileId,
-        'mf-' + digest({ intent, agent: member.agent }).slice(0, 24), profile.pane, 'requested', now, now);
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`, randomUUID(), intent, team.id, member.agent, purpose, profileId,
+        launchName(team.name, member.agent, isLead(member.role)), profile.pane ?? '', 'requested', now, now);
     }
     return this.rows(intent);
+  }
+  private role(team: string, agent: string): string | undefined {
+    return (this.env.database.get('SELECT role FROM team_members WHERE team=? AND agent=?', team, agent) as
+      { role?: string } | undefined)?.role;
+  }
+  // One free pane per unbound member, recorded once in the launch row. Provisioning
+  // runs before `agent start`, so every failure is definite and never retried.
+  private provision(row: Launch, profile: LaunchProfile, page?: TabPage): string {
+    let provision: PaneProvision;
+    try {
+      const team = this.env.team(row.team);
+      const base = tabLabel(team.name, this.role(row.team, row.agent), profile);
+      const label = page && page.total > 1 ? base + '-' + (page.page + 1) + '-of-' + page.total : base;
+      provision = this.env.paneProvider.provide(row.team, label,
+        { newTab: profile.newTab || Boolean(page && page.page > 0 && page.first),
+          cwd: profile.cwd, env: this.env.launchEnv });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'unknown provisioning error';
+      throw new LaunchError('Pane provisioning failed: ' + detail.slice(0, 512), false);
+    }
+    if (!PANE_ID.test(provision.pane) || !TAB_ID.test(provision.tab)) {
+      throw new LaunchError('Pane provider returned no usable pane or tab id.', false);
+    }
+    const changed = this.env.database.run(
+      "UPDATE launches SET pane=?,updated_at=? WHERE id=? AND pane=''", provision.pane, Date.now(), row.id);
+    requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Launch pane is already recorded.');
+    // 3f: append-only record of what this project created, so termination can close
+    // exactly those panes/tabs and nothing else.
+    this.env.database.run('INSERT INTO provisioned_panes(team,agent,pane,tab,created_at) VALUES(?,?,?,?,?)',
+      row.team, row.agent, provision.pane, provision.tab, Date.now());
+    return provision.pane;
   }
   recordCreate(actor: string, team: Team, template: string, members: MemberInput[],
     launch: boolean): { intent: string; launches: Launch[] } {
@@ -92,7 +165,7 @@ export class LaunchService {
       return { intent, launches: [] };
     }
     const intent = this.recordIntent(team.id, template, members, actor, 'launch_requested', null);
-    const launches = this.prepareRows(team.id, intent, members, 'create');
+    const launches = this.prepareRows(team, intent, members, 'create');
     if (launches.length === 0) {
       this.env.database.run('UPDATE creation_intents SET state=?,reconciled_outcome=? WHERE id=?',
         'reconciled', 'success', intent);
@@ -103,7 +176,7 @@ export class LaunchService {
     launch: boolean): { intent: string; launches: Launch[] } | undefined {
     if (!launch) return undefined;
     const intent = this.recordIntent(team.id, template, [member], actor, 'launch_requested', null);
-    const launches = this.prepareRows(team.id, intent, [member], 'scale');
+    const launches = this.prepareRows(team, intent, [member], 'scale');
     if (launches.length === 0) {
       this.env.database.run('UPDATE creation_intents SET state=?,reconciled_outcome=? WHERE id=?',
         'reconciled', 'success', intent);
@@ -155,7 +228,7 @@ export class LaunchService {
     this.env.database.run('UPDATE creation_intents SET state=?,reconciled_outcome=NULL WHERE id=?',
       'launch_requested', intent.id);
     const launches = rows.length ? rows :
-      this.prepareRows(team.id, intent.id, intent.members, purpose);
+      this.prepareRows(team, intent.id, intent.members, purpose);
     this.env.history(team.id, 'launch_requested', 'intent ' + intent.id, actor, request);
     if (launches.length === 0) this.finalizeIntent(intent.id);
     return { accepted: true, op: 'team.launch', id: intent.id, team: this.env.team(team.id),
@@ -196,20 +269,57 @@ export class LaunchService {
       this.env.database.run('UPDATE teams SET state=? WHERE id=?', 'active', team.id);
     }
   }
+  // Existing non-lead panes decide the next page when a team is scaled. The
+  // existing tabs must be relabelled so every page carries the same x-of-y total.
+  private openWorkerPanes(team: string): Array<{ agent: string; tab: string }> {
+    const rows = this.env.database.all(
+      'SELECT agent,tab FROM provisioned_panes WHERE team=? AND closed_at IS NULL ORDER BY created_at,rowid', team) as
+      Array<{ agent: string; tab: string }>;
+    return rows.filter(row => this.role(team, String(row.agent)) !== 'lead');
+  }
+  private relabelPages(plan: PageRelabel): void {
+    plan.tabs.forEach((tab, index) => this.env.paneProvider.renameTab(tab,
+      plan.base + '-' + (index + 1) + '-of-' + plan.total));
+  }
   finish<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     const result = envelope.result;
     if (!result?.launches?.length) return envelope;
     const intents = new Set<string>();
+    const pages = new Map<string, TabPage>();
+    const relabels = new Map<string, PageRelabel>();
+    for (const teamId of new Set(result.launches.map(launch => launch.team))) {
+      const team = this.env.team(teamId);
+      const existing = this.openWorkerPanes(teamId);
+      const pending = result.launches.filter(launch => launch.team === teamId &&
+        this.row(launch.id).state === 'requested');
+      const pendingWorkers = pending.filter(row => this.role(teamId, row.agent) !== 'lead');
+      const total = Math.max(1, Math.ceil((existing.length + pendingWorkers.length) / 4));
+      pendingWorkers.forEach((row, index) => {
+        const position = existing.length + index;
+        pages.set(row.id, { page: Math.floor(position / 4), total, first: position % 4 === 0 });
+      });
+      const profile = this.env.blueprint?.launchProfiles?.[pendingWorkers[0]?.profile ?? ''];
+      if (total > 1 && existing.length && profile) relabels.set(teamId,
+        { total, tabs: [...new Set(existing.map(row => row.tab))], base: tabLabel(team.name, 'worker', profile) });
+    }
+    const relabelled = new Set<string>();
     for (const launch of result.launches) {
       intents.add(launch.intent);
       const current = this.row(launch.id);
       if (current.state !== 'requested') continue;
-      if (!this.markLaunching(current)) continue;
       try {
         const profileId = current.profile;
         const profile = this.env.blueprint?.launchProfiles?.[profileId];
         requireThat(profile, 'INVALID_REQUEST', 'Launch profile is no longer owner-approved.');
-        const observed = this.env.launcher.launch({ name: current.name, profileId, profile });
+        const relabel = relabels.get(current.team);
+        if (relabel && !relabelled.has(current.team)) {
+          this.relabelPages(relabel);
+          relabelled.add(current.team);
+        }
+        const pane = current.pane || this.provision(current, profile, pages.get(current.id));
+        if (!this.markLaunching(current)) continue;
+        const observed = this.env.launcher.launch({ name: current.name, profileId, profile, pane,
+          agent: current.agent, root: this.env.root });
         this.settle(current, 'launched', 'Launched ' + observed.status + '.', observed);
       } catch (error) {
         const uncertain = error instanceof LaunchError && error.uncertain;

@@ -196,7 +196,7 @@ Proposed initial finite limits, validated at activation and acceptance:
 
 | Limit                        | Default / contract                                   |
 | ---------------------------- | ---------------------------------------------------- |
-| Active execution attempts    | 8 per project; configurable 1..64                    |
+| Active execution attempts    | 8 per project; configurable 1..256                   |
 | Pending unprocessed messages | 64 per project; reject before accepting overflow     |
 | Serialized message body      | 64 KiB UTF-8; reject, never truncate                 |
 | Read page                    | 20 default, 1..50; stable continuation cursor        |

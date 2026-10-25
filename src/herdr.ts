@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative } from 'node:path';
+import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { LaunchError, ManifoldError, requireThat } from './errors.ts';
 import { LaunchProfileSchema, LaunchProfilesSchema } from './types/org.ts';
-import type { Blueprint, LaunchInput, LaunchObservation, LaunchProfile, Launcher } from './types/org.ts';
+import type {
+  Blueprint, LaunchInput, LaunchObservation, LaunchProfile, Launcher, PaneProvider, SessionTerminator,
+} from './types/org.ts';
+import { planPane } from './panes.ts';
+import type { TabSnapshot } from './panes.ts';
 
 // The strict owner-approved profile schema lives with the shared org types so the
 // blueprint can validate it without importing this runtime module.
@@ -26,13 +30,40 @@ export function validateLaunchProfiles(root: string, blueprint: Blueprint): void
   }
 }
 
-// Pure command construction: tests can verify the Herdr surface without spawning.
-export function launchCommand(name: string, profile: LaunchProfile): string[] {
-  return ['agent', 'start', name, '--kind', profile.kind, '--pane', profile.pane,
-    '--timeout', String(profile.timeoutMs), '--', '--model', profile.model, ...profile.arguments];
+export interface LaunchIdentity {
+  agent: string;
+  root: string;
+}
+const AGENT_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+const TAB_ID = /^[A-Za-z0-9]+:t[A-Za-z0-9]+$/;
+
+// A launched Pi must bind to this project: one agent identity, one canonical root
+// and one session directory per agent. Identity never comes from peer text and a
+// profile argument can never override it (enforced in LaunchProfileSchema).
+export function sessionDir(root: string, agent: string): string {
+  return join(root, 'sessions', agent);
+}
+function assertIdentity(identity: LaunchIdentity): void {
+  if (!AGENT_ID.test(identity.agent) || !identity.root.startsWith('/') || /\s/.test(identity.root))
+    throw new LaunchError('Launch identity requires a declared agent and a canonical project root.', false);
 }
 
-function runHerdr(args: string[], timeout: number, uncertainOnFailure: boolean): unknown {
+// Pure command construction: tests can verify the Herdr surface without spawning.
+// The pane is explicit: a pinned profile pane, or one provisioned for this launch.
+// Identity flags precede the owner-approved profile arguments.
+export function launchCommand(name: string, profile: LaunchProfile, pane: string,
+  identity: LaunchIdentity): string[] {
+  assertIdentity(identity);
+  return ['agent', 'start', name, '--kind', profile.kind, '--pane', pane,
+    '--timeout', String(profile.timeoutMs), '--', '--model', profile.model,
+    '--manifold-agent', identity.agent, '--manifold-root', identity.root,
+    '--session-dir', sessionDir(identity.root, identity.agent), ...profile.arguments];
+}
+
+// Parsed Herdr CLI envelope (`herdr ...` prints {"id":...,"result":{...}}).
+type HerdrOutput = { result?: Record<string, unknown> } | undefined;
+
+function runHerdr(args: string[], timeout: number, uncertainOnFailure: boolean): HerdrOutput {
   try {
     const output = execFileSync('herdr', args, {
       encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'],
@@ -47,9 +78,11 @@ function runHerdr(args: string[], timeout: number, uncertainOnFailure: boolean):
     // Herdr keeps the name available after agent_not_ready: the session exists but
     // is not interactive yet. Treat it as an observation, never as a licence to retry.
     if (uncertainOnFailure && /agent_not_ready/.test(text)) return { result: { type: 'agent_not_ready' } };
-    const timedOut = Boolean(failure.signal) || /ETIMEDOUT|SIGTERM/i.test(String(failure.code ?? '') + text);
-    throw new LaunchError('Herdr command failed' + (uncertainOnFailure && timedOut
-      ? ' with an uncertain launch outcome.' : ' before any launch.'), uncertainOnFailure && timedOut);
+    const timedOut = Boolean(failure.signal) ||
+      /ETIMEDOUT|SIGTERM|timed out waiting for agent startup/i.test(String(failure.code ?? '') + text);
+    const detail = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    throw new LaunchError('Herdr command failed' + (detail ? ': ' + detail : '') + (uncertainOnFailure && timedOut
+      ? ' (uncertain launch outcome)' : ' before any launch.'), uncertainOnFailure && timedOut);
   }
 }
 
@@ -72,10 +105,12 @@ function agentIdentity(output: unknown, fallback: { name: string; pane: string }
 
 function herdrLaunch(input: LaunchInput): LaunchObservation {
   const profile = input.profile;
+  const paneId = input.pane ?? profile.pane;
+  if (!paneId) throw new LaunchError('Launch profile has no pane and none was provisioned.', false);
   let cwd: string;
   try { cwd = realpathSync(profile.cwd); }
   catch { throw new LaunchError('Launch profile cwd is not readable.', false); }
-  const paneOutput = runHerdr(['pane', 'get', profile.pane], 5000, false) as
+  const paneOutput = runHerdr(['pane', 'get', paneId], 5000, false) as
     { result?: { pane?: Record<string, unknown> } } | undefined;
   const pane = paneOutput?.result?.pane;
   if (!pane) throw new LaunchError('Herdr did not return the launch pane.', false);
@@ -85,10 +120,113 @@ function herdrLaunch(input: LaunchInput): LaunchObservation {
   try { paneCwd = realpathSync(rawPaneCwd); } catch { /* retain the reported path */ }
   if (paneCwd !== cwd) throw new LaunchError(
     'Launch pane cwd does not match the approved launch profile.', false);
-  const output = runHerdr(launchCommand(input.name, profile), profile.timeoutMs + 5000, true);
-  return agentIdentity(output, { name: input.name, pane: profile.pane });
+  try { mkdirSync(sessionDir(input.root, input.agent), { recursive: true, mode: 0o700 }); }
+  catch { throw new LaunchError('Per-agent session directory is not writable.', false); }
+  const identity = { agent: input.agent, root: input.root };
+  const output = runHerdr(launchCommand(input.name, profile, paneId, identity), profile.timeoutMs + 5000, true);
+  return agentIdentity(output, { name: input.name, pane: paneId });
 }
 
 export function createHerdrLauncher(): Launcher {
   return { launch: herdrLaunch };
+}
+
+// --- Slice 3e pane provisioning -------------------------------------------------
+// One free pane per call: reuse a free pane in the label series, split inside the
+// 2x2 cap, else create the next tab of the series (label, label-1, label-2 ...).
+type HerdrRunner = (args: string[]) => HerdrOutput;
+const PANE_ID = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
+
+function herdrResult(output: HerdrOutput): Record<string, unknown> | undefined {
+  const envelope = output as { result?: unknown } | undefined;
+  const result = envelope?.result ?? envelope;
+  return result && typeof result === 'object' ? result as Record<string, unknown> : undefined;
+}
+function herdrList(output: HerdrOutput, key: 'tabs' | 'panes', command: string): Array<Record<string, unknown>> {
+  const value = herdrResult(output)?.[key];
+  if (!Array.isArray(value)) throw new LaunchError('Herdr ' + command + ' returned no ' + key + '.', false);
+  return value.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object');
+}
+function paneSnapshot(run: HerdrRunner, workspace: string): TabSnapshot[] {
+  const tabs = herdrList(run(['tab', 'list', '--workspace', workspace]), 'tabs', 'tab list');
+  const panes = herdrList(run(['pane', 'list', '--workspace', workspace]), 'panes', 'pane list');
+  return tabs.filter(tab => String(tab.tab_id).startsWith(workspace + ':t')).map(tab => ({
+    tabId: String(tab.tab_id),
+    label: String(tab.label ?? ''),
+    panes: panes.filter(pane => pane.tab_id === tab.tab_id).map(pane => ({
+      pane: String(pane.pane_id), agent: typeof pane.agent === 'string' ? pane.agent : null,
+    })),
+  }));
+}
+function createdTab(output: HerdrOutput): string {
+  const tab = herdrResult(output)?.tab as { tab_id?: unknown } | undefined;
+  return typeof tab?.tab_id === 'string' ? tab.tab_id : '';
+}
+function provisionedPane(output: HerdrOutput): string {
+  const result = herdrResult(output);
+  const candidates = [result?.pane, result?.root_pane, ...(Array.isArray(result?.panes) ? result.panes : [])];
+  const pane = candidates.map(candidate => (candidate as { pane_id?: unknown } | undefined)?.pane_id)
+    .find(value => typeof value === 'string' && PANE_ID.test(value));
+  if (typeof pane !== 'string') throw new LaunchError('Herdr did not report the provisioned pane.', false);
+  return pane;
+}
+// Provisioning precedes `agent start`, so any failure is definite (nothing was
+// started) and the launch row must never be retried blindly.
+export function createHerdrPaneProvider(run: HerdrRunner = args => runHerdr(args, 15000, false),
+  workspace = process.env.HERDR_WORKSPACE_ID): PaneProvider {
+  const claimed = new Set<string>();
+  // Capture the caller workspace, never another client's current UI focus.
+  const selectedWorkspace = () => {
+    if (!workspace || !/^[A-Za-z0-9]+$/.test(workspace))
+      throw new LaunchError('Explicit Herdr caller workspace is required; refusing focused-workspace fallback.', false);
+    return workspace;
+  };
+  return {
+    renameTab(tabId, label) {
+      const target = selectedWorkspace();
+      if (!TAB_ID.test(tabId) || !tabId.startsWith(target + ':t') || !label || label.length > 256)
+        throw new LaunchError('Invalid tab relabel target or foreign workspace.', false);
+      run(['tab', 'rename', tabId, label]);
+    },
+    provide(_teamId, label, options) {
+      const target = selectedWorkspace();
+      const tabs = paneSnapshot(run, target);
+      const plan = planPane(tabs, label, { ...options, exclude: claimed });
+      if (plan.action === 'reuse') {
+        const owner = tabs.find(tab => tab.panes.some(slot => slot.pane === plan.pane));
+        claimed.add(plan.pane);
+        return { pane: plan.pane, tab: owner ? owner.tabId : '' };
+      }
+      const cwd = options?.cwd ? ['--cwd', options.cwd] : [];
+      // Non-secret host variables only (the manifest server reference). Never
+      // pass credentials through a command line.
+      const env = Object.entries(options?.env ?? {}).flatMap(([key, value]) => ['--env', key + '=' + value]);
+      const output = plan.action === 'create'
+        ? run(['tab', 'create', '--workspace', target, '--label', plan.label, '--no-focus', ...cwd, ...env])
+        : run(['pane', 'split', plan.pane, '--direction', plan.direction, '--no-focus', ...cwd, ...env]);
+      const pane = provisionedPane(output);
+      const tab = plan.action === 'create' ? createdTab(output) : plan.tabId;
+      if (!pane.startsWith(target + ':p') || !tab.startsWith(target + ':t'))
+        throw new LaunchError('Herdr provisioned outside the selected workspace; refusing agent launch.', false);
+      claimed.add(pane);
+      return { pane, tab };
+    },
+  };
+}
+
+// Slice 3f: real termination of the panes/tabs this project provisioned. Panes are
+// closed before their tab so an emptied tab can be closed without racing its panes.
+export function createHerdrTerminator(run: HerdrRunner = args => runHerdr(args, 15000, false)): SessionTerminator {
+  return {
+    close(target) {
+      for (const pane of target.panes) {
+        if (!PANE_ID.test(pane)) throw new LaunchError('Refusing to close an unrecognised pane id.', false);
+        run(['pane', 'close', pane]);
+      }
+      for (const tab of target.tabs) {
+        if (!TAB_ID.test(tab)) throw new LaunchError('Refusing to close an unrecognised tab id.', false);
+        run(['tab', 'close', tab]);
+      }
+    },
+  };
 }
