@@ -23,6 +23,7 @@ const sdk = packageRoot(executable, '@earendil-works/pi-coding-agent');
 const require = createRequire(join(sdk, 'package.json'));
 const peers = {
   '@earendil-works/pi-coding-agent': sdk,
+  '@earendil-works/pi-tui': packageRoot(require.resolve('@earendil-works/pi-tui'), '@earendil-works/pi-tui'),
   typebox: packageRoot(require.resolve('typebox'), 'typebox'),
 };
 for (const [name, source] of Object.entries(peers)) {

@@ -9,8 +9,8 @@
   authoritative Zod parsing still rejects cross-operation fields/missing arguments.
 - Separate policy, storage, transport and Pi lifecycle. Types import no runtime
   implementation. Use standard facilities before adding dependencies.
-- Pin dependencies. npm/git Pi installation installs runtime dependencies. Pi and
-  typebox are host peers; local-path development installs dependencies explicitly.
+- Pin dependencies. npm/git Pi installation installs runtime dependencies. Pi,
+  its native TUI and typebox are host peers; local-path development installs dependencies explicitly.
 - Node 24.x >=24.9; built-in SQLite, still experimental in the inspected runtime.
   No Bun/Rust support or silently substituted driver.
 - Validate trust boundaries before effects; preserve durable acceptance, retry

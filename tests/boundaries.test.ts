@@ -7,7 +7,7 @@ import { Compile } from 'typebox/compile';
 import type { TSchema } from 'typebox';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition, TerminalInputHandler } from '@earendil-works/pi-coding-agent';
 import manifold from '../src/extension.ts';
-import { RequestSchema, toolParameters } from '../src/types/protocol.ts';
+import { MessagePageSchema, RequestSchema, toolParameters } from '../src/types/protocol.ts';
 import { safeError } from '../src/errors.ts';
 import { connectionOptions } from '../src/transport.ts';
 import { fixture, send } from './helpers.ts';
@@ -54,6 +54,10 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
   const notices: Array<{ content: unknown; options: unknown }> = [];
   let tool: ToolDefinition<TSchema, unknown> | undefined;
   let input: TerminalInputHandler | undefined, idle = false;
+  const statuses: Array<string | undefined> = [];
+  const notifications: string[] = [];
+  let cancelKey = '\u001b', menuCalls = 0;
+  let failColors = false;
   const api = {
     registerFlag: () => {}, getFlag: (name: string) => name === 'manifold-agent' ? 'worker' : undefined,
     registerTool: (definition: ToolDefinition<TSchema, unknown>) => { tool = definition; },
@@ -70,7 +74,17 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
   const ctx = {
     cwd: f.root, mode: 'tui', isIdle: () => idle, isProjectTrusted: () => true,
     sessionManager: { getSessionId: () => 'receiver' },
-    ui: { setStatus: () => {}, onTerminalInput: (handler: TerminalInputHandler) => { input = handler; return () => { input = undefined; }; } },
+    ui: { setStatus: (_key: string, value: string | undefined) => { statuses.push(value); },
+      theme: { fg: (_color: string, text: string) => { if (failColors) throw new Error('test color failure'); return text; } },
+      notify: (text: string) => { notifications.push(text); },
+      select: async (title: string, _options: string[], opts: { signal: AbortSignal }) => {
+        menuCalls++;
+        if (cancelKey !== '\u001b' && title.includes('Project:')) return 'Peers and routes';
+        const result = input!(cancelKey);
+        if (cancelKey !== '\u001b') { assert.deepEqual(result, { consume: true }); assert.equal(opts.signal.aborted, true); }
+        return undefined;
+      },
+      onTerminalInput: (handler: TerminalInputHandler) => { input = handler; return () => { input = undefined; }; } },
   } as unknown as ExtensionContext;
   const dispatch = (event: string, data: unknown = {}) => handlers.get(event)!(data, ctx);
   try {
@@ -79,6 +93,17 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     await dispatch('session_shutdown');
     await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: 'worker', root: f.root }), ctx);
     assert.equal(notices.length, 0);
+    assert.ok(commands.has('manifold'));
+    await commands.get('manifold')!.handler('', ctx);
+    assert.match(JSON.stringify(await tool.execute('status', { op: 'status' }, undefined, undefined, ctx)), /"paused":false/);
+    assert.ok(statuses.some(text => text?.includes('worker · 1 pending')));
+    for (const key of ['\u0003', '\u001b[99;5u']) {
+      cancelKey = key; menuCalls = 0;
+      await commands.get('manifold')!.handler('', ctx);
+      assert.equal(menuCalls, 2, 'Ctrl-C must exit from peers without reopening overview');
+      assert.match(JSON.stringify(await tool.execute('status', { op: 'status' }, undefined, undefined, ctx)), /"paused":false/);
+    }
+    cancelKey = '\u001b';
     input!('\u001b'); idle = true; await dispatch('agent_settled');
     assert.equal(notices.length, 0);
     await commands.get('manifold-resume')!.handler('', ctx);
@@ -91,8 +116,22 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     await dispatch('agent_end', { messages: [{ role: 'assistant', stopReason: 'aborted' }] });
     const status = await tool.execute('status', { op: 'status' }, undefined, undefined, ctx);
     assert.match(JSON.stringify(status), /"paused":true/);
+    failColors = true;
+    const ack = await tool.execute('ack-with-broken-footer', { op: 'ack', requestId: 'color-failure-ack',
+      messageId: MessagePageSchema.parse(result.details).items[0].id }, undefined, undefined, ctx);
+    assert.match(JSON.stringify(ack), /"accepted":true/);
+    failColors = false;
+    f.manifest.maxActiveAttempts = 1; f.save();
+    await commands.get('manifold')!.handler('', ctx);
+    assert.match(notifications.at(-1)!, /STALE_POLICY/);
+    assert.match(statuses.at(-1)!, /○ Manifold · STALE_POLICY/);
   } finally { await dispatch('session_shutdown'); await dispatch('session_shutdown'); }
   assert.equal(input, undefined);
+  assert.equal(statuses.at(-1), undefined);
+  await commands.get('manifold')!.handler('', ctx);
+  assert.match(notifications.at(-1)!, /INACTIVE/);
+  await commands.get('manifold')!.handler('', { ...ctx, mode: 'rpc' });
+  assert.match(notifications.at(-1)!, /requires TUI/);
   assert.equal(sender.database.get('SELECT COUNT(*) AS n FROM attempts WHERE agent=? AND ended_at IS NULL', 'worker')!.n, 0);
 });
 

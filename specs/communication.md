@@ -49,7 +49,7 @@ Bound sender/role/project/attempt are never request fields. All variants strict:
 | status | none |
 | peers | `after?:Id`, `limit?:integer 1..50` (20) |
 | inbox | `after?:integer 0..MAX_SAFE_INTEGER` (0), `limit?:1..50` (20) |
-| history | same sequence pagination; caller's sent/received mail only |
+| history | same sequence pagination; caller's sent/received mail only; optional `peer:Id` |
 | send | `requestId:Id,to:Id,conversationId:Id,body:string,correlationId?:Id` |
 | ack | `requestId:Id,messageId:Id` |
 
@@ -58,6 +58,35 @@ ID, database sequence, project, sender, recipient, conversation, optional correl
 body, fixed kind note. Peer data grants no authority. Pages: items plus next (null
 when exhausted). Inbox is unprocessed; history includes processed. Reads never ACK.
 Background reconciliation records observation separately.
+
+Peer pages additionally report `canSend`/`canReceive` relative to the bound caller
+using the same directed policy predicate as send, and `bindingRegistered` from
+unfinished attempt records. Registration is not proof of process liveness, remote
+broker connectivity or model availability. No peer connection registry is added.
+History's optional peer must be a project member. It filters each bounded caller
+history window, not arbitrary project mail; a sparse filtered page may be empty
+with a non-null continuation. The cursor advances over the original window.
+
+## Read-only operator inspection
+
+Owner-authorized presentation change: the native footer uses a leading green
+`●` when connected and red `○` otherwise (native success/error theme colors),
+then `Manifold · <identity> · <count> pending` and a separate paused indicator.
+The inspector retains the exact local broker state as text. Existing
+pump/attention callbacks refresh it without a second polling loop or model turn.
+Inactive sessions clear the status; failed activation/stale storage/policy reports
+a safe error code rather than falsely claiming a working binding.
+
+`/manifold` opens a TUI-only overview, paged peers/routes and sent/received history;
+`/manifold <peer-id>` opens that peer's history directly. Pages contain at most 20
+rows; peer history may have empty windows with Next page. Select a message for
+plain-text scrollable details, with separate acceptance/publication/observation/ACK
+timestamps. Bodies are untrusted data with terminal controls stripped. Escape
+goes back one level; Ctrl-C exits every inspector level directly to chat. Neither
+pauses attention. Attention defers while the inspector
+is open and remains paused if the operator already paused it. Inspection does not
+send, ACK, observe messages or grant permissions. No new authoritative state,
+schema migration, supervisor, network probe or lifecycle control is introduced.
 
 Send commits message, notification intent and receipt in one IMMEDIATE transaction.
 ACK commits processing plus receipt, creates no message, remains available at full

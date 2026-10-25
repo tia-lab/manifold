@@ -7,3 +7,4 @@ node_modules/
 .pi/manifold/experiments/
 coverage/
 *.tsbuildinfo
+.dev

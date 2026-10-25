@@ -71,8 +71,11 @@ export function findAgent(policy: Manifest, id: string): Agent {
   requireThat(agent, 'DENIED', 'Agent is not a project member.');
   return agent;
 }
-export function permitSend(policy: Manifest, sender: string, recipient: string): void {
+export function canSend(policy: Manifest, sender: string, recipient: string): boolean {
   const from = findAgent(policy, sender), to = findAgent(policy, recipient);
-  requireThat(policy.roles[from.role].sendTo.some(route => route.role === to.role &&
-    (route.scope === 'project' || from.team === to.team)), 'DENIED', 'Directed role/team route is not permitted.');
+  return policy.roles[from.role].sendTo.some(route => route.role === to.role &&
+    (route.scope === 'project' || from.team === to.team));
+}
+export function permitSend(policy: Manifest, sender: string, recipient: string): void {
+  requireThat(canSend(policy, sender, recipient), 'DENIED', 'Directed role/team route is not permitted.');
 }

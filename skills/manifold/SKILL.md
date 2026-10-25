@@ -24,3 +24,11 @@ Escape/Ctrl-C or `/manifold-pause` pauses attention; `/manifold-resume` explicit
 resumes it. Repeated hints/unread mail alone never require polling model turns.
 Pane staffing is not automated. Operator configuration/credentials stay host-side;
 never put secret values in manifests, messages or logs.
+
+For the human operator, `/manifold` inspects the local connection, permitted peer
+routes and sent/received history; `/manifold <peer-id>` filters history. These are
+read-only TUI commands, not peer tool operations. A registered peer binding does
+not prove it is alive or connected. History peer filters use bounded windows:
+empty items with a continuation do not mean history is exhausted. Viewing never
+ACKs a message. Closing the inspector with Escape does not pause attention.
+Escape goes back one level; Ctrl-C exits the whole inspector directly to chat.

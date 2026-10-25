@@ -42,6 +42,7 @@ manifold/
       store.ts                      binding/messages/retries/reconciliation
     transport.ts                    actual Core NATS client/background pump
     extension.ts                    native tool/activation/owned cleanup
+    inspector.ts                    read-only native footer/peer/history presentation
     sessions.ts                     coalesced idle/busy/paused attention
     herdr.ts                        [later] authorized launch/reconciliation
     coordination.ts                 [later] assignments/claims/completion
@@ -56,6 +57,7 @@ manifold/
     communication.test.ts           messages/retries/limits/binding/recovery
     boundaries.test.ts              schemas/paths/errors/package lifecycle
     sessions.test.ts                idle/busy/cancelled/failed wake-up regression
+    inspector.test.ts               footer/routes/bounded history/read-only TUI
     transport.test.ts               opt-in real Core NATS publication/reconciliation
     helpers.ts                      test-owned temporary project fixtures
     concurrency.test.ts             separate storage-process contention

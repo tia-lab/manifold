@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { Id } from './policy.ts';
+import { AgentSchema, Id } from './policy.ts';
+import { BindingSchema } from './storage.ts';
 
 export const ErrorCodeSchema = z.enum([
   'INVALID_REQUEST', 'DENIED', 'STALE_POLICY', 'STALE_ATTEMPT', 'CONFLICT',
@@ -20,7 +21,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('status') }),
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit }),
   z.strictObject({ op: z.literal('inbox'), ...page }),
-  z.strictObject({ op: z.literal('history'), ...page }), SendSchema, AckSchema,
+  z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional() }), SendSchema, AckSchema,
 ]);
 export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
@@ -33,6 +34,9 @@ export const MessageSchema = z.strictObject({
 });
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
 export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable() });
+export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
+export const PeerSchema = AgentSchema.extend({ canSend: z.boolean(), canReceive: z.boolean(), bindingRegistered: z.boolean() });
+export const PeerPageSchema = z.object({ ok: z.literal(true), items: z.array(PeerSchema), next: Id.nullable() });
 export const MutationEnvelopeSchema = z.object({ ok: z.literal(true), result: MutationResultSchema,
   delivery: z.union([
     z.strictObject({ publishedAt: z.number().nullable(), observedAt: z.number().nullable(), processedAt: z.number().nullable() }),
@@ -61,3 +65,4 @@ export type Ack = z.infer<typeof AckSchema>;
 export type Message = z.infer<typeof MessageSchema>;
 export type MutationResult = z.infer<typeof MutationResultSchema>;
 export type Hint = z.infer<typeof HintSchema>;
+export type Status = z.infer<typeof StatusSchema>;

@@ -63,7 +63,7 @@ not an OS sandbox, authenticated multi-user service or correctness oracle.
 
 ## Development and use
 
-`npm run check` reuses the installed Pi/typebox host SDK through ignored local
+`npm run check` reuses the installed Pi/TUI/typebox host SDK through ignored local
 development links, then checks strict TypeScript and the 700-line file limit.
 `npm test` runs deterministic checks; the live NATS test skips without its explicit
 test endpoint. `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` opts into bounded
@@ -75,6 +75,17 @@ Load this Pi package normally, set the host environment references, and activate
 with `--manifold-agent <declared-id>`. A host-only `--manifold-root <path>` can select
 the manifest owner explicitly. No flag means no state/network startup. Escape or
 `/manifold-pause` suppresses attention until `/manifold-resume`.
+
+The footer shows this session's broker state, identity, pending mail and pause
+state. `/manifold` opens a read-only connection/route/history inspector;
+`/manifold <peer-id>` opens that peer's sent/received history. Select a message
+for scrollable details; Escape goes back, Ctrl-C exits directly to chat, neither
+ACKs nor pauses attention. Peer binding
+registration is not proof that its process/model/broker is online. History is
+paged in bounded windows, including empty peer-filtered windows with Next page.
+Reload existing sessions to load extension changes (operator-activated sessions
+must reactivate their identity after reload). The inspector reuses Pi's MIT-licensed
+host TUI package as an optional host peer, not an extra installed runtime.
 
 ## Read next
 

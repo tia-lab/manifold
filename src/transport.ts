@@ -43,8 +43,10 @@ export class NotificationPump {
   readonly binding: Binding;
   private onInbox: (revision: number) => void;
   private servers?: string;
-  constructor(store: Store, binding: Binding, onInbox: (revision: number) => void = () => {}, servers?: string) {
+  private onStatus: () => void;
+  constructor(store: Store, binding: Binding, onInbox: (revision: number) => void = () => {}, servers?: string, onStatus: () => void = () => {}) {
     this.store = store; this.binding = binding; this.onInbox = onInbox; this.servers = servers;
+    this.onStatus = onStatus;
   }
   start(): void {
     requireThat(!this.timer && !this.stopping, 'CONFLICT', 'Pump cannot be started twice or after shutdown.');
@@ -54,7 +56,10 @@ export class NotificationPump {
   private tick(): void {
     if (this.flight || this.stopping) return;
     this.flight = this.run().catch(() => { this.state = 'degraded'; })
-      .finally(() => { this.flight = undefined; });
+      .finally(() => { this.flight = undefined; this.reportStatus(); });
+  }
+  private reportStatus(): void {
+    try { this.onStatus(); } catch { /* Presentation failure must not change delivery or transport state. */ }
   }
   private async run(): Promise<void> {
     this.onInbox(this.store.observe(this.binding));
@@ -104,5 +109,6 @@ export class NotificationPump {
     await this.connection?.close();
     await this.flight;
     this.state = 'stopped';
+    this.reportStatus();
   }
 }

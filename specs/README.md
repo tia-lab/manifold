@@ -43,7 +43,7 @@ recorded here when they materially affect interoperability or authority.
 | D3 | Node 24.x >=24.9; built-in node:sqlite; Pi 0.86.1 inspected | Bundled-jiti/SQLite 3.50.4 in-memory transaction/constraint probe passed; experimental warning retained. WAL/concurrency/native-tool acceptance required. No Bun support. |
 | D4 | @nats-io/transport-node@3.4.0; Apache-2.0; host environment references | Public source/license/runtime inspected. Extension runtime dependency. None/token/creds-file auth. Authorized loopback broker probe and bounded three-Pi exchange passed; see acceptance ledger. Credential-bearing auth and sustained outage recovery remain untested. |
 | D5 | Exact Herdr control interface and safe Pi session launch/restore | Open before automated staffing: inspect installed public interface; prove arguments, identity mapping and uncertain-launch recovery |
-| D6 | One npm/git Pi package: extension plus shared skill | Installed Pi docs/examples inspected. Runtime dependencies auto-install; Pi/typebox are host peers. Local development installs its own deps. |
+| D6 | One npm/git Pi package: extension plus shared skill | Installed Pi docs/examples inspected. Runtime dependencies auto-install; Pi/TUI/typebox are host peers. Local development installs its own deps. |
 | D7 | Slice-1 contract frozen in communication.md | status/peers/inbox/history/send/ack, bound identity and recovery only; later operations remain unavailable drafts. |
 
 D3-D7 are design/implementation checkpoints, not permission to install or start

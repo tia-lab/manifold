@@ -5,6 +5,7 @@ import { connect } from '@nats-io/transport-node';
 import { NotificationPump } from '../src/transport.ts';
 import { HintSchema, MessagePageSchema, MutationEnvelopeSchema } from '../src/types/protocol.ts';
 import { fixture, send } from './helpers.ts';
+import type { TransportState } from '../src/types/storage.ts';
 
 async function until(check: () => boolean) {
   const deadline = Date.now() + 6000;
@@ -22,7 +23,9 @@ test('real Core NATS hint/flush, SQLite observation, duplicate hints and owned c
     await nc.flush();
     const received = f.open(), b = received.bind('worker', 'receiver');
     const revisions: number[] = [];
-    const sender = new NotificationPump(s, a), receiver = new NotificationPump(received, b, n => revisions.push(n));
+    const states: TransportState[] = [];
+    const sender = new NotificationPump(s, a, () => {}, undefined, () => states.push(sender.state));
+    const receiver = new NotificationPump(received, b, n => revisions.push(n));
     try {
       sender.start(); receiver.start();
       await until(() => hints.length > 0 && s.outbox(a).length === 0 && revisions.includes(result.sequence));
@@ -37,6 +40,7 @@ test('real Core NATS hint/flush, SQLite observation, duplicate hints and owned c
       received.execute(b, { op: 'ack', requestId: 'processed', messageId: result.messageId });
       assert.equal(MessagePageSchema.parse(received.execute(b, { op: 'inbox' })).items.length, 0);
       assert.equal(sender.state, 'connected');
+      assert.ok(states.includes('connected'));
     } finally { await sender.stop(); await receiver.stop(); await sender.stop(); await receiver.stop(); await nc.close(); }
     assert.equal(sender.state, 'stopped'); assert.throws(() => sender.start(), { code: 'CONFLICT' });
   });

@@ -8,6 +8,197 @@ and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
 
 ## Requirement ledger
 
+### Fifty-message native communication benchmark (executed, passed)
+
+Owner requested exactly 50 new messages and agent communication speed evidence.
+Reuse actual Main and the existing low-reasoning alpha/beta sessions; no new
+sessions, code assignments, broker changes or runtime source edits. Namespace
+`speed50_01`, five conversations `speed50_01_c1`..`c5`, each exactly ten messages:
+Main -> alpha <-> beta -> Main. Five independent chains exercise concurrent mail
+and busy-boundary/coalescing behavior. Baseline: eight messages, 17 receipts,
+three distinct bound Pi sessions, all inboxes empty and local broker connected.
+
+Acceptance: exactly 50 new immutable rows, correct per-chain counters/routes/
+correlation, 50 explicit ACKs, 100 stable send/ACK receipts, no lost/extra messages.
+Native tools perform all sends/ACKs; one initial operator protocol per participant,
+then no parent relay/round-robin prompting. Main starts five chains and drains the
+five finals. Evidence-only Node/SQLite read-only observer under ignored
+`.pi/manifold/experiments/communication-Q1g7ZA/speed50_01/` performs no identity
+binding or traffic. Measure publication/observation, worker response and worker
+ACK latency separately; Main drain latency includes observer/model delay and is
+not a worker-speed metric. Report workload-specific throughput, not broker/model
+capacity or a latency guarantee. Runtime source hashes froze before traffic.
+
+Executed `node <benchmark-dir>/measure.ts self-test`, then `wait` (one bounded
+read-only observer, no inference polling) and `report`. Exactly 50 new messages,
+50 recorded publications, 50 observations, 50 explicit ACKs and 100 exact stable
+send/ACK receipts. All five chains had counters 1..10, permitted routes and exact
+predecessor correlations; no extra durable message. Three distinct active Pi
+bindings remained. Final Main native status: connected, not paused, pending=0;
+both independent low-reasoning openai-codex/gpt-6.1-sol workers were idle.
+
+| Measured interval | Samples | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| Acceptance -> recorded publication | 50 | 394 ms | 914 ms | 925 ms |
+| Acceptance -> durable observation | 50 | 223 ms | 694 ms | 752 ms |
+| Input acceptance -> worker successor acceptance | 45 | 12,794 ms | 19,896 ms | 20,391 ms |
+| Input observation -> worker successor acceptance | 45 | 12,623 ms | 19,416 ms | 20,376 ms |
+| Input acceptance -> worker ACK | 45 | 14,934 ms | 21,966 ms | 22,211 ms |
+
+First acceptance 1792861274128, final acceptance 1792861405623: **131.495 s**
+for the 50-message flow (**0.380 messages/s**, approximately 22.8/minute).
+Individual ten-message chains reached final acceptance after 108.151, 113.640,
+117.543, 125.930 and 131.479 seconds respectively. Full drain including Main's
+five final ACKs: **178.400 s**. Main was occupied by the observer/current model
+turn and deliberately drained finals afterward; its ACK median 60.841 s / p95
+70.233 s includes that test/observer scheduling delay and is not idle-Main latency
+or worker processing speed. All five finals were already durably observed.
+
+Per-agent input-acceptance -> response medians/p95: alpha (25 samples) 17.331 /
+20.174 s; beta (20 samples) 8.760 / 12.159 s. ACK medians/p95: alpha 19.366 /
+22.048 s; beta 10.950 / 14.242 s. The agents had different prior context and
+unequal work counts; this is not a controlled model/agent A/B comparison.
+
+Interpretation: observed mail discovery was sub-second here; the dominant measured
+interval came after observation, in queued agent/model/tool processing. This run
+does not isolate model compute from provider/tool-turn scheduling. Five small-body
+dependent concurrent chains are not a maximum-throughput test. SQLite discovery
+may precede recorded NATS flush/publication; do not call observation delay raw
+broker latency or proof that every discovery used a NATS hint. Percentiles use
+nearest rank, host Date.now millisecond records; no latency guarantee or
+exactly-once model/external-effect claim.
+
+Evidence in ignored `<benchmark-dir>`: `measure.ts`, `source.sha256`,
+`source-verification.txt`, `before-main-ack.json`, `result.json` (all 50 rows),
+`agent-breakdown.json`, `final-project-snapshot.json`, `alpha-final.txt`,
+`beta-final.txt`. Native assertions verified the original eight messages and
+17 receipts stayed exactly unchanged; project totals are 58 messages/117 receipts,
+every inbox drained. `sha256sum -c` passed for every runtime source file;
+`git diff --check` passed. No source changes, broker changes, extra sessions or
+parent prompts between hops. Only the ledger and ignored measurement evidence
+were written for this benchmark; original owner edits were preserved.
+
+### Fifty-message medium-reasoning comparison (executed, passed)
+
+Owner requested a fresh two-agent pair on DeepSeek Flash with medium reasoning
+to compare against the earlier run. Isolated root
+`.pi/manifold/experiments/communication-Il90DM`, project
+`experiment_0de02d60-338d-43e9-b9b5-f7416f0fcb0e`, run `speed50_02`. Two fresh
+panes `w9:pE`/`w9:pF`, `bench-alpha`/`bench-beta`, `--model
+deepseek/deepseek-flash --thinking medium`, `--tools manifold` only, same
+five-concurrent-ten-message workload and read-only observer (self-check passed).
+
+| Metric | gpt-6.1-sol low (speed50_01) | deepseek-flash medium (speed50_02) |
+| --- | ---: | ---: |
+| Agent response, acceptance -> successor (median) | 12,794 ms | **4,593 ms** |
+| Agent response p95 | 19,896 ms | **6,463 ms** |
+| Worker ACK from acceptance (median) | 14,934 ms | **6,944 ms** |
+| Full 50-message acceptance elapsed | 131.495 s | **42.608 s** |
+| Throughput | 0.380 msg/s | **1.173 msg/s** |
+| Publication delay (median) | 394 ms | 575 ms |
+| Observation delay (median) | 223 ms | 181 ms |
+
+speed50_02 verified: 50 messages, 50 published/observed/processed, 100 exact
+send/ACK receipts, correct routes and predecessor correlations, all inboxes
+drained. All five ten-message chains finished in parallel at ~42.59-42.60 s.
+Main's five final ACKs median 8.55 s; full drain 51.163 s (the earlier run's
+Main drain was inflated by a long observer hold). Evidence in the ignored run:
+`measure2.ts`, `observer-progress.json`, `wait.json`, `report.json`, agent
+session dirs. Runtime source hashes were not re-frozen for this run; no source
+edits occurred during traffic.
+
+Interpretation: this compares two different providers/models (gpt-6.1-sol vs
+deepseek-flash), not reasoning level alone, so the ~2.8x median-response and
+~3.1x end-to-end improvement is attributed to the model change. Transport and
+observation stayed sub-second in both runs; the gain is model turn latency.
+Hardware-local observations only; no latency/throughput guarantee.
+
+### Bounded operator footer/inspector (current change)
+
+Owner's compact-footer follow-up: leading themed green `●` connected / red `○`
+otherwise, then `Manifold · <identity> · <count> pending` (plus paused when set).
+Exact pending/connected/degraded/stopped text remains in the inspector overview;
+transport and attention behavior are unchanged. `npm run check` and the focused
+inspector/boundaries tests passed: 12 passed, 0 failed/skipped (502.863481 ms).
+Tests cover all four transport states, color roles, plain fallback, pause/error
+display and committed ACK preservation when theme rendering throws. LSP reported
+no findings (two confirmed clean, two silent-on-clean inconclusive).
+Both existing idle agent sessions were reloaded; observed `● Manifold · beta ·
+0 pending` and alpha equivalent. Herdr ANSI-visible capture confirmed beta's
+success-colored dot (RGB 181/189/104 in its current theme); the detection source
+is plain text and cannot verify color. Native beta inspector retained `Broker:
+connected`, and Ctrl-C returned to chat. Ignored evidence: `dot-footer-ansi.txt`,
+`dot-overview.txt` in the current run. `git diff --check` passed. No broker changes
+or new sessions/model turns were needed.
+
+Follow-up owner request: Escape goes back one level; Ctrl-C exits the entire
+inspector to chat at any depth, without ACKing or changing pause state. A single
+abort signal now dismisses native selectors and the message viewer; raw/Kitty
+Ctrl-C is consumed only inside the inspector. `npm run check` passed;
+`node --test tests/inspector.test.ts tests/boundaries.test.ts`: 12 passed,
+0 failed/skipped (504.702197 ms), including every menu depth/direct-peer entry,
+message details, raw/Kitty input, unchanged pause state and no parent reopening.
+LSP reported no findings (two paths confirmed clean, two silent-on-clean
+inconclusive). Native existing-alpha probe: `/reload`, `/manifold`, then
+peer -> history -> message. Escape returned to history; reopen message and one
+`herdr agent send-keys manifold-alpha-a7ea6f ctrl+c` returned directly to chat,
+with the connected/unpaused footer. Read-only snapshot assertions passed: all
+eight messages and 17 receipts unchanged. Ignored evidence in the current run:
+`cancel-escape.txt`, `cancel-ctrl-c.txt`, `cancel-after.json`.
+`git diff --check` passed; no communication/transport/schema behavior changed.
+
+Owner authorized only a compact footer and one read-only inspector, reusing
+runtime data. Acceptance checks: local connection/identity/pending/paused are
+truthful; permitted routes derive from send's predicate; binding registration
+never claims liveness; history remains caller-participatory, bounded and paged;
+inspection never ACKs; message controls cannot inject terminal instructions;
+Escape/navigation cannot pause attention or trigger inference inside the inspector;
+shutdown clears stale status and transport updates it without new timers.
+
+Implemented `/manifold [peer-id]`, host-native selection/text UI, derived peer
+flags and optional history peer filtering over existing indexed windows. No new
+database/schema, broker, agent supervisor or runtime dependency. Reuses installed
+`@earendil-works/pi-tui` 0.86.1 (MIT) as a host peer; source/package metadata
+inspected. Existing package dependency edits were preserved.
+
+Executed: `npm run check` passed strict TypeScript and 700-line limits.
+`MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test`: 24 passed, 0 failed/skipped,
+562.34017 ms, including real transport status callbacks. Final exact-pair/self
+history and stale/inactive/footer checks were followed by `npm run check` and
+`node --test tests/inspector.test.ts tests/boundaries.test.ts`: 11 passed,
+0 failed/skipped, 517.233836 ms. No unchanged full-suite rerun was needed.
+
+Native UI executed in existing alpha `w9:p2`: `/reload`, `/manifold`, peer route
+selection, `/manifold beta`, history-row selection and scrollable message details.
+Observed connected alpha footer with 0 pending, separate registered send/receive
+routes to beta/human, sent/received rows and distinct delivery timestamps. Escape
+returned normally without adding pause; `/manifold-pause`, inspector open/Escape,
+then explicit `/manifold-resume` preserved and restored the known pause state.
+No model turn or new agent was used. One initial wait-for-text navigation attempt
+did not confirm its destination; the original pane was inspected before reopening
+the direct history view. No blind launch/input retry was used.
+
+`node scripts/experiment.ts inspect <communication-Q1g7ZA-root>` plus native
+`node --input-type=module -e <assertions>` compared the before/after snapshots:
+PASS, all eight message rows and 17 receipts exactly unchanged; three distinct
+active Pi session bindings after reconciled reload. Ignored evidence:
+`<root>/inspector-ui-evidence.txt`, `inspector-overview-wait.json`,
+`inspector-after.json`. Other sessions still require reload; operator-only manual
+activation must be repeated after reload. No runtime/source copying into panes.
+
+Local read-cost probe (`node --input-type=module -e <fixture benchmark>`): 200
+retained/ACKed fixture messages, 100 samples/read. Footer status+format median
+0.089442 ms / p95 0.146096 ms; peers 0.090623 / 0.171890 ms; bounded peer-history
+window 0.336902 / 0.456061 ms. Temporary fixture cleaned; hardware-local observations,
+not latency guarantees. `git diff --check` passed. Sparse peer navigation can
+require extra windows; no pair index/schema migration was added.
+
+LSP limitation: initial stale constructor/missing-peer findings were reconciled
+against full tsc, successful native loading and LSP hovers resolving the five-arg
+constructor and imported Text class. Final push-only LSP still retained one old
+missing-TUI diagnostic and could not confirm clean for three paths; no claim of
+a completely clean LSP report. Strict compiler and behavioral checks passed.
+
 ### Verified communication prerequisites (current)
 
 - `npm run check`: strict TypeScript against installed Pi/typebox and all maintained

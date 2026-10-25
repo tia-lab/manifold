@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
 import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUERY } from './schema.ts';
-import { digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
+import { canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema } from '../types/storage.ts';
 import type { Binding } from '../types/storage.ts';
@@ -115,11 +115,17 @@ export class Store {
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
       pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
     if (request.op === 'peers') {
+      const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
         .sort((a, b) => a.id < b.id ? -1 : 1).slice(0, request.limit + 1);
-      return { ok: true, items: ordered.slice(0, request.limit), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null };
+      return { ok: true, items: ordered.slice(0, request.limit).map(a => ({ ...a,
+        canSend: canSend(this.policy, binding.agentId, a.id), canReceive: canSend(this.policy, a.id, binding.agentId),
+        bindingRegistered: registered.has(a.id),
+      })), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null };
     }
     const { after, limit } = request;
+    const peer = request.op === 'history' ? request.peer : undefined;
+    if (peer) findAgent(this.policy, peer);
     let rows = this.database.all(request.op === 'inbox'
       ? INBOX_QUERY
       : 'SELECT * FROM messages WHERE recipient=? AND seq>? ORDER BY seq LIMIT ?', binding.agentId, after, limit + 1);
@@ -129,8 +135,11 @@ export class Store {
         'SELECT * FROM messages WHERE sender=? AND seq>? ORDER BY seq LIMIT ?', binding.agentId, after, limit + 1));
       rows = [...new Map(rows.map(row => [row.seq, row])).values()].sort((a, b) => Number(a.seq) - Number(b.seq)).slice(0, limit + 1);
     }
-    const items = rows.slice(0, limit).map(row => this.message(row));
-    return { ok: true, items, next: rows.length > limit ? items[items.length - 1].sequence : null };
+    const window = rows.slice(0, limit);
+    // ponytail: filter bounded participant windows; pair indexes need a migration if sparse navigation becomes costly.
+    const items = window.filter(row => !peer || (row.sender === binding.agentId && row.recipient === peer) ||
+      (row.sender === peer && row.recipient === binding.agentId)).map(row => this.message(row));
+    return { ok: true, items, next: rows.length > limit ? Number(window[window.length - 1].seq) : null };
   }
   observe(binding: Binding): number {
     this.guard(binding);
