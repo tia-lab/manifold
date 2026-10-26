@@ -1,18 +1,21 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { requireThat, safeError } from '../../errors.ts';
-import { digest, loadPolicy, projectRoot } from '../../policy.ts';
+import { digest, projectRoot } from '../../policy.ts';
 import { teamsBlueprintDigest } from '../../teams-blueprint.ts';
+import type { InlineProject } from '../../types/profile.ts';
 import type { ProfileLock } from '../index.ts';
 import { cacheBytes, profileCachePath, readCachedProfile, sha256Hex } from '../cache.ts';
 import { expandProfile } from '../expand.ts';
 import { readOperatorLock } from '../lock.ts';
+import type { OperatorLock } from '../lock.ts';
 import { trackedModeWarning } from '../paths.ts';
 import { readJournal } from './journal.ts';
+import type { Journal } from './journal.ts';
 import { parseProfile } from './shared.ts';
 import type { PointerEntry, ProfileCommandResult } from './shared.ts';
-import { forkPath, readDbMetadata, readFork, readLock, readPointer } from './state.ts';
+import { clonePath, readClone, readDbMetadata, readLock, readProject } from './state.ts';
+import type { DbMetadata } from './state.ts';
 
 interface ProfileStatus {
 	mode: 'use' | 'clone'
@@ -38,12 +41,12 @@ function profileStatus(
 	lock: ProfileLock | null
 ): ProfileStatus {
 	try {
-		if (entry.mode === 'fork') {
-			const bytes = readFork(root, name)
+		if (entry.mode === 'clone') {
+			const bytes = readClone(root, name)
 			const expanded = expandProfile(parseProfile(bytes), projectId, root)
 			return {
 				mode: 'clone',
-				clonePath: forkPath(root, name),
+				clonePath: clonePath(root, name),
 				cloneMatch: true,
 				sha256: sha256Hex(bytes),
 				bytes: bytes.length,
@@ -76,7 +79,22 @@ function profileStatus(
 			blueprintDigest: expanded.teams ? teamsBlueprintDigest(expanded.teams) : ''
 		}
 	} catch (error) {
-		return { mode: entry.mode === 'fork' ? 'clone' : 'use', error: safeError(error).code }
+		return { mode: entry.mode === 'clone' ? 'clone' : 'use', error: safeError(error).code }
+	}
+}
+
+function inlineStatus(
+	root: string,
+	profile: InlineProject
+): { policyDigest?: string; blueprintDigest?: string; error?: string } {
+	try {
+		const expanded = expandProfile(profile, profile.projectId, root)
+		return {
+			policyDigest: digest(expanded.manifest),
+			blueprintDigest: expanded.teams ? teamsBlueprintDigest(expanded.teams) : ''
+		}
+	} catch (error) {
+		return { error: safeError(error).code }
 	}
 }
 
@@ -118,114 +136,39 @@ function dbCounts(root: string): Record<string, number> | null {
 	}
 }
 
-export function statusCommand(
-	rootInput: string,
-	name?: string
-): ProfileCommandResult {
-	const root = projectRoot(rootInput)
-	const pointer = readPointer(root)
-	const lock = readLock(root)
-	const journal = readJournal(root)
-	const metadata = readDbMetadata(root)
-	const operator = readOperatorLock(root)
-	const cache = cacheBytes(root)
-	const legacyFiles = {
-		config: existsSync(join(root, '.pi/manifold/config.json')),
-		teams: existsSync(join(root, '.pi/manifold/teams.json'))
-	}
-	if (!pointer) {
-		let projectId: string | null = null
-		if (legacyFiles.config) projectId = loadPolicy(root).projectId
-		return {
-			ok: true,
-			command: 'status',
-			mode: 'legacy',
-			projectId,
-			active: null,
-			profiles: {},
-			db: metadata
-				? {
-						present: true,
-						project: metadata.project,
-						root: metadata.root,
-						policy: metadata.policy,
-						blueprint: metadata.blueprint,
-						counts: dbCounts(root)
-					}
-				: { present: false },
-			journal: journal
-				? {
-						present: true,
-						operation: journal.operation,
-						phase: journal.phase,
-						affectsActive: journal.affectsActive,
-						recover: '/manifold-profile recover'
-					}
-				: { present: false },
-			lock: operator
-				? {
-						pid: operator.pid,
-						command: operator.command,
-						startedAt: operator.startedAt
-					}
-				: null,
-			cacheBytes: cache,
-			legacyFiles,
-			trackedModeWarnings: []
-		}
-	}
-	if (name !== undefined)
-		requireThat(
-			pointer.profiles[name],
-			'INVALID_REQUEST',
-			'Unknown profile ' + name + '.'
-		)
-	const selected =
-		name === undefined
-			? Object.entries(pointer.profiles)
-			: [[name, pointer.profiles[name]] as const]
-	const profiles: Record<string, ProfileStatus> = {}
-	for (const [id, entry] of selected)
-		profiles[id] = profileStatus(root, pointer.projectId, id, entry, lock)
-	const activeStatus = pointer.active ? profiles[pointer.active] : undefined
-	const warnings = [
-		'.pi/manifold/project.json',
-		'.pi/manifold/lock.json',
-		...(pointer.active && pointer.profiles[pointer.active]?.mode === 'fork'
-			? ['.pi/manifold/fork/' + pointer.active + '.json']
-			: [])
-	]
-		.map((path) => trackedModeWarning(join(root, path)))
-		.filter((warning): warning is { path: string; mode: number } =>
-			Boolean(warning)
-		)
+function dbStatus(
+	root: string,
+	metadata: DbMetadata | null,
+	projectId: string,
+	policyDigest: string | undefined,
+	blueprintDigest: string | undefined
+): Record<string, unknown> {
+	return metadata
+		? {
+				present: true,
+				project: metadata.project,
+				root: metadata.root,
+				policy: metadata.policy,
+				blueprint: metadata.blueprint,
+				projectMatch: metadata.project === projectId,
+				rootMatch: metadata.root === root,
+				policyMatch:
+					policyDigest !== undefined ? metadata.policy === policyDigest : null,
+				blueprintMatch:
+					blueprintDigest !== undefined
+						? metadata.blueprint === blueprintDigest
+						: null,
+				counts: dbCounts(root)
+			}
+		: { present: false }
+}
+
+function runtimeStatus(
+	journal: Journal | null,
+	operator: OperatorLock | null,
+	cache: number
+): Record<string, unknown> {
 	return {
-		ok: true,
-		command: 'status',
-		mode: 'profile',
-		projectId: pointer.projectId,
-		active: pointer.active,
-		profiles,
-		db: metadata
-			? {
-					present: true,
-					project: metadata.project,
-					root: metadata.root,
-					policy: metadata.policy,
-					blueprint: metadata.blueprint,
-					projectMatch: metadata.project === pointer.projectId,
-					rootMatch: metadata.root === root,
-					policyMatch:
-						activeStatus?.policyDigest !== undefined
-							? metadata.policy === activeStatus.policyDigest
-							: null,
-					blueprintMatch:
-						activeStatus?.blueprintDigest !== undefined
-							? metadata.blueprint === activeStatus.blueprintDigest
-							: null,
-					counts: dbCounts(root)
-				}
-			: { present: false },
 		journal: journal
 			? {
 					present: true,
@@ -242,8 +185,100 @@ export function statusCommand(
 					startedAt: operator.startedAt
 				}
 			: null,
-		cacheBytes: cache,
-		legacyFiles,
+		cacheBytes: cache
+	}
+}
+
+function modeWarnings(paths: string[]): { path: string; mode: number }[] {
+	return paths
+		.map((path) => trackedModeWarning(path))
+		.filter((warning): warning is { path: string; mode: number } =>
+			Boolean(warning)
+		)
+}
+
+export function statusCommand(
+	rootInput: string,
+	name?: string
+): ProfileCommandResult {
+	const root = projectRoot(rootInput)
+	const project = readProject(root)
+	const journal = readJournal(root)
+	const metadata = readDbMetadata(root)
+	const operator = readOperatorLock(root)
+	const cache = cacheBytes(root)
+	if (project.kind === 'inline') {
+		requireThat(
+			name === undefined,
+			'INVALID_REQUEST',
+			'Inline project.json has no named profiles.'
+		)
+		const inline = inlineStatus(root, project.profile)
+		return {
+			ok: true,
+			command: 'status',
+			mode: 'inline',
+			projectId: project.profile.projectId,
+			active: null,
+			profiles: {},
+			...(inline.policyDigest !== undefined
+				? { policyDigest: inline.policyDigest }
+				: {}),
+			...(inline.blueprintDigest !== undefined
+				? { blueprintDigest: inline.blueprintDigest }
+				: {}),
+			...(inline.error ? { error: inline.error } : {}),
+			db: dbStatus(
+				root,
+				metadata,
+				project.profile.projectId,
+				inline.policyDigest,
+				inline.blueprintDigest
+			),
+			...runtimeStatus(journal, operator, cache),
+			trackedModeWarnings: modeWarnings([
+				join(root, '.pi/manifold/project.json')
+			])
+		}
+	}
+	const pointer = project.pointer
+	const lock = readLock(root)
+	if (name !== undefined)
+		requireThat(
+			pointer.profiles[name],
+			'INVALID_REQUEST',
+			'Unknown profile ' + name + '.'
+		)
+	const selected =
+		name === undefined
+			? Object.entries(pointer.profiles)
+			: [[name, pointer.profiles[name]] as const]
+	const profiles: Record<string, ProfileStatus> = {}
+	for (const [id, entry] of selected)
+		profiles[id] = profileStatus(root, pointer.projectId, id, entry, lock)
+	const activeStatus = pointer.active ? profiles[pointer.active] : undefined
+	const warnings = modeWarnings([
+		join(root, '.pi/manifold/project.json'),
+		join(root, '.pi/manifold/lock.json'),
+		...(pointer.active && pointer.profiles[pointer.active]?.mode === 'clone'
+			? [join(root, '.pi/manifold/profiles/' + pointer.active + '.json')]
+			: [])
+	])
+	return {
+		ok: true,
+		command: 'status',
+		mode: 'profile',
+		projectId: pointer.projectId,
+		active: pointer.active,
+		profiles,
+		db: dbStatus(
+			root,
+			metadata,
+			pointer.projectId,
+			activeStatus?.policyDigest,
+			activeStatus?.blueprintDigest
+		),
+		...runtimeStatus(journal, operator, cache),
 		trackedModeWarnings: warnings
 	}
 }

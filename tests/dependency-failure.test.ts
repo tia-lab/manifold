@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { OrgMutationEnvelopeSchema, OrgStatusSchema, ReadyTaskPageSchema, TaskPageSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
@@ -26,8 +24,7 @@ function teamsBlueprint(): any {
 }
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
-  f.manifest.teams = true; f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   return f;
 }
 

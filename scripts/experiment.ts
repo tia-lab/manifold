@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Store } from '../src/storage/store.ts';
-import { safePath, validatePolicy } from '../src/policy.ts';
+import { safePath } from '../src/policy.ts';
+import { InlineProjectSchema } from '../src/types/profile.ts';
 import { ManifoldError, requireThat } from '../src/errors.ts';
 
 const repo = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
@@ -15,24 +16,32 @@ if (process.argv[2] === 'prepare') {
   mkdirSync(base, { recursive: true, mode: 0o700 });
   const root = mkdtempSync(join(base, 'communication-'));
   const nonce = randomUUID();
-  let input: unknown;
-  try { input = JSON.parse(readFileSync(join(repo, 'examples/communication.config.json'), 'utf8')); }
+  let input: any;
+  try { input = JSON.parse(readFileSync(join(repo, 'examples/communication.project.json'), 'utf8')); }
   catch { throw new ManifoldError('INVALID_REQUEST', 'Invalid communication example; refusing fixture activation.'); }
-  const policy = validatePolicy(input);
-  policy.projectId = 'experiment_' + nonce;
-  policy.maxActiveAttempts = 3;
-  policy.agents = [
-    { id: 'human', role: 'owner', team: 'main' },
-    { id: 'alpha', role: 'worker', team: 'main', parentId: 'human' },
-    { id: 'beta', role: 'worker', team: 'main', parentId: 'human' },
-  ];
-  policy.roles.worker.sendTo.push({ role: 'worker', scope: 'same-team' });
-  policy.connection.serversEnv = 'MANIFOLD_EXPERIMENT_NATS';
+  const { projectId: _exampleProject, ...profile } = input;
+  const projectId = 'experiment_' + nonce;
+  const inline = {
+    ...profile,
+    projectId,
+    maxActiveAttempts: 3,
+    agents: [
+      { id: 'human', role: 'owner', team: 'main' },
+      { id: 'alpha', role: 'worker', team: 'main', parentId: 'human' },
+      { id: 'beta', role: 'worker', team: 'main', parentId: 'human' },
+    ],
+    roles: {
+      ...profile.roles,
+      worker: { sendTo: [...profile.roles.worker.sendTo, { role: 'worker', scope: 'same-team' }] },
+    },
+    connection: { ...profile.connection, serversEnv: 'MANIFOLD_EXPERIMENT_NATS' },
+  };
+  InlineProjectSchema.parse(inline);
   mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(policy, null, 2));
-  writeFileSync(join(root, 'run.json'), JSON.stringify({ root, nonce, projectId: policy.projectId }));
+  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(inline, null, 2));
+  writeFileSync(join(root, 'run.json'), JSON.stringify({ root, nonce, projectId }));
   const store = new Store(root); store.close(); // Initialize before concurrent Pi activation.
-  console.log(JSON.stringify({ root, nonce, projectId: policy.projectId }));
+  console.log(JSON.stringify({ root, nonce, projectId }));
 } else if (process.argv[2] === 'inspect' || process.argv[2] === 'wait') {
   const root = realpathSync(safePath(base, relative(base, process.argv[3] ?? '')));
   const path = safePath(root, '.pi/manifold/state/manifold.sqlite');

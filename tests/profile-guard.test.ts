@@ -116,14 +116,14 @@ function addInactiveDrift(root: string): void {
   writeJson(root, '.pi/manifold/journal.json', { format: 1, affectsActive: false });
 }
 
-function writeFork(root: string, value: any): void {
+function writeClone(root: string, value: any): void {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
-  writeBytes(root, '.pi/manifold/fork/local.json', bytes);
+  writeBytes(root, '.pi/manifold/profiles/local.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId: 'profile_project', active: 'local',
-    profiles: { local: { mode: 'fork' } },
+    profiles: { local: { mode: 'clone' } },
   });
-  try { rmSync(join(root, '.pi/manifold/lock.json')); } catch { /* absent is valid for fork */ }
+  try { rmSync(join(root, '.pi/manifold/lock.json')); } catch { /* absent is valid for clone */ }
 }
 
 test('legacy Store still binds and routes after loader integration', t => {
@@ -161,15 +161,15 @@ test('profile Store detects blueprint-only changes', t => {
   assert.throws(() => store.org.assertCurrent(), { code: 'STALE_POLICY' });
 });
 
-test('profile Store detects fork edits', t => {
+test('profile Store detects clone edits', t => {
   const root = tempRoot(t);
-  writeFork(root, profile());
+  writeClone(root, profile());
   const store = new Store(root);
   t.after(() => store.close());
-  const binding = store.bind('lead', 'session-fork');
+  const binding = store.bind('lead', 'session-clone');
   assert.doesNotThrow(() => store.org.assertCurrent());
 
-  writeFork(root, profile(value => { value.maxActiveAttempts = 7; }));
+  writeClone(root, profile(value => { value.maxActiveAttempts = 7; }));
   assert.throws(() => store.execute(binding, { op: 'status' }), { code: 'STALE_POLICY' });
   assert.throws(() => store.org.assertCurrent(), { code: 'STALE_POLICY' });
 });

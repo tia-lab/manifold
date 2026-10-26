@@ -1,26 +1,59 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { TestContext } from 'node:test';
 import { Store } from '../src/storage/store.ts';
-import { validatePolicy } from '../src/policy.ts';
+import { expandProfile } from '../src/loader/expand.ts';
+import { validateProfile } from '../src/loader/schema.ts';
 import type { Launcher, PaneProvider, SessionTerminator } from '../src/types/org.ts';
+
+function compactTeams(value: any, root: string): any {
+  const launchProfiles = value.launchProfiles
+    ? Object.fromEntries(Object.entries(value.launchProfiles).map(([id, profile]: [string, any]) => {
+        const cwd = profile.cwd ? relative(root, profile.cwd) || '.' : profile.cwd;
+        return [id, { ...profile, cwd }];
+      }))
+    : undefined;
+  return {
+    templates: value.templates,
+    ...(value.taskKinds ? { taskKinds: value.taskKinds } : {}),
+    ...(value.caps ? { caps: value.caps } : {}),
+    ...(value.permissions ? { permissions: value.permissions } : {}),
+    ...(launchProfiles ? { launchProfiles } : {}),
+    ...(value.deadlines ? { deadlines: value.deadlines } : {}),
+  };
+}
 
 export function fixture(t?: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'manifold-test-'));
-  const manifest = validatePolicy(JSON.parse(readFileSync(new URL('../examples/communication.config.json', import.meta.url), 'utf8')));
-  manifest.projectId = 'test_' + randomUUID();
-  // Fixtures default to communication only; organization tests opt in with teams: true.
-  manifest.teams = false;
-  manifest.connection.serversEnv = 'MANIFOLD_TEST_NATS';
   mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-  const stores: Store[] = [];
-  const save = () => writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(manifest));
+  const base = JSON.parse(readFileSync(new URL('../examples/communication.project.json', import.meta.url), 'utf8'));
+  const { projectId: _exampleProject, ...compact } = base;
+  compact.connection.serversEnv = 'MANIFOLD_TEST_NATS';
+  const projectId = 'test_' + randomUUID();
+  const manifest = expandProfile(validateProfile(compact), projectId, root).manifest;
+  let teams: any = null;
+  const save = () => {
+    const value: any = {
+      format: 1,
+      projectId: manifest.projectId,
+      humanFacingRole: manifest.humanFacingRole,
+      roles: manifest.roles,
+      teamIds: manifest.teamIds,
+      agents: manifest.agents,
+      maxActiveAttempts: manifest.maxActiveAttempts,
+      connection: manifest.connection,
+    };
+    if (teams) value.teams = compactTeams(teams, root);
+    writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(value));
+  };
+  const setTeams = (value: any) => { teams = value; save(); };
   save();
+  const stores: Store[] = [];
   const cleanup = () => { for (const s of stores) s.close(); rmSync(root, { recursive: true, force: true }); };
   t?.after(cleanup);
-  return { root, manifest, save, cleanup, open: (launcher?: Launcher, paneProvider?: PaneProvider,
+  return { root, manifest, save, setTeams, cleanup, open: (launcher?: Launcher, paneProvider?: PaneProvider,
     terminator?: SessionTerminator) => {
     const s = new Store(root, { launcher, paneProvider, terminator }); stores.push(s); return s;
   } };

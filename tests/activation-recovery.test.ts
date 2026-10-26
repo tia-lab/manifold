@@ -7,7 +7,7 @@ import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-w
 import type { TSchema } from 'typebox';
 import manifold from '../src/extension.ts';
 import { Database } from '../src/storage/database.ts';
-import { digest, loadPolicy } from '../src/policy.ts';
+import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { Compile } from 'typebox/compile';
 import { RequestSchema, toolParameters } from '../src/types/protocol.ts';
 import { fixture, send } from './helpers.ts';
@@ -88,7 +88,7 @@ test('version, project and root mismatches name the difference and recover once 
 
   // Stored version older than the running binary (a pre-upgrade binary wrote this row).
   mutate(f.root, 'UPDATE metadata SET version=1');
-  const version = refusalOf(() => new Database(f.root, f.manifest.projectId, digest(loadPolicy(f.root))));
+  const version = refusalOf(() => new Database(f.root, f.manifest.projectId, loadActiveConfiguration(f.root).policyDigest));
   assert.equal(version.code, 'STORAGE_UNAVAILABLE');
   assert.match(version.message, /stored version 1 versus running 2/);
   mutate(f.root, 'UPDATE metadata SET version=2');

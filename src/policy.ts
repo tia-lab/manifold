@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ManifestSchema } from './types/policy.ts';
 import type { Agent, Manifest } from './types/policy.ts';
-import { ManifoldError, requireThat } from './errors.ts';
+import { requireThat } from './errors.ts';
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -18,9 +18,6 @@ export const digest = (value: unknown) => createHash('sha256').update(canonical(
 // Reserved non-agent sender used for system control traffic. Policies may not
 // declare it as an agent or role id.
 export const CONTROL_SENDER = 'control';
-export const CONFIG_PATH = '.pi/manifold/config.json';
-export const TEAMS_BLUEPRINT_PATH = '.pi/manifold/teams.json';
-export const teamsBlueprintFile = (root: string) => safePath(root, TEAMS_BLUEPRINT_PATH);
 
 export function safePath(root: string, path: string): string {
   const target = resolve(root, path);
@@ -66,15 +63,6 @@ export function validatePolicy(input: unknown): Manifest {
     }
   }
   return policy;
-}
-export function loadPolicy(root: string): Manifest {
-  const file = safePath(root, CONFIG_PATH);
-  requireThat(lstatSync(file).isFile() && lstatSync(file).size <= 131072, 'INVALID_REQUEST', 'Manifest must be a regular file of at most 128 KiB.');
-  try { return validatePolicy(JSON.parse(readFileSync(file, 'utf8'))); }
-  catch (error) {
-    if (error instanceof ManifoldError) throw error;
-    throw new ManifoldError('INVALID_REQUEST', 'Invalid project manifest.');
-  }
 }
 export function projectRoot(path: string): string { return realpathSync(path); }
 export function findAgent(policy: Manifest, id: string): Agent {

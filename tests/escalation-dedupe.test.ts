@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { WatchdogPump } from '../src/watchdog.ts';
 import type { WatchdogBatch } from '../src/watchdog.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
@@ -39,8 +37,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];

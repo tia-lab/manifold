@@ -18,8 +18,8 @@ import {
 	writeJournalExclusive
 } from './journal.ts'
 import type { Journal } from './journal.ts'
-import { readDbMetadata, readFork } from './state.ts'
-import type { DbMetadata, ForkBody } from './state.ts'
+import { readClone, readDbMetadata } from './state.ts'
+import type { CloneBody, DbMetadata } from './state.ts'
 
 export interface ProfileCommandContext {
 	trusted: boolean
@@ -28,7 +28,7 @@ export interface ProfileCommandContext {
 	timeoutMs?: number
 }
 
-export const PROFILE_COMMANDS = ['add', 'update', 'use', 'switch', 'clone', 'remove', 'migrate', 'status', 'recover', 'gc'] as const;
+export const PROFILE_COMMANDS = ['add', 'update', 'use', 'switch', 'clone', 'remove', 'status', 'recover', 'gc'] as const;
 export const PROFILE_HELP = PROFILE_COMMANDS.join(', ');
 
 export interface ProfileCommandResult {
@@ -52,7 +52,7 @@ export interface UseTarget {
 	lockEntry: LockEntry
 }
 
-export interface ForkTarget {
+export interface CloneTarget {
 	name: string
 	bytes: Buffer
 	profile: Profile
@@ -117,8 +117,8 @@ export function journal(
 	fromLock: ProfileLock | null,
 	toPointer: ProfilePointer | null,
 	toLock: ProfileLock | null,
-	forkAction: Journal['forkAction'] = 'none',
-	fork: ForkBody | null = null,
+	cloneAction: Journal['cloneAction'] = 'none',
+	clone: CloneBody | null = null,
 	rebindState: Journal['rebind'] = {
 		needed: false,
 		fromPolicy: '',
@@ -137,8 +137,8 @@ export function journal(
 		token: randomBytes(16).toString('hex'),
 		from: { pointer: fromPointer, lock: fromLock },
 		to: { pointer: toPointer, lock: toLock },
-		forkAction,
-		fork,
+		cloneAction,
+		clone,
 		rebind: rebindState,
 		startedAt: Date.now()
 	}
@@ -279,12 +279,12 @@ export function useTarget(
 	}
 }
 
-export function forkTarget(
+export function cloneTarget(
 	root: string,
 	pointer: ProfilePointer,
 	name: string
-): ForkTarget {
-	const bytes = readFork(root, name)
+): CloneTarget {
+	const bytes = readClone(root, name)
 	const profile = parseProfile(bytes)
 	const expanded = expandProfile(profile, pointer.projectId, root)
 	return {

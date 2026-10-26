@@ -41,8 +41,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   return f;
 }
 
@@ -83,14 +82,14 @@ function profileDocument(deadlines: ProfileDeadlines) {
 function profileFixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'manifold-watchdog-profile-')));
   const stores: Store[] = [];
-  const fork = join(root, '.pi/manifold/fork/local.json');
-  mkdirSync(dirname(fork), { recursive: true });
+  const clone = join(root, '.pi/manifold/profiles/local.json');
+  mkdirSync(dirname(clone), { recursive: true });
   const writeProfile = (deadlines: ProfileDeadlines) =>
-    writeFileSync(fork, JSON.stringify(profileDocument(deadlines)));
+    writeFileSync(clone, JSON.stringify(profileDocument(deadlines)));
   writeProfile({ reportedMs: 10000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 });
   writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
     format: 1, projectId: 'watchdog_profile', active: 'local',
-    profiles: { local: { mode: 'fork' } },
+    profiles: { local: { mode: 'clone' } },
   }));
   t.after(() => { for (const store of stores) store.close(); rmSync(root, { recursive: true, force: true }); });
   return { root, writeProfile, open: () => { const store = new Store(root); stores.push(store); return store; } };
@@ -261,7 +260,7 @@ test('watchdog busy deferral preserves cancellation and coalesces only current f
   pump.resume(); assert.equal(notices.length, 1); pump.tick(); assert.equal(notices.length, 1);
 });
 
-test('a fork edit is refused by Store/Org but watchdog still uses the stored deadline', t => {
+test('a clone edit is refused by Store/Org but watchdog still uses the stored deadline', t => {
   const f = profileFixture(t);
   const store = f.open();
   const owner = store.bind('lead1', 'profile-owner');

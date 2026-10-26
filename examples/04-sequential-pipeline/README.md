@@ -4,12 +4,11 @@ Work flows through fixed stages in order: design -> implement -> review. Only th
 current stage may report; the next stage starts when the previous one reports.
 The lead plans and dispatches but is not a pipeline stage.
 
-## Files
+## File
 
-- config.json - teams: true.
-- teams.json - pipeline template with sequential topology.
+- project.json - one inline object with the embedded teams object.
 
-## What teams.json declares
+## What the teams object declares
 
 - Template "pipeline": memberSlots designer x1 + implementer x1 + reviewer x1;
   sequential topology.
@@ -27,5 +26,5 @@ The lead plans and dispatches but is not a pipeline stage.
 
 ## Before launching
 
-Set the NATS servers env var from connection.serversEnv. Add a launch profile to
-teams.json if you want Manifold to provision the stage panes.
+Set the NATS servers env var from connection.serversEnv. Add launchProfiles to the
+teams object if you want Manifold to provision the stage panes.

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { LaunchError } from '../src/errors.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { CloseTarget, LaunchInput, Launcher, PaneProvider, SessionTerminator } from '../src/types/org.ts';
@@ -34,8 +33,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   f.manifest.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
   f.manifest.agents.push({ id: 'lead1', role: 'lead', team: 'main' }, { id: 'worker1', role: 'worker', team: 'main' });
-  f.manifest.teams = true; f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint(realpathSync(f.root))));
+  f.setTeams(blueprint(realpathSync(f.root)));
   return f;
 }
 class FakePanes implements PaneProvider {

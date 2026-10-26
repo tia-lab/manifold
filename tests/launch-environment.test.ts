@@ -53,8 +53,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint(realpathSync(f.root))));
+  f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
 }
 

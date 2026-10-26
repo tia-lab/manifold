@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { rebindPolicy } from '../src/storage/database.ts';
-import { digest, loadPolicy } from '../src/policy.ts';
+import { rebindPolicyTo } from '../src/storage/database.ts';
+import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
@@ -21,6 +20,7 @@ function rows(root: string, sql: string): Array<Record<string, unknown>> {
   try { return database.prepare(sql).all() as Array<Record<string, unknown>>; } finally { database.close(); }
 }
 const policyOf = (root: string) => String(rows(root, 'SELECT policy FROM metadata WHERE singleton=1')[0].policy);
+const rebind = (root: string, reason: string) => rebindPolicyTo(root, loadActiveConfiguration(root), reason);
 function auditRows(root: string): Array<Record<string, unknown>> {
   const database = new DatabaseSync(statePath(root), { readOnly: true });
   try {
@@ -79,14 +79,12 @@ function teamsBlueprint() {
 }
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
-  f.manifest.teams = true;
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   return f;
 }
 
@@ -95,10 +93,10 @@ test('rebind succeeds, preserves history, audits once and then is already-curren
   store.execute(sender, { op: 'send', requestId: 'keep', to: 'worker', conversationId: 'c', body: 'KEEP_ME' });
   store.release(sender); store.close();
   addAgent(f);
-  const result = rebindPolicy(f.root, { root: f.root, reason: 'add agent' });
+  const result = rebind(f.root, 'add agent');
   assert.equal(result.changed, true);
   assert.equal(result.replay, false);
-  assert.equal(policyOf(f.root), digest(loadPolicy(f.root)));
+  assert.equal(policyOf(f.root), loadActiveConfiguration(f.root).policyDigest);
   assert.equal(auditRows(f.root).length, 1);
 
   const reopened = f.open(), receiver = reopened.bind('worker', 'reader');
@@ -106,9 +104,23 @@ test('rebind succeeds, preserves history, audits once and then is already-curren
   assert.match(JSON.stringify(inbox), /KEEP_ME/);
   reopened.release(receiver); reopened.close();
 
-  const again = rebindPolicy(f.root, { root: f.root, reason: 'add agent' });
+  const again = rebind(f.root, 'add agent');
   assert.equal(again.changed, false);
   assert.equal(again.replay, false);
+  assert.equal(auditRows(f.root).length, 1);
+});
+
+test('rebind loads and applies an inline project.json target', t => {
+  const f = fixture(t), store = f.open(), binding = store.bind('human', 'inline');
+  store.release(binding); store.close();
+  const old = policyOf(f.root);
+  f.manifest.maxActiveAttempts = 9;
+  f.save();
+  const result = rebind(f.root, 'inline profile');
+  assert.equal(result.changed, true);
+  assert.equal(result.fromPolicy, old);
+  assert.notEqual(result.toPolicy, old);
+  assert.equal(policyOf(f.root), result.toPolicy);
   assert.equal(auditRows(f.root).length, 1);
 });
 
@@ -116,7 +128,7 @@ test('rebind refuses a live attempt without touching metadata', t => {
   const f = fixture(t), store = f.open(), live = store.bind('human', 'live');
   const old = policyOf(f.root);
   addAgent(f);
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'must refuse' }), { code: 'STALE_ATTEMPT' });
+  assert.throws(() => rebind(f.root, 'must refuse'), { code: 'STALE_ATTEMPT' });
   assert.equal(policyOf(f.root), old);
   assert.equal(auditRows(f.root).length, 0);
   store.release(live); store.close();
@@ -135,7 +147,7 @@ test('rebind refuses an active assignment', t => {
   const old = policyOf(f.root);
   store.release(owner); store.close();
   addAgent(f);
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'must refuse' }), { code: 'CONFLICT' });
+  assert.throws(() => rebind(f.root, 'must refuse'), { code: 'CONFLICT' });
   assert.equal(policyOf(f.root), old);
 });
 
@@ -143,12 +155,12 @@ test('rebind refuses project and canonical-root changes', t => {
   const project = fixture(t), pstore = project.open(), pb = pstore.bind('human', 'p');
   pstore.release(pb); pstore.close();
   mutate(project.root, 'UPDATE metadata SET project=?', 'foreign');
-  assert.throws(() => rebindPolicy(project.root, { root: project.root, reason: 'foreign project' }), { code: 'STORAGE_UNAVAILABLE' });
+  assert.throws(() => rebind(project.root, 'foreign project'), { code: 'STORAGE_UNAVAILABLE' });
 
   const root = fixture(t), rstore = root.open(), rb = rstore.bind('human', 'r');
   rstore.release(rb); rstore.close();
   mutate(root.root, 'UPDATE metadata SET root=?', '/tmp/foreign-manifold-root');
-  assert.throws(() => rebindPolicy(root.root, { root: root.root, reason: 'foreign root' }), { code: 'STORAGE_UNAVAILABLE' });
+  assert.throws(() => rebind(root.root, 'foreign root'), { code: 'STORAGE_UNAVAILABLE' });
 });
 
 test('the operator command rebinds without creating a Store or binding', async t => {
@@ -157,7 +169,7 @@ test('the operator command rebinds without creating a Store or binding', async t
   addAgent(f);
   const notices: string[] = [], app = instance();
   await app.command('manifold-rebind', JSON.stringify({ reason: 'command probe' }), context(f.root, notices));
-  assert.equal(policyOf(f.root), digest(loadPolicy(f.root)));
+  assert.equal(policyOf(f.root), loadActiveConfiguration(f.root).policyDigest);
   assert.equal(auditRows(f.root).length, 1);
   assert.match(notices.at(-1)!, /policy rebound/);
   const check = new DatabaseSync(statePath(f.root), { readOnly: true });
@@ -176,7 +188,7 @@ test('rebind refuses a proposed creation-intent member removed by the new policy
   store.release(owner); store.close();
   f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker1');
   f.save();
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'orphan proposed intent' }), { code: 'CONFLICT' });
+  assert.throws(() => rebind(f.root, 'orphan proposed intent'), { code: 'CONFLICT' });
   assert.equal(policyOf(f.root), old);
 });
 
@@ -203,7 +215,7 @@ test('rebind refuses retained blocked task work when no dispatcher remains', t =
   const human = f.manifest.agents.find(agent => agent.id === 'human')!;
   human.role = 'worker';
   f.save();
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'no dispatcher' }), { code: 'CONFLICT' });
+  assert.throws(() => rebind(f.root, 'no dispatcher'), { code: 'CONFLICT' });
   assert.equal(policyOf(f.root), old);
 });
 
@@ -211,18 +223,8 @@ test('rebind audit is append-only and retained', t => {
   const f = fixture(t), store = f.open(), binding = store.bind('human', 'sender');
   store.release(binding); store.close();
   addAgent(f);
-  rebindPolicy(f.root, { root: f.root, reason: 'audit probe' });
+  rebind(f.root, 'audit probe');
   assert.throws(() => mutate(f.root, "UPDATE policy_rebinds SET reason='changed'"), /immutable policy rebind audit/);
   assert.throws(() => mutate(f.root, 'DELETE FROM policy_rebinds'), /retained policy rebind audit/);
   assert.equal(rows(f.root, 'SELECT * FROM policy_rebinds').length, 1);
-});
-
-test('legacy rebindPolicy refuses profile mode without touching metadata or audit', t => {
-  const f = fixture(t), store = f.open(), binding = store.bind('human', 'profile-mode');
-  store.release(binding); store.close();
-  const old = policyOf(f.root);
-  writeFileSync(join(f.root, '.pi/manifold/project.json'), JSON.stringify({ format: 1 }));
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'profile mode' }), { code: 'INVALID_REQUEST' });
-  assert.equal(policyOf(f.root), old);
-  assert.equal(auditRows(f.root).length, 0);
 });

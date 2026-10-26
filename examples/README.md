@@ -1,51 +1,47 @@
 # Manifold examples
 
 Concrete, ready-to-adapt configurations for common Manifold uses. Each folder is
-self-contained: the JSON files Manifold reads plus this README explaining what it
+self-contained: one `.pi/manifold/project.json` plus this README explaining what it
 sets up and how it is organized at runtime.
 
-| Folder                  | Use case                                      | teams selector | Topology   | Files                    |
-| ----------------------- | --------------------------------------------- | -------------- | ---------- | ------------------------ |
-| 01-communication-only   | Async peer messaging, no team management      | false          | none       | config.json              |
-| 02-engineering-workflow | Lead dispatches features/fixes to a hub squad | true           | hub        | config.json + teams.json |
-| 03-research-mesh        | Parallel research that converges on a lead    | true           | mesh       | config.json + teams.json |
-| 04-sequential-pipeline  | Strict design -> implement -> review pipeline | true           | sequential | config.json + teams.json |
+| Folder                  | Use case                                      | Teams object | Topology   |
+| ----------------------- | --------------------------------------------- | ------------ | ---------- |
+| 01-communication-only   | Async peer messaging, no team management      | omitted      | none       |
+| 02-engineering-workflow | Lead dispatches features/fixes to a hub squad | present      | hub        |
+| 03-research-mesh        | Parallel research that converges on a lead    | present      | mesh       |
+| 04-sequential-pipeline  | Strict design -> implement -> review pipeline | present      | sequential |
 
-## The two files
+## project.json
 
-- config.json (previously manifest.json) - identity, roles, routing, the declared
-  team catalog (teamIds), and the teams selector.
-- teams.json (previously blueprint.json) - team templates, task kinds, caps,
-  permissions, launch profiles, deadlines. Only read when teams is true or a path.
+One strict JSON object: the compact profile plus `projectId`. There is no separate
+config.json or teams.json and no legacy fallback; a missing project.json refuses
+activation even if older files remain on disk.
 
-## The teams selector
-
-- false (default) - communication only. Every organization op (team._,
-  feature.dispatch, org._) is denied with "No owner blueprint is active".
-- true - enable team management; load teams.json beside config.json.
-- "path/to/teams.json" - enable team management from that in-root path.
+- Omit `teams` for communication only. Every organization op (team._,
+  feature.dispatch, org._) is denied.
+- Include `teams` to enable organization work: templates, taskKinds, caps,
+  permissions, optional launchProfiles, optional deadlines.
+- Reference/catalog form (active + profiles with use/clone entries) is also
+  supported for operators who fetch or clone profiles; examples here use inline.
 
 ## Using an example
 
-1. Copy the example files into your project under .pi/manifold/:
-   - config.json -> .pi/manifold/config.json
-   - teams.json -> .pi/manifold/teams.json (only when teams is enabled)
-2. Export the NATS servers env var named in connection.serversEnv.
-3. Replace every launch-profile cwd with a real absolute path inside your
-   project root.
+1. Copy its `project.json` into your project as `.pi/manifold/project.json`.
+2. Export the NATS servers env var named in `connection.serversEnv`.
+3. Launch-profile `cwd` values are relative to the project root (`.` means the
+   root). Change them to the directory the agent should start in.
 4. Start each agent as its own Pi session:
-   pi --manifold-agent <agent-id> --manifold-root <project-root>
+   `pi --manifold-agent <agent-id> --manifold-root <project-root>`
 
 ## Validation
 
-Every config.json and teams.json here validates against src/types/policy.ts and
-src/types/org.ts. Launch-profile cwd values are intentional placeholders and are
-not checked; set them to a real in-root directory before launching.
+Every example validates against `src/types/profile.ts` and expands through the
+same Manifest/TeamsBlueprint validators. Launch-profile cwd values are placeholders
+and are not checked until the profile is expanded against a real project root.
 
-## Shared fixture files
+## Shared fixtures
 
-examples/communication.config.json and examples/communication.teams.json are the
-canonical "owner + delivery workers" fixture. tests/helpers.ts,
-tests/teams-selector.test.ts, tests/teams-blueprint.test.ts and
-scripts/experiment.ts read them directly. Do not delete or rename them without
-updating those four references.
+examples/communication.project.json is the canonical communication-only base read
+by tests/helpers.ts and scripts/experiment.ts. The teams example used by schema and
+blueprint tests is examples/02-engineering-workflow/project.json. Do not rename
+them without updating those readers.

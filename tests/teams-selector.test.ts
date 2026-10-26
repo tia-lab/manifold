@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { validatePolicy } from '../src/policy.ts';
+import { join, resolve } from 'node:path';
+import { expandProfile } from '../src/loader/expand.ts';
+import { validateProfile } from '../src/loader/schema.ts';
 import { fixture } from './helpers.ts';
+
+const repoRoot = resolve(import.meta.dirname, '..');
 
 function teamsBlueprint(): any {
   return {
@@ -26,6 +29,7 @@ function teamsBlueprint(): any {
     },
   };
 }
+
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
@@ -33,24 +37,17 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
   );
+  f.setTeams(teamsBlueprint());
   return f;
 }
+
 const create = (requestId: string) => ({
   op: 'team.create' as const, requestId, template: 'pipeline',
-  members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'selector probe',
+  members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'inline probe',
 });
 
-test('teams defaults to false and stays communication-only', () => {
-  const example = JSON.parse(readFileSync(new URL('../examples/communication.config.json', import.meta.url), 'utf8'));
-  delete example.teams;
-  assert.equal(validatePolicy(example).teams, false);
-});
-
-test('teams:false never loads a teams file and denies organization mutations', (t) => {
-  const f = orgFixture(t);
-  f.manifest.teams = false;
-  f.save();
-  // A valid teams file is present but must not be loaded.
+test('inline communication-only ignores a legacy teams.json and denies organization mutations', (t) => {
+  const f = fixture(t);
   writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   const store = f.open(), owner = store.bind('human', 'owner-session');
   assert.equal(store.teamsBlueprint, undefined);
@@ -59,42 +56,40 @@ test('teams:false never loads a teams file and denies organization mutations', (
     { code: 'DENIED', message: 'No owner blueprint is active for organization operations.' });
 });
 
-test('teams:true with a missing teams file fails closed', (t) => {
+test('inline teams object enables organization work', (t) => {
   const f = orgFixture(t);
-  f.manifest.teams = true;
-  f.save();
-  assert.throws(f.open, { code: 'INVALID_REQUEST' });
-});
-
-
-test('the reserved control identity cannot be declared as an agent or role', (t) => {
-  const example = JSON.parse(readFileSync(new URL('../examples/communication.config.json', import.meta.url), 'utf8'));
-  const controlAgent = JSON.parse(JSON.stringify(example));
-  controlAgent.agents[0].id = 'control';
-  assert.throws(() => validatePolicy(controlAgent),
-    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as an agent/ });
-  const controlRole = JSON.parse(JSON.stringify(example));
-  controlRole.roles.control = { sendTo: [] };
-  assert.throws(() => validatePolicy(controlRole),
-    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as a role/ });
-  const normal = JSON.parse(JSON.stringify(example));
-  normal.agents.push({ id: 'normal-agent', role: 'worker', team: 'main' });
-  assert.doesNotThrow(() => validatePolicy(normal));
-  const f = fixture(t);
-  f.manifest.agents[0].id = 'control';
-  f.save();
-  assert.throws(f.open, { code: 'INVALID_REQUEST' });
-});
-
-test('an in-root teams path loads that file and enables organization work', (t) => {
-  const f = orgFixture(t);
-  f.manifest.teams = '.pi/manifold/custom-teams.json';
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/custom-teams.json'), JSON.stringify(teamsBlueprint()));
   const store = f.open(), owner = store.bind('human', 'owner-session');
   assert.ok(store.teamsBlueprint);
-  assert.equal(store.execute(owner, create('custom-path')).ok, true);
-  f.manifest.teams = '../outside-teams.json';
-  f.save();
-  assert.throws(f.open, { code: 'DENIED' });
+  assert.equal(store.execute(owner, create('inline-teams')).ok, true);
+});
+
+test('malformed or mixed inline shapes are refused', (t) => {
+  const f = orgFixture(t);
+  const path = join(f.root, '.pi/manifold/project.json');
+  const project = JSON.parse(readFileSync(path, 'utf8'));
+
+  writeFileSync(path, JSON.stringify({ ...project, teams: true }));
+  assert.throws(f.open, { code: 'INVALID_REQUEST' });
+
+  writeFileSync(path, JSON.stringify({ ...project, teams: { ...project.teams, extra: true } }));
+  assert.throws(f.open, { code: 'INVALID_REQUEST' });
+
+  writeFileSync(path, JSON.stringify({ ...project, active: 'main', profiles: { main: { mode: 'clone' } } }));
+  assert.throws(f.open, { code: 'INVALID_REQUEST' });
+});
+
+test('the reserved control identity cannot be declared as an agent or role', () => {
+  const example = JSON.parse(readFileSync(join(repoRoot, 'examples/communication.project.json'), 'utf8'));
+  const { projectId, ...compact } = example;
+  const controlAgent = structuredClone(compact);
+  controlAgent.agents[0].id = 'control';
+  assert.throws(() => expandProfile(validateProfile(controlAgent), projectId, repoRoot),
+    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as an agent/ });
+  const controlRole = structuredClone(compact);
+  controlRole.roles.control = { sendTo: [] };
+  assert.throws(() => expandProfile(validateProfile(controlRole), projectId, repoRoot),
+    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as a role/ });
+  const normal = structuredClone(compact);
+  normal.agents.push({ id: 'normal-agent', role: 'worker', team: 'main' });
+  assert.doesNotThrow(() => expandProfile(validateProfile(normal), projectId, repoRoot));
 });

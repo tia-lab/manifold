@@ -5,9 +5,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { Store } from '../src/storage/store.ts';
-import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { writeCachedProfile } from '../src/loader/cache.ts';
 import { JournalSchema, writeJournalExclusive } from '../src/loader/commands/journal.ts';
 import type { Journal } from '../src/loader/commands/journal.ts';
@@ -68,7 +65,7 @@ function journal(overrides: Partial<Journal>): Journal {
     format: 1, operation: 'use', phase: 'prepared', affectsActive: true, reason: 'test',
     token: 'a'.repeat(32),
     from: { pointer: null, lock: null }, to: { pointer: null, lock: null },
-    forkAction: 'none', fork: null,
+    cloneAction: 'none', clone: null,
     rebind: { needed: false, fromPolicy: '', fromBlueprint: '', toPolicy: '', toBlueprint: '' },
     startedAt: 1, ...overrides,
   });
@@ -124,11 +121,11 @@ test('a pending journal blocks mutations until recover', async t => {
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
 });
 
-test('migrate rollback archives an active-null pointer and restores legacy mode', async t => {
+test('migrate rollback archives an active-null pointer without restoring it', async t => {
   const root = tempRoot(t);
   const oldPointer = usePointer(null);
   const newPointer = { format: 1, projectId: 'journal_project', active: 'local',
-    profiles: { local: { mode: 'fork' } } };
+    profiles: { local: { mode: 'clone' } } };
   writeState(root, oldPointer, null);
   writeJson(root, '.pi/manifold/project.json', newPointer);
   const entry = journal({ operation: 'migrate', phase: 'prepared',
@@ -148,27 +145,27 @@ test('created clone rolls back; existing clone is never deleted', async t => {
   const sha = writeCachedProfile(root, bytes);
   const oldPointer = usePointer('main');
   const oldLock = useLock(sha, bytes.length);
-  const forkPointer = { format: 1, projectId: 'journal_project', active: 'main',
-    profiles: { main: { mode: 'fork' } } };
+  const clonePointer = { format: 1, projectId: 'journal_project', active: 'main',
+    profiles: { main: { mode: 'clone' } } };
   writeState(root, oldPointer, oldLock);
-  writeBytes(root, '.pi/manifold/fork/main.json', bytes);
-  writeJournalExclusive(root, journal({ operation: 'clone', phase: 'prepared', forkAction: 'created',
-    fork: { path: '.pi/manifold/fork/main.json', sha256: sha },
-    from: { pointer: oldPointer, lock: oldLock }, to: { pointer: forkPointer, lock: null } }));
+  writeBytes(root, '.pi/manifold/profiles/main.json', bytes);
+  writeJournalExclusive(root, journal({ operation: 'clone', phase: 'prepared', cloneAction: 'created',
+    clone: { path: '.pi/manifold/profiles/main.json', sha256: sha },
+    from: { pointer: oldPointer, lock: oldLock }, to: { pointer: clonePointer, lock: null } }));
   const created = await recover(root);
   assert.equal(created.action, 'rollback');
-  assert.equal(existsSync(join(root, '.pi/manifold/fork/main.json')), false);
+  assert.equal(existsSync(join(root, '.pi/manifold/profiles/main.json')), false);
 
   const existingRoot = tempRoot(t);
   const existingBytes = Buffer.from(JSON.stringify(profile(7)));
   const existingSha = writeCachedProfile(existingRoot, existingBytes);
-  writeBytes(existingRoot, '.pi/manifold/fork/main.json', existingBytes);
+  writeBytes(existingRoot, '.pi/manifold/profiles/main.json', existingBytes);
   writeState(existingRoot, oldPointer, oldLock);
-  writeJournalExclusive(existingRoot, journal({ operation: 'remove', phase: 'prepared', forkAction: 'existing',
-    fork: { path: '.pi/manifold/fork/main.json', sha256: existingSha },
+  writeJournalExclusive(existingRoot, journal({ operation: 'remove', phase: 'prepared', cloneAction: 'existing',
+    clone: { path: '.pi/manifold/profiles/main.json', sha256: existingSha },
     from: { pointer: oldPointer, lock: oldLock }, to: { pointer: oldPointer, lock: oldLock } }));
   await recover(existingRoot);
-  assert.equal(existsSync(join(existingRoot, '.pi/manifold/fork/main.json')), true);
+  assert.equal(existsSync(join(existingRoot, '.pi/manifold/profiles/main.json')), true);
 });
 
 test('journal size is capped at 512 KiB', t => {
@@ -177,75 +174,4 @@ test('journal size is capped at 512 KiB', t => {
   assert.throws(() => writeJournalExclusive(root, journal({ from: { pointer: huge, lock: null } })),
     { code: 'INVALID_REQUEST' });
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
-});
-
-function legacyProfile(): Record<string, unknown> {
-  return {
-    version: 1, projectId: 'legacy_project', humanFacingRole: 'lead',
-    roles: { lead: { sendTo: [] } }, teams: true, teamIds: ['main'],
-    agents: [{ id: 'lead', role: 'lead', team: 'main' }], maxActiveAttempts: 8,
-    connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
-  };
-}
-
-function legacyTeams(root: string): Record<string, unknown> {
-  return { version: 1,
-    templates: { main: { memberSlots: [{ role: 'lead', count: 1 }], topology: { mode: 'sequential' },
-      bounds: { minMembers: 1, maxMembers: 1, maxConcurrentAssignments: 1 },
-      acceptedTaskKinds: ['task'], retirePolicy: { mode: 'owner' } } },
-    taskKinds: { task: { template: 'main' } },
-    caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 2, maxClaimsPerAssignment: 2, meshMaxRounds: 2 },
-    permissions: { lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['main'],
-      mayScaleTeam: true, mayRetireTeam: true } },
-    launchProfiles: { lead: { kind: 'pi', executable: '/usr/bin/pi', model: 'test-model',
-      cwd: root, arguments: [], newTab: false, timeoutMs: 30000 } },
-  };
-}
-
-function counts(root: string): Record<string, number> {
-  const db = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), { readOnly: true });
-  try {
-    const result: Record<string, number> = {};
-    for (const table of ['teams', 'team_members', 'tasks', 'assignments', 'claims', 'messages', 'operations', 'assignment_phases']) {
-      try { result[table] = Number((db.prepare('SELECT COUNT(*) AS n FROM ' + table).get() as { n: number }).n); }
-      catch { result[table] = -1; }
-    }
-    return result;
-  } finally { db.close(); }
-}
-
-test('migration preserves history and writes one immutable audit row', async t => {
-  const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', legacyProfile());
-  writeJson(root, '.pi/manifold/teams.json', legacyTeams(root));
-  const configBefore = readFileSync(join(root, '.pi/manifold/config.json'));
-  const teamsBefore = readFileSync(join(root, '.pi/manifold/teams.json'));
-  const store = new Store(root); store.close();
-  const before = counts(root);
-  const dbBefore = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), { readOnly: true });
-  const metadataBefore = dbBefore.prepare('SELECT policy,blueprint FROM metadata WHERE singleton=1').get() as any;
-  dbBefore.close();
-
-  const result = await runProfileCommand(root, 'migrate local', { trusted: true, liveBinding: false });
-  assert.equal(result.command, 'migrate');
-  assert.equal(readJson(root, '.pi/manifold/project.json').active, 'local');
-  assert.equal(readJson(root, '.pi/manifold/project.json').profiles.local.mode, 'fork');
-  assert.equal(existsSync(join(root, '.pi/manifold/fork/local.json')), true);
-  assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), configBefore);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/teams.json')), teamsBefore);
-  assert.deepEqual(counts(root), before);
-
-  const dbAfter = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), { readOnly: true });
-  try {
-    const metadataAfter = dbAfter.prepare('SELECT policy,blueprint FROM metadata WHERE singleton=1').get() as any;
-    assert.notEqual(metadataAfter.policy, metadataBefore.policy);
-    assert.equal(metadataAfter.blueprint, metadataBefore.blueprint);
-    assert.equal((dbAfter.prepare('SELECT COUNT(*) AS n FROM policy_rebinds').get() as any).n, 1);
-  } finally { dbAfter.close(); }
-
-  const loaded = loadActiveConfiguration(root);
-  assert.equal(loaded.mode, 'profile');
-  assert.equal(loaded.active, 'local');
-  assert.equal(loaded.manifest.projectId, 'legacy_project');
 });

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { digest, validatePolicy } from '../src/policy.ts';
 import { teamsBlueprintDigest, validateTeamsBlueprint, validateTeamsBlueprintPolicy } from '../src/teams-blueprint.ts';
 import { validateLaunchProfiles } from '../src/herdr.ts';
@@ -43,33 +43,16 @@ function minimalProfile(): Profile {
   return validateProfile(rawProfile());
 }
 
-test('the repository config and teams file round-trip through a compact profile', () => {
-  const legacy = JSON.parse(readFileSync(join(repoRoot, '.pi/manifold/config.json'), 'utf8'));
-  const blueprint = JSON.parse(readFileSync(join(repoRoot, '.pi/manifold/teams.json'), 'utf8'));
-  const compact = {
-    format: 1,
-    humanFacingRole: legacy.humanFacingRole,
-    roles: legacy.roles,
-    teamIds: legacy.teamIds,
-    agents: legacy.agents,
-    maxActiveAttempts: legacy.maxActiveAttempts,
-    connection: legacy.connection,
-    teams: {
-      templates: blueprint.templates,
-      taskKinds: blueprint.taskKinds,
-      caps: blueprint.caps,
-      permissions: blueprint.permissions,
-      launchProfiles: Object.fromEntries(Object.entries(blueprint.launchProfiles).map(([id, value]: [string, any]) => [
-        id, { ...value, cwd: relative(repoRoot, value.cwd) || '.' },
-      ])),
-      ...(blueprint.deadlines ? { deadlines: blueprint.deadlines } : {}),
-    },
-  };
-  const expanded = expandProfile(validateProfile(compact), legacy.projectId, repoRoot);
-  assert.equal(digest(expanded.manifest), digest(validatePolicy({ ...legacy, teams: false })));
-  assert.equal(teamsBlueprintDigest(expanded.teams), teamsBlueprintDigest(validateTeamsBlueprint(blueprint)));
-  assert.equal(expanded.manifest.teams, false);
-  assert.equal(expanded.manifest.projectId, legacy.projectId);
+test('the inline engineering example expands through the compact schema', () => {
+  const example = JSON.parse(readFileSync(join(repoRoot, 'examples/02-engineering-workflow/project.json'), 'utf8'));
+  const { projectId, ...compact } = example;
+  const expanded = expandProfile(validateProfile(compact), projectId, repoRoot);
+  assert.equal(expanded.manifest.projectId, projectId);
+  assert.equal(expanded.teams!.templates.squad!.bounds!.maxMembers, 8);
+  assert.equal(expanded.teams!.taskKinds.feature!.template, 'squad');
+  assert.ok(expanded.teams);
+  assert.doesNotThrow(() => validateLaunchProfiles(repoRoot, expanded.teams!));
+  assert.equal('teams' in expanded.manifest, false);
 });
 
 test('format 1 is strict and rejects projectId, version, blueprint and unknown fields', () => {
@@ -91,7 +74,7 @@ test('omitting teams is communication only and supplied teams use blueprint defa
   const absent = rawProfile();
   delete absent.teams;
   const expanded = expandProfile(validateProfile(absent), 'test_project', repoRoot);
-  assert.equal(expanded.manifest.teams, false);
+  assert.equal('teams' in expanded.manifest, false);
   assert.equal(expanded.teams, undefined);
 
   const defaults = rawProfile();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { LaunchError } from '../src/errors.ts';
 import { createHerdrPaneProvider, launchCommand, sessionDir } from '../src/herdr.ts';
@@ -63,8 +63,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker4', role: 'worker', team: 'main' },
     { id: 'worker5', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint(realpathSync(f.root))));
+  f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
 }
 const roster = [

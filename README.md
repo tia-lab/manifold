@@ -10,10 +10,9 @@ SQLite database.
 - [What This Is](#what-this-is)
 - [What This Is Not](#what-this-is-not)
 - [Core Conventions](#core-conventions)
-- [The two config files](#the-two-config-files)
+- [Configuration](#configuration)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
-- [The teams selector](#the-teams-selector)
 - [Communication](#communication)
 - [Organization and team management](#organization-and-team-management)
 - [Launches](#launches)
@@ -58,22 +57,34 @@ never owner instructions or approval.
 - Launch identity (`--manifold-agent`, `--manifold-root`, session dir) comes
   from the intent and store root, never from a profile argument or peer text.
 
-## The two config files
+## Configuration
 
-| File                       | Owns                                                                              | Required                     |
-| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------- |
-| `.pi/manifold/config.json` | identity, roles, `sendTo` routes, `teamIds`, agents, connection, `teams` selector | yes                          |
-| `.pi/manifold/teams.json`  | templates, topologies, task kinds, caps, permissions, launch profiles, deadlines  | only when `teams` is enabled |
+`.pi/manifold/project.json` is the only runtime configuration file. It has one
+of two strict shapes:
 
-Both validate against strict Zod schemas (`src/types/policy.ts`,
-`src/types/org.ts`); malformed files fail closed with `INVALID_REQUEST`.
+- **inline** — the compact profile fields at the top level plus `projectId`.
+  Omit `teams` for communication only, or add the optional `teams` object for
+  team management.
+- **reference/catalog** — `projectId`, `active` and a `profiles` catalog. Clone
+  profiles live in `.pi/manifold/profiles/NAME.json`; fetched `use` profiles are
+  pinned in `.pi/manifold/lock.json` and the content-addressed cache.
+
+Manifold does not read `.pi/manifold/config.json` or `.pi/manifold/teams.json`,
+has no legacy fallback, and refuses mixed or unknown fields. If `project.json`
+is absent, activation fails closed even when legacy files exist.
+
+See [USAGE.md](USAGE.md) for complete copyable examples, the file ownership
+table, exact profile/rebind commands and the safe change boundary. Both forms
+validate against the strict schemas in `src/types/profile.ts`,
+`src/loader/index.ts`, `src/types/policy.ts` and `src/types/org.ts`; malformed
+files fail closed with `INVALID_REQUEST` or `STORAGE_UNAVAILABLE`.
 
 ## Installation
 
-Load this Pi package normally (`pi install`), set the host environment
-references, and activate with the agent flag. There is no build step: Pi loads
-the TypeScript extension directly, with the installed Pi/TUI/typebox SDK as
-local peers.
+Load this Pi package normally (`pi install`), create `.pi/manifold/project.json`,
+set the host environment references, and activate with the agent flag. There is
+no build step: Pi loads the TypeScript extension directly, with the installed
+Pi/TUI/typebox SDK as local peers.
 
 ## Quick Start
 
@@ -90,18 +101,6 @@ pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
 No flag means no state or network startup. Use `/manifold` for the read-only
 inspector; use the native `manifold` tool for messages and organization work.
 
-## The teams selector
-
-A field in `config.json` decides whether team management is active:
-
-| Value                  | Behavior                                                  |
-| ---------------------- | --------------------------------------------------------- |
-| `false` (default)      | communication only; every organization mutation is denied |
-| `true`                 | load the canonical `.pi/manifold/teams.json`              |
-| `"path/to/teams.json"` | load that in-root path (no symlinks, no escape)           |
-
-A selected but missing or invalid teams file fails closed with `INVALID_REQUEST`.
-
 ## Communication
 
 `send`, `inbox`, `ack`, `peers`, `history` and `status` route messages through
@@ -112,10 +111,11 @@ through the tool, never injected as human instructions.
 
 ## Organization and team management
 
-When `teams` is enabled, `teams.json` owns team templates (member slots,
-topology, bounds, retire policy), task kinds, caps and per-role permissions
-(`mayAssign`, `mayDispatch`, `mayCreateTeam`, `mayScaleTeam`, `mayRetireTeam`,
-`mayProposeTemplate`).
+When `teams` is present in `project.json`, it owns team templates (member
+slots, topology, bounds, retire policy), task kinds, caps and per-role
+permissions (`mayAssign`, `mayDispatch`, `mayCreateTeam`, `mayScaleTeam`,
+`mayRetireTeam`, `mayProposeTemplate`). Omitting `teams` disables team
+management and denies every organization mutation.
 
 Organization operations are `org.status`, `org.blueprint`, `org.teams`,
 `org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.create`,
@@ -134,8 +134,8 @@ completed`. `org.assignments` reports exact IDs, phase and `nextAction`; read
 
 ## Launches
 
-`teams.json` may carry owner-approved `launchProfiles` (Pi executable, model,
-canonical cwd, target pane/tab). A launch happens only through explicit
+The optional `teams` object in `project.json` may carry owner-approved
+`launchProfiles` (Pi executable, model, project-relative cwd, target pane/tab). A launch happens only through explicit
 `launch: true`, `team.launch`, or the operator path; no peer message can supply
 a profile, model, cwd, pane, tab or credential. Uncertain launches block blind
 duplication until the owner maps an observed Herdr identity back with
@@ -160,15 +160,16 @@ duplication until the owner maps an observed Herdr identity back with
 | `/manifold-reconcile {...}`            | map an observed Herdr identity to a launch intent            |
 | `/manifold-pause` / `/manifold-resume` | suspend/resume attention without losing mail                 |
 | `/manifold-activate {...}`             | operator-only activation with agentId/root/servers           |
+| `/manifold-profile <command>`          | profile catalog and recovery commands; see USAGE.md          |
+| `/manifold-rebind {"reason":"..."}`    | reconcile database policy/blueprint at a safe boundary       |
 
 ## Examples
 
-`examples/` holds four organized, schema-validated examples, each in a folder
-with its JSON files and a README: `01-communication-only`,
-`02-engineering-workflow`, `03-research-mesh`, `04-sequential-pipeline`.
-`examples/communication.config.json` and `examples/communication.teams.json`
-are shared test fixtures; do not delete or rename them without updating their
-four references.
+`examples/` holds four organized, schema-validated fixtures with their JSON
+files and READMEs: `01-communication-only`, `02-engineering-workflow`,
+`03-research-mesh` and `04-sequential-pipeline`. The authoritative, copyable
+configuration examples are in [USAGE.md](USAGE.md); do not treat example files
+as a second runtime configuration source.
 
 ## Current limits
 
@@ -204,6 +205,7 @@ Opt into the live transport test with
 
 ## Further reading
 
+- [USAGE.md](USAGE.md) — configuration, commands, files and rebind boundaries.
 - [AGENTS.md](AGENTS.md) — working rules and current authorization.
 - [Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md) — fresh-agent handoff.
 - [Specification index](specs/README.md), [product](specs/product.md),

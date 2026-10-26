@@ -3,9 +3,10 @@
 Manifold used purely as durable asynchronous messaging between independent Pi
 sessions. No teams, no tasks, no launches, no permission checks beyond routing.
 
-## Files
+## File
 
-- config.json - the only file. teams is false, so no teams.json is read.
+- project.json - the only file. The teams object is omitted, so organization work
+  is disabled.
 
 ## What it declares
 
@@ -21,7 +22,7 @@ sessions. No teams, no tasks, no launches, no permission checks beyond routing.
 
 ## What is denied
 
-Because teams is false, every organization mutation is refused:
+Because no teams object is present, every organization mutation is refused:
 team.create, team.scale, team.drain, team.retire, feature.plan, feature.dispatch,
 org.assignments writes - all return DENIED "No owner blueprint is active for
 organization operations."

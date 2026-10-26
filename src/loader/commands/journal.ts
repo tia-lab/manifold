@@ -7,16 +7,17 @@ import { ProfileLockSchema, PointerSchema } from '../index.ts';
 import type { ProfileLock, ProfilePointer } from '../index.ts';
 import { atomicWriteFile, ensurePrivateDirectory, readOptionalRegularFile } from '../paths.ts';
 import {
-  archiveFork, archivePointer, readDbMetadata, removeCreatedFork, removeFile,
-  writeForkFromCache, writeLock, writePointer, verifyFork,
+  archiveClone, archivePointer, readDbMetadata, removeCreatedClone, removeFile,
+  writeCloneFromCache, writeLock, writePointer, verifyClone,
 } from './state.ts';
-import type { ForkBody } from './state.ts';
+import type { CloneBody } from './state.ts';
 
 export const JOURNAL_PATH = '.pi/manifold/journal.json';
 export const JOURNAL_LIMIT = 512 * 1024;
 
 export const JournalSchema = z.strictObject({
   format: z.literal(1),
+  // 'migrate' stays recoverable for a journal written before legacy migrate removal.
   operation: z.enum(['add', 'update', 'use', 'switch', 'clone', 'remove', 'migrate']),
   phase: z.enum(['prepared', 'committed']),
   affectsActive: z.boolean(),
@@ -24,8 +25,8 @@ export const JournalSchema = z.strictObject({
   token: z.string().regex(/^[0-9a-f]{32}$/),
   from: z.strictObject({ pointer: z.unknown().nullable(), lock: z.unknown().nullable() }),
   to: z.strictObject({ pointer: z.unknown().nullable(), lock: z.unknown().nullable() }),
-  forkAction: z.enum(['created', 'existing', 'none']),
-  fork: z.strictObject({
+  cloneAction: z.enum(['created', 'existing', 'none']),
+  clone: z.strictObject({
     path: z.string().min(1).max(4096), sha256: z.string().regex(/^[0-9a-f]{64}$/),
   }).nullable(),
   rebind: z.strictObject({
@@ -33,7 +34,7 @@ export const JournalSchema = z.strictObject({
     toPolicy: z.string(), toBlueprint: z.string(),
   }),
   startedAt: z.number().int().nonnegative(),
-}).refine(value => (value.forkAction === 'none' ? value.fork === null : value.fork !== null),
+}).refine(value => (value.cloneAction === 'none' ? value.clone === null : value.clone !== null),
   'Clone action and clone body must agree.');
 export type Journal = z.infer<typeof JournalSchema>;
 
@@ -58,7 +59,7 @@ export function journalCacheRoots(journal: Journal): Set<string> {
   for (const side of [journal.from, journal.to]) {
     for (const entry of Object.values(lockBody(side.lock)?.profiles ?? {})) roots.add(entry.resolved.sha256);
   }
-  if (journal.fork) roots.add(journal.fork.sha256);
+  if (journal.clone) roots.add(journal.clone.sha256);
   return roots;
 }
 
@@ -110,19 +111,19 @@ export function deleteJournal(root: string): void {
   removeFile(journalPath(root));
 }
 
-function forkName(fork: ForkBody): string {
-  const name = basename(fork.path, '.json');
+function cloneName(clone: CloneBody): string {
+  const name = basename(clone.path, '.json');
   requireThat(/^[A-Za-z0-9_-]{1,64}$/.test(name), 'STORAGE_UNAVAILABLE',
     'Journal clone path is invalid; run /manifold-profile recover.');
   return name;
 }
 
 export function applyForward(root: string, journal: Journal): void {
-  if (journal.fork) {
-    if (journal.forkAction === 'created') writeForkFromCache(root, journal.fork);
-    else if (journal.forkAction === 'existing') verifyFork(root, journal.fork);
+  if (journal.clone) {
+    if (journal.cloneAction === 'created') writeCloneFromCache(root, journal.clone);
+    else if (journal.cloneAction === 'existing') verifyClone(root, journal.clone);
     if (journal.operation === 'remove') {
-      archiveFork(root, forkName(journal.fork), journal.token);
+      archiveClone(root, cloneName(journal.clone), journal.token);
     }
   }
   writePointer(root, pointerBody(journal.to.pointer));
@@ -130,9 +131,9 @@ export function applyForward(root: string, journal: Journal): void {
 }
 
 export function applyRollback(root: string, journal: Journal): void {
-  if (journal.fork) {
-    if (journal.forkAction === 'created') removeCreatedFork(root, journal.fork);
-    else if (journal.forkAction === 'existing') verifyFork(root, journal.fork);
+  if (journal.clone) {
+    if (journal.cloneAction === 'created') removeCreatedClone(root, journal.clone);
+    else if (journal.cloneAction === 'existing') verifyClone(root, journal.clone);
   }
   const fromPointer = pointerBody(journal.from.pointer);
   if (journal.operation === 'migrate' && fromPointer?.active === null) {

@@ -8,7 +8,7 @@ import { digest } from '../src/policy.ts';
 import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { writeCachedProfile } from '../src/loader/cache.ts';
 import { acquireOperatorLock, operatorLockPath, releaseOperatorLock } from '../src/loader/lock.ts';
-import { rebindPolicy, rebindPolicyTo } from '../src/storage/database.ts';
+import { rebindPolicyTo } from '../src/storage/database.ts';
 import { SCHEMA_VERSION } from '../src/storage/schema.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -46,16 +46,14 @@ function writeJson(root: string, path: string, value: unknown): void {
   writeFileSync(target, JSON.stringify(value));
 }
 
-function legacyRoot(t: TestContext): ReturnType<typeof fixture> {
+function teamRoot(t: TestContext): ReturnType<typeof fixture> {
   const f = fixture(t);
-  f.manifest.teams = true;
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   const store = f.open();
   store.close();
   return f;
@@ -195,7 +193,7 @@ function withIntent(f: ReturnType<typeof fixture>, memberProfile: string) {
 }
 
 test('profile policy-only rebind updates both columns and is then a no-op', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const target = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
   const result = rebindPolicyTo(f.root, target, 'profile policy');
@@ -212,12 +210,10 @@ test('profile policy-only rebind updates both columns and is then a no-op', t =>
   assert.equal(again.changed, false);
   assert.equal(again.replay, false);
   assert.equal(auditRows(f.root).length, 1);
-  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'legacy in profile mode' }),
-    { code: 'INVALID_REQUEST' });
 });
 
 test('blueprint-only rebind changes the blueprint while preserving policy', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const base = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
   rebindPolicyTo(f.root, base, 'base profile');
@@ -236,7 +232,7 @@ test('blueprint-only rebind changes the blueprint while preserving policy', t =>
 });
 
 test('a mismatched target digest refuses before metadata or audit writes', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, teamsBlueprint()));
   const before = readMeta(f.root);
   assert.throws(() => rebindPolicyTo(f.root, { ...target, policyDigest: '0'.repeat(64) }, 'bad policy'),
@@ -260,7 +256,7 @@ test('prior-row guard covers exact and mismatched collisions without metadata wr
     { label: 'to blueprint mismatch', overrides: { toBlueprint: 'b'.repeat(64) }, code: 'CONFLICT' },
   ];
   for (const c of cases) {
-    const f = legacyRoot(t);
+    const f = teamRoot(t);
     const base = writeUseProfile(f.root, f.manifest.projectId,
       compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
     rebindPolicyTo(f.root, base, 'base');
@@ -289,7 +285,7 @@ test('prior-row guard covers exact and mismatched collisions without metadata wr
 });
 
 test('real A->B->A->B same-reason transitions append unique audits and a retry is a no-op', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const targetA = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
   const targetB = writeUseProfile(f.root, f.manifest.projectId,
@@ -321,7 +317,7 @@ test('real A->B->A->B same-reason transitions append unique audits and a retry i
 });
 
 test('real blueprint-only A->B->A->B same-reason transitions append unique audits', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const teamsA = teamsBlueprint();
   const teamsB = teamsBlueprint();
   teamsB.permissions.owner.mayProposeTemplate = false;
@@ -363,7 +359,7 @@ test('real blueprint-only A->B->A->B same-reason transitions append unique audit
 });
 
 test('retained task kind missing from the target blueprint refuses', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   withTask(f);
   const teams = teamsBlueprint();
   delete (teams.taskKinds as Record<string, unknown>).implement;
@@ -373,7 +369,7 @@ test('retained task kind missing from the target blueprint refuses', t => {
 });
 
 test('a non-retired team needs a target agent able to retire it', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   withTeam(f);
   const teams = teamsBlueprint();
   teams.permissions.owner.mayRetireTeam = false;
@@ -383,7 +379,7 @@ test('a non-retired team needs a target agent able to retire it', t => {
 });
 
 test('an owner-mode team needs a human-facing agent able to retire it', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   withTeam(f);
   const teams = teamsBlueprint();
   const target = writeUseProfile(f.root, f.manifest.projectId,
@@ -393,23 +389,25 @@ test('an owner-mode team needs a human-facing agent able to retire it', t => {
 });
 
 test('an active member launch profile must exist in the target blueprint', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   withTeam(f, 'workerProfile');
-  const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, teamsBlueprint()));
+  const target = writeUseProfile(f.root, f.manifest.projectId,
+    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
   assert.throws(() => rebindPolicyTo(f.root, target, 'member profile'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);
 });
 
 test('a proposed intent launch profile must exist in the target blueprint', t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   withIntent(f, 'intentProfile');
-  const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, teamsBlueprint()));
+  const target = writeUseProfile(f.root, f.manifest.projectId,
+    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
   assert.throws(() => rebindPolicyTo(f.root, target, 'intent profile'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);
 });
 
 test('operator command rebinds the loaded profile under the shared operator lock', async t => {
-  const f = legacyRoot(t);
+  const f = teamRoot(t);
   const target = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 5 }));
   const app = instance(), notices: string[] = [];

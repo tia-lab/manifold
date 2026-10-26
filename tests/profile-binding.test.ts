@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import manifold from '../src/extension.ts';
@@ -52,24 +52,14 @@ function context(root: string, trusted = true, session = 'binding-test'): Extens
   return fake as unknown as ExtensionContext;
 }
 
-function refusal(expected: RegExp) {
-  return (error: unknown): true => {
-    const safe = error as { code?: string; message?: string };
-    assert.equal(safe.code, 'INVALID_REQUEST');
-    assert.match(String(safe.message), expected);
-    return true;
-  };
-}
-
-function ordinaryValidation(error: unknown): true {
+function inlineCatalog(error: unknown): true {
   const safe = error as { code?: string; message?: string };
   assert.equal(safe.code, 'INVALID_REQUEST');
-  assert.match(String(safe.message), /Invalid profile name/);
-  assert.doesNotMatch(String(safe.message), /unbound session/);
+  assert.match(String(safe.message), /Inline project\.json has no profile catalog/);
   return true;
 }
 
-test('manual activation rejects migrate before profile writes; shutdown clears the callback', async t => {
+test('manual activation rejects an inline catalog mutation before profile writes; shutdown clears the callback', async t => {
   const f = fixture(t);
   f.manifest.connection.serversEnv = 'MANIFOLD_BINDING_TEST_NATS';
   f.save();
@@ -77,19 +67,20 @@ test('manual activation rejects migrate before profile writes; shutdown clears t
   assert.equal(app.registrations.filter(name => name === 'manifold-profile').length, 1);
   const ctx = context(f.root);
   const pointer = join(f.root, '.pi/manifold/project.json');
-  const fork = join(f.root, '.pi/manifold/fork');
+  const clones = join(f.root, '.pi/manifold/profiles');
   const journal = join(f.root, '.pi/manifold/journal.json');
   let stopped = false;
   try {
     await app.command('manifold-activate', JSON.stringify({ agentId: 'human', root: f.root }), ctx);
-    await assert.rejects(app.command('manifold-profile', 'migrate local', ctx), refusal(/unbound session/));
-    assert.equal(existsSync(pointer), false, 'no pointer write on bound refusal');
-    assert.equal(existsSync(fork), false, 'no clone write on bound refusal');
-    assert.equal(existsSync(journal), false, 'no journal write on bound refusal');
+    const before = readFileSync(pointer);
+    await assert.rejects(app.command('manifold-profile', 'add local git:file:///tmp/x v1', ctx), inlineCatalog);
+    assert.deepEqual(readFileSync(pointer), before, 'no pointer write on inline refusal');
+    assert.equal(existsSync(clones), false, 'no clone write on inline refusal');
+    assert.equal(existsSync(journal), false, 'no journal write on inline refusal');
 
     await app.dispatch('session_shutdown', undefined, ctx);
     stopped = true;
-    await assert.rejects(app.command('manifold-profile', 'migrate bad/name', ctx), ordinaryValidation);
+    await assert.rejects(app.command('manifold-profile', 'add bad/name git:file:///tmp/x v1', ctx), inlineCatalog);
   } finally {
     if (!stopped) await app.dispatch('session_shutdown', undefined, ctx);
   }
@@ -103,6 +94,6 @@ test('failed activation does not leave a live-binding callback', async t => {
   const untrusted = context(f.root, false);
   await assert.rejects(app.command('manifold-activate', JSON.stringify({ agentId: 'human', root: f.root }), untrusted),
     { code: 'DENIED' });
-  await assert.rejects(app.command('manifold-profile', 'migrate bad/name', context(f.root)), ordinaryValidation);
+  await assert.rejects(app.command('manifold-profile', 'add bad/name git:file:///tmp/x v1', context(f.root)), inlineCatalog);
   await app.dispatch('session_shutdown', undefined, context(f.root));
 });

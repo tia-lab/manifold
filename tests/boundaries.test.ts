@@ -185,6 +185,6 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
 
 test('invalid manifest is rejected without creating state', t => {
   const f = fixture(t);
-  writeFileSync(join(f.root, '.pi/manifold/config.json'), '{"version":999}');
+  writeFileSync(join(f.root, '.pi/manifold/project.json'), '{"format":999}');
   assert.throws(f.open); assert.equal(existsSync(join(f.root, '.pi/manifold/state')), false);
 });

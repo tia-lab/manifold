@@ -1,96 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { requireThat } from '../../errors.ts';
-import { Id } from '../../types/policy.ts';
-import type { ProfileLock, ProfilePointer } from '../index.ts';
 import { CACHE_GIT_DIR, CACHE_PROFILES_DIR, cacheBytes } from '../cache.ts';
-import { prepareLegacyMigration } from '../migrate.ts';
 import { journalCacheRoots, readJournal } from './journal.ts';
-import { journal, rebind, transaction } from './shared.ts';
 import type { ProfileCommandResult } from './shared.ts';
-import { forkPath, readDbMetadata, readLock } from './state.ts';
-import type { ForkBody } from './state.ts';
-
-export function migrateCommand(
-	root: string,
-	name: string,
-	pointer: ProfilePointer | null,
-	lock: ProfileLock | null
-): Promise<ProfileCommandResult> {
-	requireThat(
-		Id.safeParse(name).success,
-		'INVALID_REQUEST',
-		'Invalid profile name.'
-	)
-	requireThat(
-		!pointer || pointer.active === null,
-		'CONFLICT',
-		'Migration requires no active profile; run /manifold-profile status/recover first.'
-	)
-	requireThat(
-		!pointer?.profiles[name],
-		'CONFLICT',
-		'Profile name ' + name + ' already exists.'
-	)
-	requireThat(
-		!existsSync(forkPath(root, name)),
-		'CONFLICT',
-		'Clone profile ' + name + ' already exists.'
-	)
-	const prepared = prepareLegacyMigration(root)
-	const toPointer: ProfilePointer = pointer
-		? {
-				...pointer,
-				active: name,
-				profiles: { ...pointer.profiles, [name]: { mode: 'fork' } }
-			}
-		: {
-				format: 1,
-				projectId: prepared.projectId,
-				active: name,
-				profiles: { [name]: { mode: 'fork' } }
-			}
-	const database = readDbMetadata(root)
-	requireThat(
-		!database || database.project === prepared.projectId,
-		'STORAGE_UNAVAILABLE',
-		'Database project differs from the legacy profile; preserve history.'
-	)
-	requireThat(
-		!database || database.root === root,
-		'STORAGE_UNAVAILABLE',
-		'Database root differs from the canonical project root; preserve history.'
-	)
-	const target = prepared.target
-	const fork: ForkBody = {
-		path: '.pi/manifold/fork/' + name + '.json',
-		sha256: prepared.profileSha256
-	}
-	const entry = journal(
-		'migrate',
-		'profile migrate: ' + name,
-		pointer,
-		lock,
-		toPointer,
-		lock,
-		'created',
-		fork,
-		rebind(target, database),
-		true
-	)
-	return transaction(root, entry, target).then(() => ({
-		ok: true,
-		command: 'migrate',
-		name,
-		projectId: prepared.projectId,
-		sha256: prepared.profileSha256,
-		bytes: prepared.profileBytes.length,
-		policyDigest: target.policyDigest,
-		blueprintDigest: target.blueprintDigest,
-		cachePath: prepared.cachePath
-	}))
-}
+import { readLock } from './state.ts';
 
 function isEnoent(error: unknown): boolean {
 	return Boolean(

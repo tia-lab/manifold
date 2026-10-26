@@ -77,7 +77,7 @@ function proposeCreation(host: OrgCore, actor: string, request: Dispatch, task: 
         TeamProposalSchema.shape.members, parseStoredJson(existing.members_json))}
   const members = suggestMembers(template, host.policy, teamOccupants(host.allTeams()))
   validateTeamMembers(template, members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-  const count = Number((host.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
+  const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
   requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
   const id = randomUUID(), now = Date.now()
   const evidence = 'dispatch task ' + task.id + ' kind ' +

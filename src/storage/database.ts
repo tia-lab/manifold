@@ -3,9 +3,9 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync, SQLInputValue } from 'node:sqlite';
 import { ManifoldError, requireThat, safeError } from '../errors.ts';
-import { digest, loadPolicy, projectRoot, safePath, validatePolicy } from '../policy.ts';
+import { digest, projectRoot, safePath, validatePolicy } from '../policy.ts';
 import {
-  loadTeamsBlueprint, resolveTemplates, teamsBlueprintDigest, validateTeamsBlueprint, validateTeamsBlueprintPolicy,
+  resolveTemplates, teamsBlueprintDigest, validateTeamsBlueprint, validateTeamsBlueprintPolicy,
 } from '../teams-blueprint.ts';
 import type { Manifest } from '../types/policy.ts';
 import type { TeamsBlueprint } from '../types/org.ts';
@@ -287,28 +287,5 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       try { database.exec('ROLLBACK'); } catch { /* retain original diagnostic */ }
       throw error;
     } finally { database.close(); }
-  } catch (error) { throw safeError(error); }
-}
-
-/**
- * Legacy/test-only synchronous entry. Refuses profile mode.
- * It does not acquire the operator lock; the production /manifold-rebind command
- * uses rebindPolicyTo inside withOperatorLock. Never call this while holding that lock.
- */
-export function rebindPolicy(rootInput: string, input: unknown): PolicyRebindResult {
-  try {
-    const request = PolicyRebindRequestSchema.parse(input);
-    const root = projectRoot(rootInput);
-    requireThat(!existsSync(safePath(root, '.pi/manifold/project.json')), 'INVALID_REQUEST',
-      'Profile mode must use /manifold-rebind; legacy rebindPolicy is test/legacy only.');
-    const manifest = loadPolicy(root);
-    const teams = loadTeamsBlueprint(root, manifest.teams);
-    if (teams) validateTeamsBlueprintPolicy(teams, manifest);
-    return rebindPolicyTo(root, {
-      manifest,
-      teams,
-      policyDigest: digest(manifest),
-      blueprintDigest: teamsBlueprintDigest(teams),
-    }, request.reason);
   } catch (error) { throw safeError(error); }
 }

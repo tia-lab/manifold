@@ -1,6 +1,1 @@
-{
-	"format": 1,
-	"projectId": "manifold",
-	"active": "manifold",
-	"profiles": { "manifold": { "mode": "fork" } }
-}
+{"format":1,"projectId":"manifold","active":"manifold","profiles":{"manifold":{"mode":"clone"}}}

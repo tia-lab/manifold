@@ -14,7 +14,8 @@
 		"src",
 		"skills",
 		"examples",
-		"README.md"
+		"README.md",
+		"USAGE.md"
 	],
 	"pi": {
 		"extensions": [

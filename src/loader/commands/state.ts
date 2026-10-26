@@ -4,8 +4,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
 import { Id } from '../../types/policy.ts'
+import type { InlineProject } from '../../types/profile.ts'
 import { PROFILE_LIMIT_BYTES, readCachedProfile, sha256Hex } from '../cache.ts'
-import { PointerSchema, ProfileLockSchema } from '../index.ts'
+import { PointerSchema, ProjectFileSchema, ProfileLockSchema } from '../index.ts'
 import type { ProfileLock, ProfilePointer } from '../index.ts'
 import {
 	atomicWriteFile,
@@ -16,13 +17,13 @@ import {
 
 export const POINTER_PATH = '.pi/manifold/project.json'
 export const LOCK_PATH = '.pi/manifold/lock.json'
-export const FORK_DIR = '.pi/manifold/fork'
+export const PROFILES_DIR = '.pi/manifold/profiles'
 export const DB_PATH = '.pi/manifold/state/manifold.sqlite'
 export const POINTER_LIMIT = 64 * 1024
 export const LOCK_LIMIT = 128 * 1024
 export const ROLLBACK_DIR = '.pi/manifold/cache/rollback'
 
-export interface ForkBody {
+export interface CloneBody {
 	path: string
 	sha256: string
 }
@@ -34,24 +35,29 @@ export interface DbMetadata {
 	version: number
 }
 
-export function readPointer(root: string): ProfilePointer | null {
+export type ProjectFile =
+	| { kind: 'inline'; profile: InlineProject }
+	| { kind: 'reference'; pointer: ProfilePointer }
+
+export function readProject(root: string): ProjectFile {
 	const bytes = readOptionalRegularFile(root, POINTER_PATH, POINTER_LIMIT)
-	if (!bytes) return null
+	requireThat(
+		bytes,
+		'STORAGE_UNAVAILABLE',
+		'.pi/manifold/project.json is required; provide an inline profile or profile catalog.'
+	)
 	let value: unknown
 	try {
 		value = JSON.parse(bytes.toString('utf8'))
 	} catch {
-		throw new ManifoldError(
-			'INVALID_REQUEST',
-			'Profile pointer is not valid JSON.'
-		)
+		throw new ManifoldError('INVALID_REQUEST', 'project.json is not valid JSON.')
 	}
-	try {
-		return PointerSchema.parse(value)
-	} catch (error) {
-		if (error instanceof ManifoldError) throw error
-		throw new ManifoldError('INVALID_REQUEST', 'Invalid profile pointer.')
-	}
+	const parsed = ProjectFileSchema.safeParse(value)
+	if (!parsed.success)
+		throw new ManifoldError('INVALID_REQUEST', 'Invalid project.json.')
+	return 'profiles' in parsed.data
+		? { kind: 'reference', pointer: parsed.data }
+		: { kind: 'inline', profile: parsed.data }
 }
 
 export function readLock(root: string): ProfileLock | null {
@@ -132,71 +138,71 @@ export function writeLock(root: string, lock: ProfileLock | null): void {
 	atomicWriteFile(path, bytes, { mode: 0o600 })
 }
 
-export function forkPath(root: string, name: string): string {
+export function clonePath(root: string, name: string): string {
 	requireThat(
 		Id.safeParse(name).success,
 		'INVALID_REQUEST',
 		'Invalid profile name.'
 	)
-	return safePath(root, FORK_DIR + '/' + name + '.json')
+	return safePath(root, PROFILES_DIR + '/' + name + '.json')
 }
 
-export function readFork(root: string, name: string): Buffer {
+export function readClone(root: string, name: string): Buffer {
 	return readRegularFile(
 		root,
-		FORK_DIR + '/' + name + '.json',
+		PROFILES_DIR + '/' + name + '.json',
 		PROFILE_LIMIT_BYTES
 	)
 }
 
-export function writeForkFromCache(root: string, fork: ForkBody): void {
-	const path = safePath(root, fork.path)
+export function writeCloneFromCache(root: string, clone: CloneBody): void {
+	const path = safePath(root, clone.path)
 	if (existsSync(path)) {
-		const existing = readRegularFile(root, fork.path, PROFILE_LIMIT_BYTES)
+		const existing = readRegularFile(root, clone.path, PROFILE_LIMIT_BYTES)
 		requireThat(
-			sha256Hex(existing) === fork.sha256,
+			sha256Hex(existing) === clone.sha256,
 			'CONFLICT',
-			'Fork target already exists with different bytes; refusing to overwrite it.'
+			'Clone target already exists with different bytes; refusing to overwrite it.'
 		)
 		return
 	}
-	const bytes = readCachedProfile(root, fork.sha256)
+	const bytes = readCachedProfile(root, clone.sha256)
 	ensurePrivateDirectory(dirname(path))
 	atomicWriteFile(path, bytes, {
 		mode: 0o600,
 		validate: (temp) =>
 			requireThat(
-				sha256Hex(temp) === fork.sha256,
+				sha256Hex(temp) === clone.sha256,
 				'STORAGE_UNAVAILABLE',
-				'Fork bytes changed before commit; the existing file was preserved.'
+				'Clone bytes changed before commit; the existing file was preserved.'
 			)
 	})
 }
 
-export function verifyFork(root: string, fork: ForkBody): void {
-	const bytes = readRegularFile(root, fork.path, PROFILE_LIMIT_BYTES)
+export function verifyClone(root: string, clone: CloneBody): void {
+	const bytes = readRegularFile(root, clone.path, PROFILE_LIMIT_BYTES)
 	requireThat(
-		sha256Hex(bytes) === fork.sha256,
+		sha256Hex(bytes) === clone.sha256,
 		'STORAGE_UNAVAILABLE',
 		'Clone profile does not match its journal checksum; preserve it and run recover.'
 	)
 }
 
-export function removeCreatedFork(root: string, fork: ForkBody): void {
-	const path = safePath(root, fork.path)
+export function removeCreatedClone(root: string, clone: CloneBody): void {
+	const path = safePath(root, clone.path)
 	if (!existsSync(path)) return
-	const bytes = readRegularFile(root, fork.path, PROFILE_LIMIT_BYTES)
+	const bytes = readRegularFile(root, clone.path, PROFILE_LIMIT_BYTES)
 	requireThat(
-		sha256Hex(bytes) === fork.sha256,
+		sha256Hex(bytes) === clone.sha256,
 		'STORAGE_UNAVAILABLE',
-		'A different fork file appeared at the journal path; refusing to delete it.'
+		'A different clone file appeared at the journal path; refusing to delete it.'
 	)
 	unlinkSync(path)
 }
 
-export function archiveFork(root: string, name: string, token: string): string {
-	const bytes = readFork(root, name)
-	const relative = ROLLBACK_DIR + '/fork/' + name + '.json.' + token
+export function archiveClone(root: string, name: string, token: string): string {
+	const bytes = readClone(root, name)
+	const relative = ROLLBACK_DIR + '/profiles/' + name + '.json.' + token
 	const path = safePath(root, relative)
 	ensurePrivateDirectory(dirname(path))
 	atomicWriteFile(path, bytes, { mode: 0o600 })

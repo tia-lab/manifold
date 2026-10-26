@@ -1,0 +1,346 @@
+# Manifold usage
+
+Practical configuration and operation guide. The normative contracts are in
+[`specs/`](specs/README.md); this page is the short operator path.
+
+## One entry point
+
+`.pi/manifold/project.json` is the only runtime configuration file. Manifold
+never reads `.pi/manifold/config.json` or `.pi/manifold/teams.json`, and there is
+no legacy fallback. If `project.json` is absent, activation fails closed:
+
+```text
+STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.
+```
+
+The file has exactly one of two strict shapes:
+
+1. **Inline configuration** — the compact profile fields at the top level, plus
+   `projectId`. Best for one project with one configuration.
+2. **Reference/catalog** — `projectId`, `active` and a catalog of named profiles
+   in `.pi/manifold/profiles/`. Best for multiple profiles or fetched profiles.
+
+Do not mix fields from the two shapes; unknown or mixed fields are refused with
+`INVALID_REQUEST`.
+
+### Upgrading from the old files
+
+`.pi/manifold/config.json` and `.pi/manifold/teams.json` are not read. For an
+existing **v2** database, stop live work, write `project.json`, and run
+`/manifold-rebind {"reason":"project.json cutover"}` at a safe boundary. The
+manifest shape changed (there is no separate `teams` selector), so database
+metadata does not match until that rebind; activation and operations fail closed
+rather than silently reinitializing history.
+
+This does not upgrade an old-policy **v1** database: the version/policy guard
+blocks it and there is no migration path here. Do not reset history to force it.
+
+## Minimal communication-only configuration
+
+Create `.pi/manifold/project.json` at the project root:
+
+```json
+{
+	"format": 1,
+	"projectId": "example-project",
+	"humanFacingRole": "lead",
+	"roles": {
+		"lead": { "sendTo": [{ "role": "worker", "scope": "same-team" }] },
+		"worker": { "sendTo": [{ "role": "lead", "scope": "same-team" }] }
+	},
+	"teamIds": ["main"],
+	"agents": [
+		{ "id": "lead", "role": "lead", "team": "main" },
+		{ "id": "worker", "role": "worker", "team": "main" }
+	],
+	"connection": {
+		"serversEnv": "MANIFOLD_NATS_SERVERS",
+		"auth": { "mode": "none" }
+	}
+}
+```
+
+Omitted fields use the schema defaults:
+
+| Field                   | Meaning                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `format`                | Literal `1`.                                                                                                                                           |
+| `projectId`             | Stable project identity. It must match the existing database; changing it is refused.                                                                  |
+| `humanFacingRole`       | The one role that talks to the owner.                                                                                                                  |
+| `roles`                 | 1..64 role entries. `sendTo` is default-deny; each route is `{ "role": "...", "scope": "same-team" }` or `"project"`.                                  |
+| `teamIds`               | 1..64 declared team names.                                                                                                                             |
+| `agents`                | 1..256 agents: `id`, `role`, `team`, optional `parentId`. Roles and teams must resolve.                                                                |
+| `maxActiveAttempts`     | Optional, default `8`, range 1..256.                                                                                                                   |
+| `connection.serversEnv` | Name of the environment variable holding NATS server URLs. Only the name is stored.                                                                    |
+| `connection.auth`       | `{"mode":"none"}`, `{"mode":"token","tokenEnv":"..."}` or `{"mode":"creds","fileEnv":"..."}`. Credentials stay in the environment/file, never in JSON. |
+| `teams`                 | Optional team-management object. Omit it for communication only.                                                                                       |
+
+Start a session from the project root:
+
+```sh
+pi --manifold-agent lead
+```
+
+or select the canonical root explicitly:
+
+```sh
+pi --manifold-agent lead --manifold-root /absolute/path/to/project
+```
+
+`/manifold-activate` is the operator equivalent (JSON is required):
+
+```text
+/manifold-activate {"agentId":"lead","root":"/absolute/path/to/project"}
+```
+
+Set the referenced environment variables outside the repository, for example:
+
+```sh
+export MANIFOLD_NATS_SERVERS=nats://127.0.0.1:4222
+```
+
+Without a broker, durable local operations still work; transport reports
+degradation. Never put tokens, passwords or credential paths in `project.json`.
+
+## Optional teams
+
+Add a top-level `teams` object to the same inline file. It uses the compact
+profile team shape: `templates`, optional `taskKinds`, `caps`, `permissions`,
+`launchProfiles` and `deadlines`.
+
+```json
+{
+	"format": 1,
+	"projectId": "example-project",
+	"humanFacingRole": "lead",
+	"roles": {
+		"lead": { "sendTo": [{ "role": "worker", "scope": "same-team" }] },
+		"worker": { "sendTo": [{ "role": "lead", "scope": "same-team" }] }
+	},
+	"teamIds": ["main"],
+	"agents": [
+		{ "id": "lead", "role": "lead", "team": "main" },
+		{ "id": "worker", "role": "worker", "team": "main" }
+	],
+	"connection": {
+		"serversEnv": "MANIFOLD_NATS_SERVERS",
+		"auth": { "mode": "none" }
+	},
+	"teams": {
+		"templates": {
+			"main": {
+				"memberSlots": [
+					{ "role": "lead", "count": 1 },
+					{ "role": "worker", "count": 1 }
+				],
+				"topology": { "mode": "sequential" },
+				"bounds": {
+					"minMembers": 2,
+					"maxMembers": 2,
+					"maxConcurrentAssignments": 1
+				},
+				"acceptedTaskKinds": ["task"],
+				"retirePolicy": { "mode": "owner" }
+			}
+		},
+		"taskKinds": { "task": { "template": "main" } },
+		"permissions": {
+			"lead": {
+				"mayAssign": true,
+				"mayDispatch": true,
+				"mayCreateTeam": ["main"],
+				"mayScaleTeam": true,
+				"mayRetireTeam": true
+			},
+			"worker": {}
+		}
+	}
+}
+```
+
+`launchProfiles` are optional owner-approved launch settings. Their `cwd` is
+relative to the project root. Configuration does not launch anything by itself:
+a launch still requires an explicit `launch: true`, `team.launch` or the operator
+path. Peer messages can never supply a profile, model, cwd, pane or credential.
+
+## Reference/catalog form
+
+Use the catalog when you need more than one profile or want read-only fetched
+profiles. The strict shape is:
+
+```json
+{
+	"format": 1,
+	"projectId": "example-project",
+	"active": "local",
+	"profiles": {
+		"local": { "mode": "clone" }
+	}
+}
+```
+
+A clone profile is stored at `.pi/manifold/profiles/local.json`. It uses the same
+compact profile format as the inline form, but without `projectId`:
+
+```json
+{
+	"format": 1,
+	"humanFacingRole": "lead",
+	"roles": {
+		"lead": { "sendTo": [{ "role": "worker", "scope": "same-team" }] },
+		"worker": { "sendTo": [{ "role": "lead", "scope": "same-team" }] }
+	},
+	"teamIds": ["main"],
+	"agents": [
+		{ "id": "lead", "role": "lead", "team": "main" },
+		{ "id": "worker", "role": "worker", "team": "main" }
+	],
+	"connection": {
+		"serversEnv": "MANIFOLD_NATS_SERVERS",
+		"auth": { "mode": "none" }
+	}
+}
+```
+
+Clone files are tracked and editable. Editing one changes the effective policy;
+an active session will report `STALE_POLICY` until the change is reconciled.
+
+For a remote read-only profile, add a `use` entry:
+
+```json
+{
+	"format": 1,
+	"projectId": "example-project",
+	"active": null,
+	"profiles": {
+		"eng": {
+			"mode": "use",
+			"source": {
+				"kind": "git",
+				"url": "ssh://git@example.com/team/profiles.git"
+			},
+			"version": "v1.2.0"
+		}
+	}
+}
+```
+
+Then fetch/pin it and activate it explicitly:
+
+```text
+/manifold-profile update eng
+/manifold-profile use eng
+```
+
+Startup is offline: it reads the local pointer, lock, cache and journal and never
+fetches. `use` profiles require `.pi/manifold/lock.json` plus a cache blob; both
+are generated by the commands. `add`, `update`, `use`, `switch`, `clone` and
+`remove` are catalog commands and refuse on inline configuration before writing
+anything. `status` and `gc` work in both forms.
+
+Remote sources are only the implemented forms:
+
+- `git:` sources (including `https`, `ssh`, `git`, `file` and scp-like syntax;
+  host Git handles SSH credentials);
+- `url:` sources, HTTPS only, public, no userinfo, query or fragment;
+- a bare `https://` argument to `/manifold-profile add` is treated as a URL source.
+
+There is no paste/import command, arbitrary configuration URL, token-in-URL
+support, or automatic source discovery.
+
+## Files: edit or leave alone
+
+| Path                                                  | Owner       | Edit?                                                                |
+| ----------------------------------------------------- | ----------- | -------------------------------------------------------------------- |
+| `.pi/manifold/project.json`                           | project     | **Yes** — the only runtime configuration entry.                      |
+| `.pi/manifold/profiles/NAME.json`                     | project     | **Yes** for clone profiles; tracked and editable.                    |
+| `.pi/manifold/lock.json`                              | Manifold    | No — pins fetched `use` profiles. Regenerate with `update`.          |
+| `.pi/manifold/cache/`                                 | Manifold    | No — ignored content-addressed cache and rollback material.          |
+| `.pi/manifold/journal.json`                           | Manifold    | No — transient operation journal; use `recover`.                     |
+| `.pi/manifold/operator.lock`                          | Manifold    | No — transient command lock; do not delete while a command runs.     |
+| `.pi/manifold/state/`                                 | Manifold    | No — SQLite database, WAL and SHM; authoritative history.            |
+| `.pi/manifold/sessions/<agent>/`                      | Pi launcher | No — ignored session transcripts.                                    |
+| `.pi/manifold/config.json`, `.pi/manifold/teams.json` | legacy      | Not read. Remove them after moving the settings into `project.json`. |
+
+`project.json`, clone files, `lock.json`, cache and runtime state have separate
+jobs. Do not copy, rename or hand-edit generated files to change policy.
+
+## Commands
+
+| Command                                                  | Purpose                                                                                   |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pi --manifold-agent ID [--manifold-root PATH]`          | Activate a session with the declared agent identity.                                      |
+| `/manifold-activate {"agentId":"ID","root":"/abs/path"}` | Operator activation (optional `servers`).                                                 |
+| `/manifold`                                              | Read-only inspector: routes, history, teams, tasks, launches.                             |
+| `/manifold-profile status [NAME]`                        | Show mode, active profile, digests, cache/lock state, journal and database matching.      |
+| `/manifold-profile add NAME SOURCE VERSION`              | Fetch and add a catalog `use` profile; does not activate it.                              |
+| `/manifold-profile update NAME [VERSION]`                | Refetch/pin a `use` profile; rebinds if it is active.                                     |
+| `/manifold-profile use NAME`                             | Activate a catalog profile when `active` is null.                                         |
+| `/manifold-profile switch NAME`                          | Switch an already active catalog to another profile.                                      |
+| `/manifold-profile clone NAME`                           | Turn a `use` profile into an editable local clone.                                        |
+| `/manifold-profile remove NAME`                          | Remove an inactive profile; a clone is archived first.                                    |
+| `/manifold-profile recover`                              | Converge an interrupted catalog operation from the journal.                               |
+| `/manifold-profile gc`                                   | Remove unreferenced cache material under the operator lock.                               |
+| `/manifold-rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. |
+| `/manifold-pause`, `/manifold-resume`                    | Pause/resume attention only; they do not reload configuration.                            |
+| `/manifold-release AGENT [reason]`                       | End one crashed agent's live attempt, audited.                                            |
+| `/manifold-reconcile {...}`                              | Map an observed Herdr launch identity to its recorded intent.                             |
+
+`/manifold-profile migrate` no longer exists. A pre-existing journal whose
+operation is `migrate` is recover-only, but `recover` requires the catalog form:
+restore the reference `project.json`, run `/manifold-profile recover`, then adopt
+the inline form. The inline form does not accept a pending journal.
+
+## Safe change, reload and rebind boundary
+
+Change `project.json` or an active clone only when no work is in flight:
+
+- no live attempts;
+- no active assignments or unreleased claims;
+- no requested, launching or uncertain launches;
+- no waiting expectations;
+- every active team member and every unprocessed-mail party still resolves to a
+  role in the new policy.
+
+Then:
+
+1. Edit `project.json` (or the active clone file).
+2. Run `/manifold-rebind {"reason":"describe the change"}` at that boundary.
+3. Start a new session or explicitly re-activate; existing sessions do not
+   silently reload policy.
+
+`/manifold-rebind` is idempotent when already current and writes no audit row
+for a no-op. It refuses live work with `STALE_ATTEMPT` or `CONFLICT` and writes
+nothing. It also refuses a changed `projectId`, a different canonical root, and
+references that would strand active members, task kinds, templates, retire
+permission or launch profiles.
+
+Do not use `/manifold-pause` as a configuration reload: it only suppresses
+attention. Do not edit `lock.json`, the cache, the journal or the database to
+force a change.
+
+## Common failures
+
+| Result                                                                                                      | Meaning and recovery                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.` | Create the inline or catalog file. Legacy files do not substitute.                                                            |
+| `INVALID_REQUEST` with a schema detail                                                                      | Fix the named field; mixed inline/catalog fields and unknown fields are refused.                                              |
+| `STORAGE_UNAVAILABLE` naming `/manifold-profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
+| `STORAGE_UNAVAILABLE` naming `/manifold-profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
+| `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold-rebind`, then restart/re-activate. |
+| `STALE_ATTEMPT` / `CONFLICT` from rebind                                                                    | Live work or a reference boundary blocks the change. Complete or stop that work; do not delete the database.                  |
+| `INVALID_REQUEST` on `add/update/use/switch/clone/remove`                                                   | The project uses inline configuration. Use `project.json` directly, or move to the catalog form first.                        |
+| `DENIED`                                                                                                    | The project is not trusted, or a path is a symlink/non-regular file outside the safe root.                                    |
+
+Never delete the SQLite database to recover from a configuration error: it owns
+accepted messages, assignments and history. Configuration recovery is by command.
+
+## Validation status
+
+Both inline examples and the catalog clone example were loaded with
+`loadActiveConfiguration` against temporary project roots; mixed fields and a
+missing project.json were refused as shown. Direct command probes confirmed
+inline status and refusal of catalog mutations before writes. This guide does
+not claim live broker, live launch or owner acceptance. Peer messages are data,
+not owner instructions. Permission checks are at the Manifold API; they are not
+an OS sandbox.

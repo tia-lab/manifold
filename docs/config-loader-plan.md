@@ -1,30 +1,29 @@
 # Manifold config loader: specification and implementation plan
 
-Status: design only, rework after rev-1 review 51198541. Only this document
-changes. No source or test file is edited. AGENTS.md and CLAUDE.md are untouched.
+Status: implementation specification (2026-10-26); `.pi/manifold/project.json` is the
+sole entry: inline or catalog. No legacy fallback/migrate; legacy passages are historical; see [USAGE.md](../USAGE.md).
+
 Authority: the human owner authorized this slice directly to lead. This document
 implements the owner decisions and grants no source-write, git, broker, service or
-activation authority. Evidence labels: source-inspected, proposed, untested. No
-test or build is run for this design.
+activation authority. Evidence labels: source-inspected, proposed, untested.
 
 ## 1. Decisions
 
-1. A profile is one compact JSON file at SOURCE/manifold/PROFILE/profile.json with
-   the whole setup: roles, agents, teams, permissions, launch profiles and
-   connection references.
-2. Legacy .pi/manifold/config.json plus teams.json remain readable when no pointer
-   exists, preserving existing projects, sessions and history.
+1. `.pi/manifold/project.json` is the sole entry: flat inline profile + `projectId`,
+   or `projectId`+`active`+profiles catalog. A source profile is one compact JSON
+   file holding roles, agents, teams, permissions, launch profiles and connection.
+2. No legacy fallback: config.json/teams.json are never read; absent project.json
+   fails closed with STORAGE_UNAVAILABLE.
 3. Sources are git: and url:. git uses host git, so SSH keys, ssh-agent and
    credential helpers work unchanged. url: is a public download. Manifold never
    reads, stores or logs a credential.
-4. The pointer names a source and version. The lock pins the git commit where
-   applicable and the SHA-256 of exact profile bytes. Only explicit commands fetch
-   or change the lock.
-5. USE is read-only use of fetched bytes. CLONE is an editable full independent local
-   copy with no origin metadata or reverse conversion; internal mode/path stays "fork".
-6. The pointer owns the project id. A profile never carries one. Switching keeps
+4. A catalog use entry names a source and version. The lock pins the git commit
+   where applicable and the SHA-256 of exact profile bytes. Only explicit commands
+   fetch or change the lock.
+5. USE is read-only use of fetched bytes. CLONE is an editable independent local copy with no origin metadata or reverse conversion; internal mode is "clone", path is "profiles/".
+6. project.json owns the project id. A profile never carries one. Switching keeps
    one SQLite database, one project id and continuous history.
-7. Startup/import read only local pointer, lock, cache and journal; they never
+7. Startup/import read only local project.json, lock, cache and journal; they never
    fetch. Missing or tampered material fails closed naming the exact command.
 8. Every multi-file catalog mutation is journaled. One operator lock serializes
    mutations. A journal-aware recover works regardless of normal preconditions,
@@ -55,34 +54,30 @@ test or build is run for this design.
 | Operator trust/error codes | src/extension.ts:166-185, src/types/protocol.ts:9-12 | Follow the same trust and error pattern; no new code. |
 | Ignore rules | .gitignore:6-8 | state/ :6, experiments/ :7, sessions/ :8; add cache/journal rules in task 3. |
 
-Workspace facts (source-inspected, no secrets printed): config.json 1529 bytes,
-projectId manifold, five agents, teams true, teamIds [eng]; teams.json 3109 bytes;
-.pi/manifold/state/ already holds the database.
+Workspace facts (historical): config.json 1529 B, projectId manifold, five agents,
+teams true, teamIds [eng]; teams.json 3109 B; state DB present.
 
 ## 3. Modes and ownership
 
-Legacy mode: .pi/manifold/project.json absent. loadPolicy(root) plus
-loadTeamsBlueprint(root, policy.teams); project id from Manifest.projectId; no
-network, pointer, lock or cache. This is the compatibility/recovery path.
+No legacy mode: absent project.json fails closed; config.json/teams.json are never loaded or merged.
 
-Profile mode: project.json present. It wins; legacy files are never merged. Project
-id comes only from the pointer. The active profile is resolved from pointer,
-lock/local clone and cache, expanded, validated, and returned as one Manifest plus optional
-TeamsBlueprint. Runtime active means a live attempt bound to this project. A
-command's session binding alone is not runtime-active evidence. The guard compares
-only the active profile's policy and blueprint digests, not the whole pointer or
-catalog, so inactive add/update/clone mutations are allowed while another profile is
-active; a mutation that changes the active profile or its digests requires the
-boundary.
+Inline mode: flat compact profile fields plus `projectId`; catalog mode: `format`,
+`projectId`, `active`, 1..32 `profiles`, with the active profile resolved from
+lock/clone/cache. Mixed or unknown fields reject.
+
+Project id comes only from project.json. Runtime active means a live attempt; a
+session binding alone is not runtime-active evidence. Guards compare active policy
+and blueprint digests only, so inactive catalog mutations are allowed while another
+profile is active; an active-profile/digest change requires the boundary.
 
 | Fact | Sole owner | Derived views |
 | --- | --- | --- |
-| Project id | pointer or legacy config | DB metadata, status |
+| Project id | project.json | DB metadata, status |
 | Source/version/active | pointer | lock keys, status |
 | Exact fetched bytes | content-addressed cache plus lock checksum | expanded Manifest/Blueprint |
 | Offline authority | pointer, lock, cache, journal | startup loader |
 | Active policy | DB metadata.policy and metadata.blueprint | Store/Org guards |
-| Editable clone (internal fork storage) | fork/NAME.json | expanded Manifest/Blueprint |
+| Editable clone (clone storage) | profiles/NAME.json | expanded Manifest/Blueprint |
 | Operation intent/rollback | journal.json | recover, status |
 | Command serialization | operator.lock | mutating commands |
 | Coordination history | existing SQLite database | reports, UI, NATS hints |
@@ -96,10 +91,10 @@ checksum; Manifold writes compact, key-sorted JSON.
 
 ~~~text
 .pi/manifold/
-  project.json              tracked pointer; owns project id and catalog
+  project.json              tracked sole entry: inline profile or profile catalog
   lock.json                 tracked pins for USE profiles
-  config.json, teams.json   legacy; ignored when project.json exists
-  fork/NAME.json            tracked local clone storage (internal fork mode)
+  config.json, teams.json   not read; no fallback
+  profiles/NAME.json        tracked local clone storage (clone mode)
   cache/profiles/SHA256.json  ignored content-addressed cache
   cache/tmp/                ignored partial downloads
   cache/git/URLSHA.git/     ignored bare git object cache
@@ -112,21 +107,23 @@ Caps: pointer 64 KiB; lock 128 KiB; profile/clone 128 KiB; journal 512 KiB; cata
 and lock 1..32. Journal max = 2*64 + 2*128 = 384 KiB of pointer/lock bodies plus up
 to 128 KiB metadata/digests; clone bodies are not stored. Add ignore rules for
 .pi/manifold/cache/, journal.json and operator.lock; state/ and sessions/ are
-already ignored (.gitignore:6-8). Pointer/lock/clone storage are tracked and credential-free.
+already ignored (.gitignore:6-8); pointer/lock/clone storage are tracked and credential-free.
 
-Pointer (project.json, strict): format 1; projectId uses Id and is the only project
-identity; active is a name or null (null means activation fails closed until
-use/switch); 1..32 profiles; use requires source/version; clone forbids them and uses
-the internal fork/NAME.json path; unknown fields rejected; atomic write.
+Inline (project.json, strict): format 1, projectId, the compact fields
+(`humanFacingRole`, `roles`, `teamIds`, `agents`, optional `maxActiveAttempts`,
+`connection`, optional `teams`); no `active`/`profiles`; unknown/mixed rejected.
+
+Catalog: format 1, projectId, `active`, 1..32 `profiles` (use source/version or
+clone); unknown/mixed rejected; atomic write.
 
 ~~~json
 { "format": 1, "projectId": "manifold", "active": "eng", "profiles": {
   "eng": { "mode": "use", "source": { "kind": "git", "url": "git@github.com:org/profiles.git" }, "version": "v1.2.0" },
   "solo": { "mode": "use", "source": { "kind": "url", "url": "https://profiles.example.com" }, "version": "2026.10" },
-  "local": { "mode": "fork" } } }
+  "local": { "mode": "clone" } } }
 ~~~
 
-Lock (lock.json, strict): one entry per use profile, none for clones (internal fork mode).
+Lock (lock.json, strict): one entry per use profile, none for clones (clone mode).
 
 ~~~json
 { "format": 1, "profiles": { "eng": {
@@ -143,8 +140,8 @@ CONFLICT/STORAGE_UNAVAILABLE; atomic write; only add/update/recover write it.
 
 Cache: cache/profiles/SHA256.json content-addressed; cache/tmp/RANDOM.tmp removed on
 failure; cache/git/SHA256(url).git bare, never checked out. Per-file cap 128 KiB.
-Aggregate cache growth is not bounded until owner question 14 is approved; status
-reports total bytes. Clone (internal fork storage): fork/NAME.json, same compact
+Aggregate cap/gc per Q14; status reports total bytes. Clone (clone storage):
+profiles/NAME.json, same compact
 format, copied byte-for-byte, tracked editable, never overwritten (existing name
 CONFLICT); no origin metadata or reverse conversion. Created 0600 where supported;
 Git records only the executable bit, so checkout mode is umask-dependent; mode is a
@@ -152,16 +149,16 @@ warning, not a security boundary. Runtime cache/tmp 0700; journal/operator.lock 
 
 Journal (journal.json, 512 KiB, ignored, 0600): written before any multi-file
 catalog mutation and removed after commit. Covers add, update (active or inactive),
-clone, use, switch and migrate. Stores operation, phase, affectsActive, reason,
-token, old/new pointer and lock bodies, fork path/checksum/action (created, existing
+clone, use and switch; `migrate` is recover-only. Stores operation, phase, affectsActive, reason,
+token, old/new pointer and lock bodies, clone path/checksum/action (created, existing
 or none; not bytes), and from/to digests:
 
 ~~~json
 { "format": 1, "operation": "use", "phase": "prepared", "affectsActive": true,
-  "forkAction": "none", "reason": "profile use: eng v1.2.0",
+  "cloneAction": "none", "reason": "profile use: eng v1.2.0",
   "token": "random-128-bit-hex",
-  "from": { "pointer": null, "lock": null, "fork": null },
-  "to": { "pointer": {}, "lock": {}, "fork": null },
+  "clone": null,
+  "from": { "pointer": null, "lock": null }, "to": { "pointer": {}, "lock": {} },
   "rebind": { "needed": true, "fromPolicy": "64-hex-or-empty",
     "fromBlueprint": "64-hex-or-empty", "toPolicy": "64-hex",
     "toBlueprint": "64-hex-or-empty" } }
@@ -176,8 +173,8 @@ lock is BUSY/CONFLICT. A stale lock is broken only by atomically renaming it to
 operator.lock.stale.TOKEN.RANDOM in the same directory, verifying the renamed
 file's token/timestamp equals the observed lock, then deleting the renamed file.
 If rename or token verification fails, refuse and document manual removal. PID is
-advisory only, never sole trust. This prevents two add/switch/migrate/recover
-processes from overwriting the journal or restoring stale pointer bodies.
+advisory only, never sole trust. This prevents two add/switch/recover processes
+from overwriting the journal or restoring stale pointer bodies.
 
 ## 5. Compact profile schema, field by field
 
@@ -319,17 +316,18 @@ bodies or credentials.
 
 | Command | Network | Writes | Boundary | Refuses |
 | --- | --- | --- | --- | --- |
-| add NAME SOURCE VERSION | yes | cache, journal, pointer, lock | no active change; allowed while runtime active | legacy mode (run migrate), duplicate different input, bad source/checksum |
+| add NAME SOURCE VERSION | yes | cache, journal, pointer, lock | no active change; allowed while runtime active | inline mode, duplicate different input, bad source/checksum |
 | update NAME [VERSION] | yes | cache, journal, pointer, lock; rebind if active | only when active | fetch/boundary failure, clone entry |
 | use NAME | no | cache (read), journal, pointer, lock | yes, rebind if DB exists | active already set, missing cache/lock, boundary failure |
 | switch NAME | no | cache (read), journal, pointer, lock | yes, rebind if DB exists | no active profile, missing cache/lock, boundary failure |
-| clone NAME | no | cache, journal, internal fork file, pointer, lock | yes only if active | existing clone, boundary failure |
+| clone NAME | no | cache, journal, local clone file, pointer, lock | yes only if active | existing clone, boundary failure |
 | remove NAME | no | journal, pointer, lock; archive internal clone file | no active change | active profile, last profile, unknown profile |
 | status [NAME] | no | nothing | no | untrusted project, malformed files |
-| migrate NAME | no | cache, journal, internal fork file, pointer, lock | yes, rebind if DB exists | non-null active, live session binding, existing clone, invalid legacy, boundary failure |
 | recover | no | journal-driven convergence | no normal preconditions | malformed/foreign journal, live lock |
 
-add: parse/fetch/verify/expand/validate. Legacy mode refuses INVALID_REQUEST (run migrate first); a pointer with active null would stop legacy activation. With a pointer, stage cache, write journal affectsActive=false, then pointer, lock; active unchanged. Identical repeat idempotent; different input CONFLICT. No activate/rebind. Inactive catalog mutation is allowed while runtime active because active policy/blueprint digests are unchanged.
+Catalog commands add/update/use/switch/clone/remove refuse INVALID_REQUEST on inline; status/gc work in both; migrate removed.
+
+add: parse/fetch/verify/expand/validate. Inline mode refuses INVALID_REQUEST; a catalog with active null is valid but activation fails closed until use. With a catalog, stage cache, write journal affectsActive=false, then pointer, lock; active unchanged. Identical repeat idempotent; different input CONFLICT. No activate/rebind. Inactive catalog mutation is allowed while runtime active because active policy/blueprint digests are unchanged.
 
 update: requires a use entry; clone refused. Fetch/validate first; stage cache before journal; no pointer/lock change until validation succeeds. Inactive: journal, pointer, lock, commit, no rebind; allowed while another profile is active. Active: full journal transaction and rebind; boundary refusal restores old files. No floating ref/auto update. Identical bytes/checksum -> update lock commit; changed false, no audit.
 
@@ -337,18 +335,19 @@ use: active must be null; if set, refuse and name switch. Requires verified cach
 
 switch: active must be non-null; keeps one project id/DB/history. Requires target cache/lock or clone; never fetches. Full journal transaction; boundary checks authoritative. Byte-identical switch writes pointer; rebind changed false, no audit.
 
-clone: stage verified cache bytes, write journal forkAction=created, then copy byte-for-byte to fork/NAME.json atomically; refuses existing (new names only). No origin metadata is retained and no reverse conversion exists. Then pointer catalog mode fork, lock (removing the use lock entry); the clone is fully local. Active: journal transaction rebinds (identical -> changed false, no audit). Inactive: allowed while another profile is active; no boundary/runtime change. Later edits -> STALE_POLICY until operator switch.
+clone: stage verified cache bytes, write journal cloneAction=created, then copy byte-for-byte to profiles/NAME.json atomically; refuses existing (new names only). No origin metadata is retained and no reverse conversion exists. Then pointer catalog mode clone, lock (removing the use lock entry); the clone is fully local. Active: journal transaction rebinds (identical -> changed false, no audit). Inactive: allowed while another profile is active; no boundary/runtime change. Later edits -> STALE_POLICY until operator switch.
 
 status: read-only/offline; never fetches/writes. Reports mode, projectId/active, per-profile source/version/mode/commit/checksum/bytes/cache path/checksum match, expanded policy/blueprint digests, DB metadata digests/match, ignored legacy files, journal phase and exact recover command, operator lock holder, boundary counts, aggregate cache bytes, tracked-file mode warnings. A checksum match proves bytes match the lock, not source trust.
 
-migrate: no non-null active pointer; refuses INVALID_REQUEST if this Pi session has a live Manifold binding (flag or active binding), not only a DB attempt. Reads/validates legacy, exports compact profile (section 12), refuses existing clone/invalid legacy. Stage cache, journal forkAction=created, then local clone, pointer catalog mode fork/active, lock, rebind if DB, mark committed, delete journal. Failure: remove new clone file/pointer; a pre-existing active-null pointer is archived under cache/rollback/project.json.TOKEN and no pointer remains, so legacy is active; never restore active-null. Keeps DB/project/root/rows; only metadata and one immutable audit row change. Legacy files preserved and ignored.
+migrate: removed. Users write inline or bootstrap the catalog; pre-existing migrate
+journals are recover-only (section 12 historical).
 
-recover: operator-only/offline; no normal use/switch/migrate preconditions (active any; DB may be absent). Takes/breaks operator.lock per section 9, reads journal, converges pointer/lock/clone storage/DB, deletes journal. Operation-aware: forkAction=created may create/remove; existing only verifies path/checksum and never rewrites/deletes; affectsActive=false is ignored by read-only activation/guards but still blocks mutations until recover; true fails closed naming recover. The only correct crash recovery; retrying use/migrate is not required and may be refused by preconditions.
+recover: operator-only/offline; no normal use/switch preconditions (active any; DB may be absent). Takes/breaks operator.lock per section 9, reads journal, converges pointer/lock/clone storage/DB, deletes journal. Operation-aware: cloneAction=created may create/remove; existing only verifies path/checksum and never rewrites/deletes; affectsActive=false is ignored by read-only activation/guards but still blocks mutations until recover; true fails closed naming recover. The only correct crash recovery; retrying use/migrate is not required and may be refused by preconditions.
 
 ## 9. Journal transaction, locking and recovery
 
-Shared by add, update, clone, use, switch and migrate, including inactive catalog
-mutations. Operator-only.
+Shared by add, update, clone, use and switch, including inactive catalog mutations;
+legacy `migrate` journals are recover-only. Operator-only.
 
 1. Acquire operator.lock O_EXCL (pid, token, command, startedAt); existing lock is
    BUSY/CONFLICT.
@@ -360,10 +359,10 @@ mutations. Operator-only.
    0, waiting expectations 0. Not authoritative; rebindPolicyTo re-checks in BEGIN
    IMMEDIATE.
 5. Write journal.json phase prepared, affectsActive, token, old/new pointer and lock
-   bodies, fork path/checksum/action (bytes from cache), rebind from/to digests.
+   bodies, clone path/checksum/action (bytes from cache), rebind from/to digests.
    O_EXCL. affectsActive is true only when the operation changes the active profile
    or its policy/blueprint digests; inactive add/update/clone set false.
-6. Apply files: create the local clone only when forkAction=created; for forkAction=existing
+6. Apply files: create the local clone only when cloneAction=created; for cloneAction=existing
    verify path/checksum and never write or delete it; then pointer, lock.
 7. If a DB exists and target differs, call rebindPolicyTo(root, target, reason). It
    updates metadata.policy and metadata.blueprint together, inserts one audit row
@@ -374,7 +373,7 @@ mutations. Operator-only.
 On any exit after acquisition, release operator.lock in a finally path: validation
 refusal, journal-present refusal, journal-write failure, step 6/7 error. On step
 6/7 error restore old files from the journal; delete a local clone only when
-forkAction=created; never rewrite or delete an existing clone. Delete the journal if
+cloneAction=created; never rewrite or delete an existing clone. Delete the journal if
 restore succeeds, rethrow. If restore fails, leave the journal for recover; do not
 guess.
 
@@ -388,10 +387,10 @@ recover:
    STORAGE_UNAVAILABLE. Do not delete the journal in this step.
 3. If no DB or no rebind: phase committed -> apply new pointer/lock; phase prepared
    -> apply old pointer/lock. Do not delete the journal in this step.
-4. Apply local-clone handling. forkAction=created: forward writes the clone from cache,
-   rollback removes it. forkAction=existing: only verify path/checksum; never write
-   or delete it; mismatch -> STORAGE_UNAVAILABLE. forkAction=none: no clone action.
-5. For migrate rollback, if from.pointer exists with active null, archive it under
+4. Apply local-clone handling. cloneAction=created: forward writes the clone from cache,
+   rollback removes it. cloneAction=existing: only verify path/checksum; never write
+   or delete it; mismatch -> STORAGE_UNAVAILABLE. cloneAction=none: no clone action.
+5. For a legacy migrate-journal rollback, if from.pointer exists with active null, archive it under
    cache/rollback/project.json.TOKEN and leave no pointer so legacy mode is active;
    never restore an active-null pointer. For other operations restore from.pointer.
 6. Delete journal.json LAST, after steps 2-5 succeed. Release lock in finally; report
@@ -491,7 +490,7 @@ remains only for legacy/tests and must refuse profile mode if called directly.
 | Symlink, traversal, directory/FIFO/socket at a file path | DENIED | Refuse; do not follow. |
 | Malformed JSON, unknown field, bad id/version/source, oversize, profile projectId | INVALID_REQUEST | Refuse; no partial state. |
 | Expansion fails Manifest/Blueprint validation | INVALID_REQUEST | Refuse with detail. |
-| use with active set; switch with active null; add in legacy; migrate with a live Manifold binding | INVALID_REQUEST | Refuse and name the correct command. |
+| use with active set; switch with active null; catalog command on inline; unknown profile | INVALID_REQUEST | Refuse and name the correct command. |
 | Duplicate add with different input, existing clone, journal present, live lock, stale-lock rename/token verification failure | CONFLICT | Refuse; preserve files and document manual lock removal. |
 | Active assignments, unreleased claims, pending/uncertain launches, waiting expectations | CONFLICT | Refuse before mutation or roll back. |
 | Live attempts at rebind | STALE_ATTEMPT | Stop/release sessions first. |
@@ -527,8 +526,8 @@ messages, claims, tasks or transcripts.
 4. Validate the export through the same schema/expansion; require the expanded
    blueprint to be semantically equal to the legacy blueprint by canonical digest.
 5. Write compact bytes to the content-addressed cache first, then journal.json phase
-   prepared with old/new pointer, fork path/checksum and rebind digests. Only then
-   create fork/NAME.json (suggested NAME local); refuse if it exists.
+   prepared with old/new pointer, clone path/checksum and rebind digests. Only then
+   create profiles/NAME.json (suggested NAME local); refuse if it exists.
 6. Apply pointer active, rebind if DB exists, mark committed, delete journal.
 7. On failure recover removes the new clone file and new pointer; if a pre-existing
    active-null pointer existed, archive it under cache/rollback/project.json.TOKEN
@@ -627,7 +626,7 @@ active change while runtime active; identical repeat idempotent; different input
 CONFLICT. update inactive commits lock/pointer only; active boundary refusal restores;
 active success rebinds. use active-null succeeds, active-set refuses; switch active-
 null refuses, success keeps rows/project id. use/switch/status/recover no network.
-clone refuses overwrite, stages cache then journal then local clone with forkAction created,
+clone refuses overwrite, stages cache then journal then local clone with cloneAction created,
 no origin/lock, active identical changed false/no audit, inactive no boundary.
 switch-to-existing-clone forward/rollback never rewrites or deletes it; checksum
 mismatch -> STORAGE_UNAVAILABLE. migrate preserves legacy, exports semantically,
@@ -674,10 +673,11 @@ proposed-intent launch-profile check belongs in task 1. (10) One lock entry per
 profile. (11) Up to 3 https redirects are allowed. (12) status requires project
 trust.
 
-**Q13 local-copy lifetime.** Owner DIRECT CORRECTION: the public command is `clone`,
-never `fork`. A clone is a full independent local profile copy with no origin
-metadata and no reverse conversion; `remove NAME` applies active safeguards (refuse
-active/last, archive the file). Internal mode/path stay `fork`.
+**Q13 local-copy lifetime.** Public command/internal mode `clone`; storage is `.pi/manifold/profiles/NAME.json`.
+A clone is a full independent local copy with no origin metadata/reverse conversion;
+`remove NAME` refuses active/last and archives. Offline cutover (executed here; see acceptance ledger):
+no journal/live attempt; move `fork/` to `profiles/` byte-for-byte and rewrite pointer
+`"mode":"fork"` to `"clone"`, preserving DB/history; no copy, alias or new subsystem.
 
 **Q14 cache bound.** Owner ACCEPTED: explicit gc runs under operator.lock. GC roots
 are blobs referenced by the current lock and by a pending journal; journal-referenced

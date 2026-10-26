@@ -23,7 +23,7 @@ export function createTeam(host: OrgCore, actor: string, request: CreateTeam) {
   return host.mutate(actor, request, () => host.requireCreate(actor, request.template), () => {
       const template = resolveTemplate(host.teamsBlueprint!, request.template)
       validateTeamMembers(template, request.members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-      const count = Number((host.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
+      const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
       requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
       const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
       requireThat(!host.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
@@ -182,7 +182,7 @@ export function proposeTeam(host: OrgCore, actor: string, request: Extract<Reque
   return host.mutate(actor, request, () => host.requireCreate(actor, request.template), () => {
       const template = resolveTemplate(host.teamsBlueprint!, request.template)
       validateTeamMembers(template, request.members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-      const count = Number((host.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
+      const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
       requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
       requireThat(!host.database.get("SELECT id FROM teams WHERE state='proposed' AND template=?", request.template
         ), 'LIMIT', 'A creation intent is already proposed for this template.')

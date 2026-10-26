@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { LaunchError } from '../src/errors.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
@@ -47,8 +46,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker2', role: 'worker', team: 'main' },
     { id: 'worker3', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint(realpathSync(f.root))));
+  f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
 }
 const roster = [

@@ -13,26 +13,30 @@ Pi 0.86.1/Node 24.9.0/SQLite 3.50.4: isolated bundled-jiti transaction/constrain
 probe passed, experimental warning retained. This is not live Pi/NATS acceptance.
 
 Import/factory registration opens no state/network. `--manifold-agent <Id>` enables
-a trusted project's `.pi/manifold/config.json` on session_start. No flag means
+a trusted project's `.pi/manifold/project.json` on session_start. No flag means
 inactive. Idempotent shutdown closes only owned timer/client/binding. No models,
 panes or brokers are launched. Crash bindings stay blocked until a trusted operator
 reconciles the exact old attempt; no timeout/heartbeat grants takeover.
-An optional host-only `--manifold-root <path>` selects the canonical manifest owner
+An optional host-only `--manifold-root <path>` selects the canonical project owner
 without changing Pi's cwd. Peer/tool input cannot select or change it. Operator
 approval covers that selected project, not arbitrary peer-suggested directories.
 
-Strict version-1 manifest (communication subset, not the full future manifest):
-- `version:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).
+`.pi/manifold/project.json` is the only runtime configuration entry. It is either
+an inline compact profile with `projectId`, or a strict catalog
+`{format:1,projectId,active,profiles}` whose active profile supplies the compact
+fields. Absent project.json fails closed; `config.json` and `teams.json` are never
+read as fallback. See [USAGE.md](../USAGE.md) for examples.
+
+Inline compact fields (catalog profiles use the same fields without `projectId`):
+- `format:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).
 - `roles`: 1..64 Id keys, values `{sendTo:[]}` (default deny, <=64 routes); each
   route is `{role:Id,scope:"same-team"|"project"}`.
 - `teamIds`: 1..64 distinct Ids (the declared team catalog). `agents`: 1..256
   distinct `{id:Id,role:Id,team:Id,parentId?:Id}`; references resolve, cycles reject.
-- `teams`: `false` (default), `true`, or a non-empty path string of at most 4096
-  characters. `false` reads no teams file and denies every organization mutation;
-  `true` reads `.pi/manifold/teams.json`; a string reads that path under the same
-  canonical-root and symlink rules. A selected but missing or invalid file fails
-  closed with `INVALID_REQUEST`.
-- `maxActiveAttempts`: integer 1..64, default 8. No logical creation operation.
+- `teams`: optional compact team object (`templates`, optional `taskKinds`, `caps`,
+  `permissions`, `launchProfiles`, `deadlines`). Omitting it means communication
+  only and denies every organization mutation; presence enables team management.
+- `maxActiveAttempts`: integer 1..256, default 8. No logical creation operation.
 - `connection`: `{serversEnv:EnvName,auth:...}` with exactly
   `{mode:"none"}`, `{mode:"token",tokenEnv:EnvName}` or
   `{mode:"creds",fileEnv:EnvName}`. Only environment names are tracked.

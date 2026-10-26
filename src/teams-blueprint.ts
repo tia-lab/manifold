@@ -1,9 +1,7 @@
-import { lstatSync, readFileSync } from 'node:fs'
-import { teamsBlueprintFile, digest, safePath } from './policy.ts'
+import { digest } from './policy.ts'
 import type { Manifest } from './types/policy.ts'
 import { ManifoldError, requireThat } from './errors.ts'
 import { TeamsBlueprintSchema } from './types/org.ts'
-import { validateLaunchProfiles } from './herdr.ts'
 import type {
 	TeamsBlueprint,
 	Bounds,
@@ -14,7 +12,6 @@ import type {
 	Topology
 } from './types/org.ts'
 
-const MAX_BYTES = 131072
 const MAX_DEPTH = 3
 const memo = new WeakMap<TeamsBlueprint, Map<string, ResolvedTemplate>>()
 
@@ -217,27 +214,6 @@ export function validateTeamsBlueprintPolicy(
 			'INVALID_REQUEST',
 			'Blueprint permission references an undeclared project role.'
 		)
-}
-export function loadTeamsBlueprint(
-	root: string,
-	teams: boolean | string
-): TeamsBlueprint | undefined {
-	if (teams === false) return undefined
-	const file = teams === true ? teamsBlueprintFile(root) : safePath(root, teams)
-	const stats = lstatSync(file, { throwIfNoEntry: false })
-	requireThat(
-		stats !== undefined && stats.isFile() && stats.size <= MAX_BYTES,
-		'INVALID_REQUEST',
-		'Blueprint must be a regular file of at most 128 KiB.'
-	)
-	try {
-		const teamsBlueprint = validateTeamsBlueprint(JSON.parse(readFileSync(file, 'utf8')))
-		validateLaunchProfiles(root, teamsBlueprint)
-		return teamsBlueprint
-	} catch (error) {
-		if (error instanceof ManifoldError) throw error
-		throw new ManifoldError('INVALID_REQUEST', 'Invalid owner blueprint.')
-	}
 }
 export function teamsBlueprintDigest(teamsBlueprint: TeamsBlueprint | undefined): string {
 	return teamsBlueprint ? digest(teamsBlueprint) : ''

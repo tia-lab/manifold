@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Id } from '../types/policy.ts'
 import type { Manifest } from '../types/policy.ts'
+import { InlineProjectSchema } from '../types/profile.ts'
 import type { TeamsBlueprint } from '../types/org.ts'
 import { PROFILE_LIMIT_BYTES } from './cache.ts'
 import { createLoader } from './load.ts'
@@ -162,11 +163,11 @@ const UrlUseSchema = z.strictObject({
 	source: UrlSourceSchema,
 	version: UrlVersionSchema
 })
-const ForkProfileSchema = z.strictObject({ mode: z.literal('fork') })
+const CloneProfileSchema = z.strictObject({ mode: z.literal('clone') })
 const ProfileEntrySchema = z.union([
 	GitUseSchema,
 	UrlUseSchema,
-	ForkProfileSchema
+	CloneProfileSchema
 ])
 export const PointerSchema = z.strictObject({
 	format: z.literal(1),
@@ -179,6 +180,7 @@ export const PointerSchema = z.strictObject({
 			'1..32 profiles required.'
 		)
 })
+export const ProjectFileSchema = z.union([InlineProjectSchema, PointerSchema])
 const ResolvedSchema = z.strictObject({
 	commit: z
 		.string()
@@ -221,16 +223,18 @@ export type JsonValue =
 	| { [key: string]: JsonValue }
 export type ProfileSource = z.infer<typeof SourceSchema>
 export type ProfilePointer = z.infer<typeof PointerSchema>
+export type ProjectFile = z.infer<typeof ProjectFileSchema>
 export type LockEntry = z.infer<typeof LockEntrySchema>
 export type ProfileLock = z.infer<typeof ProfileLockSchema>
 
 export interface LoaderSchemas {
+	ProjectSchema: z.ZodType<ProjectFile>
 	PointerSchema: z.ZodType<ProfilePointer>
 	ProfileLockSchema: z.ZodType<ProfileLock>
 }
 
 export interface LoadedConfiguration {
-	mode: 'legacy' | 'profile'
+	mode: 'inline' | 'profile'
 	manifest: Manifest
 	teams: TeamsBlueprint | undefined
 	policyDigest: string
@@ -242,6 +246,7 @@ export interface LoadedConfiguration {
 }
 
 export const loadActiveConfiguration = createLoader({
+	ProjectSchema: ProjectFileSchema,
 	PointerSchema,
 	ProfileLockSchema
 })

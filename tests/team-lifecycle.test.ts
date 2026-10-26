@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { OrgMutationEnvelopeSchema, TeamPageSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
@@ -40,8 +38,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  f.setTeams(teamsBlueprint());
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
@@ -156,6 +153,63 @@ test('drain blocks dispatch and retire requires zero active assignments and owne
     op: 'team.drain', requestId: 'retire-owner', team: created.id,
   }), { code: 'CONFLICT' });
 });
+
+for (const terminal of ['retired', 'archived'] as const) {
+  for (const operation of ['team.create', 'team.propose', 'dispatch'] as const) {
+    test(`${operation}: ${terminal} teams release capacity and retain history`, t => {
+      const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+      const previous = ['first', 'second'].map(name => {
+        const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+          op: 'team.create', requestId: 'capacity-' + name, template: 'pipeline', members, reason: 'capacity test',
+        })).result.team!;
+        store.execute(owner, { op: 'team.drain', requestId: 'drain-' + name, team: created.id });
+        store.execute(owner, { op: 'team.retire', requestId: 'retire-' + name, team: created.id });
+        // Archive is a persisted terminal state with no public transition command yet.
+        if (terminal === 'archived') store.database.run(
+          "UPDATE teams SET state='archived',archived_at=? WHERE id=?", Date.now(), created.id);
+        return { id: created.id, history: store.database.all('SELECT * FROM teams_history WHERE team=? ORDER BY seq', created.id),
+          members: store.database.all('SELECT * FROM team_members WHERE team=? ORDER BY agent', created.id) };
+      });
+      let request;
+      if (operation === 'dispatch') {
+        const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+          op: 'task.create', requestId: 'capacity-task', feature: 'capacity', kind: 'implement', body: 'new work',
+        })).result.task!;
+        request = { op: operation, requestId: 'replacement', task: task.id, goal: 'work', acceptance: 'tests' };
+      } else {
+        request = { op: operation, requestId: 'replacement', template: 'pipeline', members, reason: 'replace retired team' };
+      }
+      const replacement = OrgMutationEnvelopeSchema.parse(store.execute(owner, request)).result;
+      assert.equal(store.database.get('SELECT state FROM teams WHERE id=?', replacement.id)!.state,
+        operation === 'team.create' ? 'active' : 'proposed');
+      for (const old of previous) {
+        assert.equal(store.database.get('SELECT state FROM teams WHERE id=?', old.id)!.state, terminal);
+        assert.deepEqual(store.database.all('SELECT * FROM teams_history WHERE team=? ORDER BY seq', old.id), old.history);
+        assert.deepEqual(store.database.all('SELECT * FROM team_members WHERE team=? ORDER BY agent', old.id), old.members);
+      }
+      assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items.length, 3);
+      store.execute(owner, { op: 'team.create', requestId: 'fill-slot', template: 'idle', members, reason: 'fill remaining slot' });
+      assert.throws(() => store.execute(owner, {
+        op: 'team.create', requestId: 'over-cap', template: 'idle', members, reason: 'still bounded',
+      }), { code: 'LIMIT' });
+    });
+  }
+}
+
+for (const state of ['proposed', 'forming', 'active', 'draining'] as const) {
+  test(`${state} teams still consume capacity`, t => {
+    const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+    for (const name of ['first', 'second']) {
+      const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+        op: 'team.create', requestId: name, template: 'pipeline', members, reason: 'capacity fixture',
+      })).result.team!;
+      store.database.run('UPDATE teams SET state=? WHERE id=?', state, created.id);
+    }
+    for (const op of ['team.create', 'team.propose'] as const) assert.throws(() => store.execute(owner, {
+      op, requestId: 'blocked-' + op.replace('.', '-'), template: 'idle', members, reason: 'still bounded',
+    }), { code: 'LIMIT' });
+  });
+}
 
 test('idle retire policy is explicit, not automatic, and still needs zero active work', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');

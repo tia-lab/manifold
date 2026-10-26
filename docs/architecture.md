@@ -84,14 +84,25 @@ Do not add interfaces/factories just to hide a single concrete implementation.
 ```text
 .pi/
   manifold/
-    config.json                  tracked project organization and skill references
-    teams.json                   tracked organization blueprint (loaded only when enabled)
+    project.json                 tracked runtime config (inline or profile catalog)
+    profiles/NAME.json           tracked editable clone profiles (catalog form)
+    lock.json                    tracked generated pins for fetched use profiles
+    cache/                       ignored content-addressed cache and rollback
+    journal.json                 ignored transient operation journal
+    operator.lock                ignored transient command lock
     state/manifold.sqlite        ignored durable runtime state (+ WAL/SHM)
+    sessions/<agentId>/          ignored launcher-owned session transcripts
   skills/<project>/SKILL.md       tracked project-specific instructions
 docs/project/
   README.md                      project context or existing equivalent
   features/<feature-id>.md        canonical product requirements/decisions
 ```
+
+`.pi/manifold/project.json` is the only runtime configuration entry. Its inline
+form holds the compact profile fields plus `projectId`; its catalog form holds
+`projectId`, `active` and named `profiles`. `.pi/manifold/config.json` and
+`.pi/manifold/teams.json` are not read and have no fallback role. See
+[USAGE.md](../USAGE.md) for examples and command boundaries.
 
 The common extension and shared Manifold skill should be distributable as one Pi
 package. A local `.pi/extensions/manifold.ts` entry point is an alternative during

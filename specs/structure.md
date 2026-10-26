@@ -7,14 +7,19 @@ not empty files to create now. An adopter owns real policy/feature documents.
 manifold/
   AGENTS.md                         scope/conduct
   README.md                         product/install/use/current evidence
+  USAGE.md                          short configuration/command/reload guide
   .gitignore                        dependencies/private runtime material
   package.json                      Pi resources and pinned dependencies
   package-lock.json                 reproducible dependency graph
   tsconfig.json                     strict TypeScript/Node configuration
   .pi/
     skills/manifold-onboard/SKILL.md continuation guide (historical evidence)
-    manifold/config.json            [adopter-owned] project identity/routing/agents
-    manifold/teams.json             [adopter-owned] templates/topologies/caps/org permissions
+    manifold/project.json           [adopter-owned] sole runtime config: inline profile or profile catalog
+    manifold/profiles/NAME.json     [adopter-owned] editable clone profiles (catalog form)
+    manifold/lock.json              [generated, tracked] pins for fetched use profiles
+    manifold/cache/                 [ignored] content-addressed cache and rollback material
+    manifold/journal.json           [ignored] transient catalog operation journal
+    manifold/operator.lock          [ignored] transient command serialization lock
     manifold/state/manifold.sqlite  [ignored] canonical SQLite v2 (+ WAL/SHM)
     manifold/sessions/<agentId>/    [ignored] launcher-owned Pi session transcripts
     manifold/experiments/<run>/     [ignored] isolated communication test inputs/state
@@ -47,6 +52,17 @@ manifold/
     panes.ts                        pure 2x2 pane/tab layout planning (reuse/split/next-tab label)
     herdr.ts                        owner launch-profile validation, identity-bound command construction with per-agent sessions under .pi/manifold/sessions, default launcher, Herdr pane provider and terminator
     errors.ts                       safe error classification
+    loader/
+      index.ts                      strict project.json/pointer+lock schemas and public loader contract
+      load.ts                       offline inline/catalog loading, journal and digest guards
+      schema.ts                     compact-profile validation
+      expand.ts                     compact profile -> Manifest + optional TeamsBlueprint
+      cache.ts                      content-addressed profile cache, checksums and capacity
+      paths.ts                      safe regular-file reads, private dirs, atomic writes
+      lock.ts                       operator lock acquire/break/release
+      source-git.ts                 bounded Git source fetch and pinning
+      source-url.ts                 HTTPS source fetch with redirect/size bounds
+      commands/                     /manifold-profile catalog, journal, status and gc commands
     storage/
       schema.ts                     SQLite v1 base + additive v2 organization/expectation/launch/provisioning DDL
       database.ts                   open/close/transactions/statements, metadata diagnostics and operator policy rebind
@@ -72,8 +88,7 @@ manifold/
     features.ts                     [later] feature revision/owner authority
   skills/manifold/SKILL.md           shared tool use/security semantics
   skills/manifold-organizer/SKILL.md guided staffing/lifecycle conduct
-  examples/communication.config.json non-secret illustrative policy
-  examples/communication.teams.json non-secret illustrative organization
+  examples/<name>/project.json      non-secret schema-valid fixtures (inline or catalog)
   scripts/
     check.ts                        host-SDK type/size/layout checks
     bench.ts                        repeatable durable communication timings
@@ -98,6 +113,14 @@ manifold/
     activation-recovery.test.ts     mismatch diagnostics, activation self-heal, operator release
     helpers.ts                      test-owned temporary project fixtures
     concurrency.test.ts             separate storage-process contention
+    profile-load.test.ts            inline/catalog loading, lock, cache and journal guards
+    profile-commands.test.ts        profile catalog, clone, journal, gc and rebind commands
+    profile-cache.test.ts           cache/path safety, checksums, atomic writes and modes
+    profile-journal.test.ts         catalog transaction/recovery paths
+    profile-guard.test.ts           Store/Org digests and stale-policy boundaries
+    profile-binding.test.ts         command registration and live-binding refusal
+    profile-source-git.test.ts      Git source fetch/pin/refusal behavior
+    profile-source-url.test.ts      HTTPS source fetch/redirect/size behavior
     workers/storage.ts              storage-only process probe
 ```
 

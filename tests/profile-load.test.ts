@@ -66,18 +66,9 @@ function withTeams(): Record<string, unknown> {
   });
 }
 
-function legacyConfig(projectId = 'legacy_project'): Record<string, unknown> {
-  return {
-    version: 1,
-    projectId,
-    humanFacingRole: 'lead',
-    roles: { lead: { sendTo: [] } },
-    teams: false,
-    teamIds: ['main'],
-    agents: [{ id: 'lead', role: 'lead', team: 'main' }],
-    maxActiveAttempts: 8,
-    connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
-  };
+function writeInline(root: string, profile: Record<string, unknown>,
+  projectId = 'inline_project'): void {
+  writeJson(root, '.pi/manifold/project.json', { ...profile, projectId });
 }
 
 function writeUse(root: string, name: string, profile: Record<string, unknown>,
@@ -102,45 +93,93 @@ function writeUse(root: string, name: string, profile: Record<string, unknown>,
   return { sha, bytes };
 }
 
-function writeFork(root: string, name: string, profile: Record<string, unknown>,
+function writeClone(root: string, name: string, profile: Record<string, unknown>,
   projectId = 'profile_project'): { sha: string; bytes: Buffer } {
   const bytes = Buffer.from(JSON.stringify(profile), 'utf8');
-  writeBytes(root, '.pi/manifold/fork/' + name + '.json', bytes);
+  writeBytes(root, '.pi/manifold/profiles/' + name + '.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId, active: name,
-    profiles: { [name]: { mode: 'fork' } },
+    profiles: { [name]: { mode: 'clone' } },
   });
   return { sha: sha256(bytes), bytes };
 }
 
-test('absent pointer preserves legacy loading and returns digests', t => {
+test('inline project.json loads communication-only without a catalog', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', legacyConfig());
+  writeInline(root, compactProfile());
   const loaded = loadActiveConfiguration(root);
-  assert.equal(loaded.mode, 'legacy');
+  assert.equal(loaded.mode, 'inline');
   assert.equal(loaded.active, null);
   assert.equal(loaded.pointer, null);
   assert.equal(loaded.lockEntry, null);
-  assert.equal(loaded.manifest.projectId, 'legacy_project');
-  assert.equal(loaded.manifest.teams, false);
+  assert.equal(loaded.manifest.projectId, 'inline_project');
+  assert.equal('teams' in loaded.manifest, false);
   assert.equal(loaded.teams, undefined);
   assert.equal(loaded.policyDigest, digest(loaded.manifest));
   assert.equal(loaded.blueprintDigest, '');
-  assert.equal(loaded.sourceDigest, digest({ policy: loaded.policyDigest, blueprint: loaded.blueprintDigest }));
 });
 
-test('pointer wins over legacy and injected projectId controls the manifest', t => {
+test('inline project.json expands an optional teams object', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', legacyConfig('legacy_project'));
+  writeInline(root, withTeams());
+  const loaded = loadActiveConfiguration(root);
+  assert.equal(loaded.mode, 'inline');
+  assert.ok(loaded.teams);
+  assert.equal(loaded.teams!.taskKinds.task!.template, 'main');
+  assert.equal(loaded.blueprintDigest, teamsBlueprintDigest(loaded.teams));
+});
+
+test('missing project.json refuses even when legacy config and teams exist', t => {
+  const root = tempRoot(t);
+  writeJson(root, '.pi/manifold/config.json', { version: 1, projectId: 'legacy_project' });
+  writeJson(root, '.pi/manifold/teams.json', { version: 1 });
+  assert.throws(() => loadActiveConfiguration(root), { code: 'STORAGE_UNAVAILABLE' });
+  assert.throws(() => loadActiveConfiguration(root), /project\.json/);
+});
+
+test('inline project.json never reads legacy files for identity or teams', t => {
+  const root = tempRoot(t);
+  writeJson(root, '.pi/manifold/config.json', { projectId: 'legacy_project', teams: true });
+  writeJson(root, '.pi/manifold/teams.json', { templates: {} });
+  writeInline(root, compactProfile({ maxActiveAttempts: 6 }), 'inline_project');
+  const loaded = loadActiveConfiguration(root);
+  assert.equal(loaded.manifest.projectId, 'inline_project');
+  assert.equal(loaded.manifest.maxActiveAttempts, 6);
+  assert.equal(loaded.teams, undefined);
+});
+
+test('reference form still loads while legacy files are present but ignored', t => {
+  const root = tempRoot(t);
+  writeJson(root, '.pi/manifold/config.json', { projectId: 'legacy_project' });
+  writeJson(root, '.pi/manifold/teams.json', { templates: {} });
   writeUse(root, 'eng', compactProfile(), 'pointer_project');
   const loaded = loadActiveConfiguration(root);
   assert.equal(loaded.mode, 'profile');
   assert.equal(loaded.active, 'eng');
   assert.equal(loaded.manifest.projectId, 'pointer_project');
-  assert.equal(loaded.manifest.teams, false);
   assert.equal(loaded.teams, undefined);
   assert.equal(loaded.pointer!.projectId, 'pointer_project');
   assert.equal(loaded.lockEntry!.resolved.sha256, loaded.sourceDigest);
+});
+
+test('mixed or malformed project.json shapes are refused', t => {
+  const mixedInline = tempRoot(t);
+  writeJson(mixedInline, '.pi/manifold/project.json', {
+    ...compactProfile(), projectId: 'mixed_project',
+    active: 'eng', profiles: { eng: { mode: 'clone' } },
+  });
+  assert.throws(() => loadActiveConfiguration(mixedInline), { code: 'INVALID_REQUEST' });
+
+  const mixedReference = tempRoot(t);
+  writeJson(mixedReference, '.pi/manifold/project.json', {
+    format: 1, projectId: 'mixed_project', active: 'eng',
+    profiles: { eng: { mode: 'clone' } }, agents: [],
+  });
+  assert.throws(() => loadActiveConfiguration(mixedReference), { code: 'INVALID_REQUEST' });
+
+  const badTeams = tempRoot(t);
+  writeInline(badTeams, compactProfile({ teams: true }));
+  assert.throws(() => loadActiveConfiguration(badTeams), { code: 'INVALID_REQUEST' });
 });
 
 test('use profile loads verified cache bytes and returns expanded digests', t => {
@@ -160,7 +199,7 @@ test('supplied teams expands to TeamsBlueprint while Manifest.teams stays false'
   const root = tempRoot(t);
   writeUse(root, 'eng', withTeams());
   const loaded = loadActiveConfiguration(root);
-  assert.equal(loaded.manifest.teams, false);
+  assert.equal('teams' in loaded.manifest, false);
   assert.ok(loaded.teams);
   assert.deepEqual(Object.keys(loaded.teams!.templates), ['main']);
   assert.equal(loaded.teams!.taskKinds.task!.template, 'main');
@@ -168,9 +207,9 @@ test('supplied teams expands to TeamsBlueprint while Manifest.teams stays false'
   assert.notEqual(loaded.blueprintDigest, '');
 });
 
-test('fork profile loads and detects local edits through digest changes', t => {
+test('clone profile loads and detects local edits through digest changes', t => {
   const root = tempRoot(t);
-  const first = writeFork(root, 'local', compactProfile({ maxActiveAttempts: 6 }));
+  const first = writeClone(root, 'local', compactProfile({ maxActiveAttempts: 6 }));
   const loadedFirst = loadActiveConfiguration(root);
   assert.equal(loadedFirst.mode, 'profile');
   assert.equal(loadedFirst.active, 'local');
@@ -178,18 +217,27 @@ test('fork profile loads and detects local edits through digest changes', t => {
   assert.equal(loadedFirst.sourceDigest, first.sha);
   assert.equal(loadedFirst.manifest.maxActiveAttempts, 6);
 
-  const second = writeFork(root, 'local', compactProfile({ maxActiveAttempts: 7 }));
+  const second = writeClone(root, 'local', compactProfile({ maxActiveAttempts: 7 }));
   const loadedSecond = loadActiveConfiguration(root);
   assert.equal(loadedSecond.manifest.maxActiveAttempts, 7);
   assert.equal(loadedSecond.sourceDigest, second.sha);
   assert.notEqual(loadedSecond.policyDigest, loadedFirst.policyDigest);
 });
 
-test('all-fork catalog accepts an empty lock while a missing use entry refuses', t => {
-  const allFork = tempRoot(t);
-  writeFork(allFork, 'local', compactProfile());
-  writeJson(allFork, '.pi/manifold/lock.json', { format: 1, profiles: {} });
-  assert.equal(loadActiveConfiguration(allFork).active, 'local');
+test('legacy fork pointer mode is refused rather than aliased', t => {
+  const root = tempRoot(t);
+  writeJson(root, '.pi/manifold/project.json', {
+    format: 1, projectId: 'profile_project', active: 'local',
+    profiles: { local: { mode: 'fork' } },
+  });
+  assert.throws(() => loadActiveConfiguration(root), { code: 'INVALID_REQUEST' });
+});
+
+test('all-clone catalog accepts an empty lock while a missing use entry refuses', t => {
+  const allClone = tempRoot(t);
+  writeClone(allClone, 'local', compactProfile());
+  writeJson(allClone, '.pi/manifold/lock.json', { format: 1, profiles: {} });
+  assert.equal(loadActiveConfiguration(allClone).active, 'local');
 
   const missingUse = tempRoot(t);
   writeUse(missingUse, 'eng', compactProfile());
@@ -373,9 +421,9 @@ test('pointer/lock disagreement and stray lock entries are refused', t => {
   writeJson(stray, '.pi/manifold/lock.json', strayLock);
   assert.throws(() => loadActiveConfiguration(stray), { code: 'STORAGE_UNAVAILABLE' });
 
-  const forkLock = tempRoot(t);
-  writeFork(forkLock, 'local', compactProfile());
-  writeJson(forkLock, '.pi/manifold/lock.json', {
+  const cloneLock = tempRoot(t);
+  writeClone(cloneLock, 'local', compactProfile());
+  writeJson(cloneLock, '.pi/manifold/lock.json', {
     format: 1,
     profiles: { local: {
       source: SOURCE, version: 'v1',
@@ -383,7 +431,7 @@ test('pointer/lock disagreement and stray lock entries are refused', t => {
       fetchedAt: 1,
     } },
   });
-  assert.throws(() => loadActiveConfiguration(forkLock), { code: 'CONFLICT' });
+  assert.throws(() => loadActiveConfiguration(cloneLock), { code: 'CONFLICT' });
 });
 
 test('journal affectsActive true blocks with recover guidance; false is ignored', t => {

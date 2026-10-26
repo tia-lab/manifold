@@ -1,12 +1,13 @@
 import type { ZodType } from 'zod';
 import { ManifoldError, requireThat } from '../errors.ts';
-import { digest, loadPolicy, projectRoot } from '../policy.ts';
-import { loadTeamsBlueprint, teamsBlueprintDigest, validateTeamsBlueprintPolicy } from '../teams-blueprint.ts';
+import { digest, projectRoot } from '../policy.ts';
+import { teamsBlueprintDigest } from '../teams-blueprint.ts';
+import type { InlineProject } from '../types/profile.ts';
 import type { ErrorCode } from '../types/protocol.ts';
 import { PROFILE_LIMIT_BYTES, readCachedProfile, sha256Hex } from './cache.ts';
 import { expandProfile } from './expand.ts';
 import type {
-  JsonValue, LoadedConfiguration, LoaderSchemas, LockEntry, ProfileLock, ProfilePointer,
+  JsonValue, LoadedConfiguration, LoaderSchemas, LockEntry, ProfileLock, ProfilePointer, ProjectFile,
 } from './index.ts';
 import { readOptionalRegularFile } from './paths.ts';
 import { validateProfile } from './schema.ts';
@@ -14,7 +15,7 @@ import { validateProfile } from './schema.ts';
 const POINTER_PATH = '.pi/manifold/project.json';
 const LOCK_PATH = '.pi/manifold/lock.json';
 const JOURNAL_PATH = '.pi/manifold/journal.json';
-const FORK_DIR = '.pi/manifold/fork';
+const CLONE_DIR = '.pi/manifold/profiles';
 const POINTER_LIMIT = 64 * 1024;
 const LOCK_LIMIT = 128 * 1024;
 const JOURNAL_LIMIT = 512 * 1024;
@@ -34,11 +35,14 @@ function parseSchema<T>(schema: ZodType<T>, value: JsonValue, code: ErrorCode, l
   return parsed.data;
 }
 
-function readPointer(root: string, schemas: LoaderSchemas): ProfilePointer | null {
+function readProject(root: string, schemas: LoaderSchemas): { value: ProjectFile; bytes: Buffer } | null {
   const bytes = readOptionalRegularFile(root, POINTER_PATH, POINTER_LIMIT);
   if (!bytes) return null;
-  return parseSchema(schemas.PointerSchema, parseJson(bytes, 'INVALID_REQUEST', 'Profile pointer'),
-    'INVALID_REQUEST', 'Invalid profile pointer');
+  return {
+    value: parseSchema(schemas.ProjectSchema, parseJson(bytes, 'INVALID_REQUEST', 'project.json'),
+      'INVALID_REQUEST', 'Invalid project.json'),
+    bytes,
+  };
 }
 
 function readLock(root: string, schemas: LoaderSchemas): ProfileLock | null {
@@ -80,11 +84,11 @@ function readJournalState(root: string): { present: boolean; affectsActive: bool
   return { present: true, affectsActive: false };
 }
 
-function readForkProfile(root: string, name: string): Buffer {
-  const bytes = readOptionalRegularFile(root, FORK_DIR + '/' + name + '.json',
+function readCloneProfile(root: string, name: string): Buffer {
+  const bytes = readOptionalRegularFile(root, CLONE_DIR + '/' + name + '.json',
     PROFILE_LIMIT_BYTES);
   requireThat(bytes, 'STORAGE_UNAVAILABLE',
-    'Fork profile is missing; restore it or switch profiles.');
+    'Clone profile is missing; restore it or switch profiles.');
   return bytes;
 }
 
@@ -108,9 +112,9 @@ function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null
   if (allowInactiveInconsistency) {
     const entry = Object.hasOwn(pointer.profiles, active) ? pointer.profiles[active] : undefined;
     requireThat(entry, 'STORAGE_UNAVAILABLE', 'Active profile ' + active + ' is missing from the pointer.');
-    if (entry.mode === 'fork') {
+    if (entry.mode === 'clone') {
       requireThat(!Object.hasOwn(lockProfiles, active), 'CONFLICT',
-        'Active fork profile ' + active + ' must not have a lock entry.');
+        'Active clone profile ' + active + ' must not have a lock entry.');
     } else {
       const lockEntry = Object.hasOwn(lockProfiles, active) ? lockProfiles[active] : undefined;
       assertUseEntry(active, entry, lockEntry);
@@ -118,9 +122,9 @@ function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null
     return;
   }
   for (const [name, entry] of Object.entries(pointer.profiles)) {
-    if (entry.mode === 'fork') {
+    if (entry.mode === 'clone') {
       requireThat(!Object.hasOwn(lockProfiles, name), 'CONFLICT',
-        'Fork profile ' + name + ' must not have a lock entry.');
+        'Clone profile ' + name + ' must not have a lock entry.');
     } else {
       const lockEntry = Object.hasOwn(lockProfiles, name) ? lockProfiles[name] : undefined;
       assertUseEntry(name, entry, lockEntry);
@@ -161,8 +165,8 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
   requireThat(entry, 'STORAGE_UNAVAILABLE', 'Active profile ' + active + ' is missing from the pointer.');
   const lock = readLock(root, schemas);
   assertLockConsistency(pointer, lock, active, allowInactiveInconsistency);
-  if (entry.mode === 'fork') {
-    const bytes = readForkProfile(root, active);
+  if (entry.mode === 'clone') {
+    const bytes = readCloneProfile(root, active);
     return expandBytes(root, pointer, active, bytes, sha256Hex(bytes), null);
   }
   const lockEntry = lock && Object.hasOwn(lock.profiles, active) ? lock.profiles[active] : undefined;
@@ -174,19 +178,15 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
   return expandBytes(root, pointer, active, bytes, lockEntry.resolved.sha256, lockEntry);
 }
 
-function loadLegacy(root: string): LoadedConfiguration {
-  const manifest = loadPolicy(root);
-  const teams = loadTeamsBlueprint(root, manifest.teams);
-  if (teams) validateTeamsBlueprintPolicy(teams, manifest);
-  const policyDigest = digest(manifest);
-  const blueprintDigest = teamsBlueprintDigest(teams);
+function loadInline(root: string, profile: InlineProject, bytes: Buffer): LoadedConfiguration {
+  const expanded = expandProfile(profile, profile.projectId, root);
   return {
-    mode: 'legacy',
-    manifest,
-    teams,
-    policyDigest,
-    blueprintDigest,
-    sourceDigest: digest({ policy: policyDigest, blueprint: blueprintDigest }),
+    mode: 'inline',
+    manifest: expanded.manifest,
+    teams: expanded.teams,
+    policyDigest: digest(expanded.manifest),
+    blueprintDigest: teamsBlueprintDigest(expanded.teams),
+    sourceDigest: sha256Hex(bytes),
     pointer: null,
     lockEntry: null,
     active: null,
@@ -197,9 +197,14 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
   return rootInput => {
     const root = projectRoot(rootInput);
     const journal = readJournalState(root);
-    const pointer = readPointer(root, schemas);
-    return pointer
-      ? loadProfile(root, pointer, schemas, journal.present)
-      : loadLegacy(root);
+    const project = readProject(root, schemas);
+    requireThat(project, 'STORAGE_UNAVAILABLE',
+      '.pi/manifold/project.json is required; provide an inline profile or profile catalog.');
+    if ('profiles' in project.value) {
+      return loadProfile(root, project.value, schemas, journal.present);
+    }
+    requireThat(!journal.present, 'STORAGE_UNAVAILABLE',
+      'A profile journal exists; restore reference project.json and run /manifold-profile recover.');
+    return loadInline(root, project.value, project.bytes);
   };
 }

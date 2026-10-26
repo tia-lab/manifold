@@ -4,10 +4,10 @@ import { Id } from '../../types/policy.ts';
 import type { ProfileLock, ProfilePointer, ProfileSource } from '../index.ts';
 import { profileCachePath, readCachedProfile, sha256Hex } from '../cache.ts';
 import { expandProfile } from '../expand.ts';
-import { forkPath, readFork } from './state.ts';
-import type { ForkBody } from './state.ts';
+import { clonePath, readClone } from './state.ts';
+import type { CloneBody } from './state.ts';
 import {
-	dbFor, fetchSource, forkTarget, journal, lockEntry, newLock, parseProfile, rebind,
+	dbFor, cloneTarget, fetchSource, journal, lockEntry, newLock, parseProfile, rebind,
 	targetOf, transaction, useEntry, useEntryTarget, useTarget, withProfile, withoutLock, withoutProfile,
 } from './shared.ts';
 import type { ProfileCommandContext, ProfileCommandResult } from './shared.ts';
@@ -241,7 +241,7 @@ export async function switchCommand(
 	const target =
 		mode === 'use'
 			? useTarget(root, pointer, lock, name)
-			: forkTarget(root, pointer, name)
+			: cloneTarget(root, pointer, name)
 	const database = dbFor(root, pointer)
 	const toPointer = { ...pointer, active: name }
 	const entry = journal(
@@ -280,7 +280,7 @@ export async function cloneCommand(
 		'Profile ' + name + ' is not a use profile.'
 	)
 	const target = useTarget(root, pointer, lock, name)
-	const path = forkPath(root, name)
+	const path = clonePath(root, name)
 	requireThat(
 		!existsSync(path),
 		'CONFLICT',
@@ -288,10 +288,10 @@ export async function cloneCommand(
 	)
 	const database = dbFor(root, pointer)
 	const active = pointer.active === name
-	const toPointer = withProfile(pointer, name, { mode: 'fork' })
+	const toPointer = withProfile(pointer, name, { mode: 'clone' })
 	const toLock = withoutLock(lock, name)
-	const fork: ForkBody = {
-		path: '.pi/manifold/fork/' + name + '.json',
+	const clone: CloneBody = {
+		path: '.pi/manifold/profiles/' + name + '.json',
 		sha256: target.sourceDigest
 	}
 	const entry = journal(
@@ -302,7 +302,7 @@ export async function cloneCommand(
 		toPointer,
 		toLock,
 		'created',
-		fork,
+		clone,
 		active ? rebind(target.target, database) : rebind(null, null),
 		active
 	)
@@ -313,8 +313,8 @@ export async function cloneCommand(
 		name,
 		mode: 'clone',
 		active: pointer.active,
-		clonePath: fork.path,
-		sha256: fork.sha256,
+		clonePath: clone.path,
+		sha256: clone.sha256,
 		bytes: target.bytes.length,
 		cachePath: profileCachePath(root, target.sourceDigest)
 	}
@@ -340,11 +340,11 @@ export async function removeCommand(
 	)
 	const toPointer = withoutProfile(pointer, name)
 	const toLock = withoutLock(lock, name)
-	let fork: ForkBody | null = null
-	if (profile.mode === 'fork') {
-		const bytes = readFork(root, name)
-		fork = {
-			path: '.pi/manifold/fork/' + name + '.json',
+	let clone: CloneBody | null = null
+	if (profile.mode === 'clone') {
+		const bytes = readClone(root, name)
+		clone = {
+			path: '.pi/manifold/profiles/' + name + '.json',
 			sha256: sha256Hex(bytes)
 		}
 	}
@@ -355,8 +355,8 @@ export async function removeCommand(
 		lock,
 		toPointer,
 		toLock,
-		fork ? 'existing' : 'none',
-		fork,
+		clone ? 'existing' : 'none',
+		clone,
 		rebind(null, null),
 		false
 	)
@@ -366,6 +366,6 @@ export async function removeCommand(
 		command: 'remove',
 		name,
 		removed: true,
-		cloneArchived: Boolean(fork)
+		cloneArchived: Boolean(clone)
 	}
 }

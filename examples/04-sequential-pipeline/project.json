@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "projectId": "seq-pipeline",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": { "sendTo": [{ "role": "designer", "scope": "same-team" }, { "role": "implementer", "scope": "same-team" }, { "role": "reviewer", "scope": "same-team" }] },
+    "designer": { "sendTo": [{ "role": "implementer", "scope": "same-team" }, { "role": "lead", "scope": "same-team" }] },
+    "implementer": { "sendTo": [{ "role": "reviewer", "scope": "same-team" }, { "role": "lead", "scope": "same-team" }] },
+    "reviewer": { "sendTo": [{ "role": "lead", "scope": "same-team" }] }
+  },
+  "teamIds": ["pipeline"],
+  "agents": [
+    { "id": "lead", "role": "lead", "team": "pipeline" },
+    { "id": "design-1", "role": "designer", "team": "pipeline", "parentId": "lead" },
+    { "id": "impl-1", "role": "implementer", "team": "pipeline", "parentId": "lead" },
+    { "id": "rev-1", "role": "reviewer", "team": "pipeline", "parentId": "lead" }
+  ],
+  "maxActiveAttempts": 8,
+  "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } },
+  "teams": {
+    "templates": {
+      "pipeline": {
+        "memberSlots": [{ "role": "designer", "count": 1 }, { "role": "implementer", "count": 1 }, { "role": "reviewer", "count": 1 }],
+        "topology": { "mode": "sequential" },
+        "bounds": { "minMembers": 3, "maxMembers": 3, "maxConcurrentAssignments": 1 },
+        "acceptedTaskKinds": ["pipeline-item"],
+        "retirePolicy": { "mode": "owner" }
+      }
+    },
+    "taskKinds": {
+      "pipeline-item": { "template": "pipeline", "plannerHint": "One item flows design -> implement -> review in strict order." }
+    },
+    "permissions": {
+      "lead": { "mayAssign": true, "mayDispatch": true, "mayCreateTeam": ["pipeline"], "mayScaleTeam": false, "mayRetireTeam": true, "mayProposeTemplate": true },
+      "designer": { "mayAssign": false, "mayDispatch": false, "mayCreateTeam": [], "mayScaleTeam": false, "mayRetireTeam": false, "mayProposeTemplate": false },
+      "implementer": { "mayAssign": false, "mayDispatch": false, "mayCreateTeam": [], "mayScaleTeam": false, "mayRetireTeam": false, "mayProposeTemplate": false },
+      "reviewer": { "mayAssign": false, "mayDispatch": false, "mayCreateTeam": [], "mayScaleTeam": false, "mayRetireTeam": false, "mayProposeTemplate": false }
+    }
+  }
+}

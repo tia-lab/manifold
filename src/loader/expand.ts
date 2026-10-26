@@ -61,7 +61,6 @@ function expandManifest(profile: Profile, projectId: string): Manifest {
 			projectId,
 			humanFacingRole: profile.humanFacingRole,
 			roles: profile.roles,
-			teams: false,
 			teamIds: profile.teamIds,
 			agents: profile.agents,
 			maxActiveAttempts: profile.maxActiveAttempts,

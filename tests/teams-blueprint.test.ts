@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { teamsBlueprintDigest, loadTeamsBlueprint, validateTeamsBlueprint } from '../src/teams-blueprint.ts';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { teamsBlueprintDigest, validateTeamsBlueprint } from '../src/teams-blueprint.ts';
+import { validateProfile } from '../src/loader/schema.ts';
+import { expandProfile } from '../src/loader/expand.ts';
 import { OrgStatusSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
@@ -35,10 +37,6 @@ function teamsBlueprint(): any {
     },
   };
 }
-function write(root: string, value: unknown) {
-  writeFileSync(join(root, '.pi/manifold/teams.json'), JSON.stringify(value));
-}
-
 test('teamsBlueprint is strict, versioned, bounded and defaults caps fail-closed', () => {
   const valid = teamsBlueprint();
   assert.equal(validateTeamsBlueprint(valid).templates.pipeline!.bounds!.maxMembers, 3);
@@ -50,8 +48,10 @@ test('teamsBlueprint is strict, versioned, bounded and defaults caps fail-closed
     maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64,
     maxClaimsPerAssignment: 8, meshMaxRounds: 3,
   });
-  const example = JSON.parse(readFileSync(new URL('../examples/communication.teams.json', import.meta.url), 'utf8'));
-  assert.equal(validateTeamsBlueprint(example).version, 1);
+  const example = JSON.parse(readFileSync(new URL('../examples/02-engineering-workflow/project.json', import.meta.url), 'utf8'));
+  const { projectId, ...compact } = example;
+  const expanded = expandProfile(validateProfile(compact), projectId, resolve(import.meta.dirname, '..'));
+  assert.equal(expanded.teams!.templates.squad!.bounds!.maxMembers, 8);
 });
 
 test('inheritance is delta-only, depth-limited and cannot weaken owner bounds', () => {
@@ -98,15 +98,14 @@ test('teamsBlueprint digest is stored, checked on reads and never silently adopt
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [] };
   f.manifest.agents.push({ id: 'lead1', role: 'lead', team: 'main' });
-  f.manifest.teams = true; f.save();
-  write(f.root, teamsBlueprint());
+  f.setTeams(teamsBlueprint());
   const store = f.open(), binding = store.bind('human', 'h');
   const before = OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' }));
-  assert.equal(before.blueprintDigest, teamsBlueprintDigest(loadTeamsBlueprint(f.root, true)));
+  assert.equal(before.blueprintDigest, teamsBlueprintDigest(validateTeamsBlueprint(teamsBlueprint())));
   assert.equal(store.execute(binding, { op: 'org.blueprint' }).ok, true);
   const changed = teamsBlueprint();
   changed.taskKinds.implement = { template: 'pipeline', plannerHint: 'changed' };
-  write(f.root, changed);
+  f.setTeams(changed);
   assert.throws(() => store.execute(binding, { op: 'org.status' }), { code: 'STALE_POLICY' });
   store.close();
   assert.throws(f.open, { code: 'STALE_POLICY' });
