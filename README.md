@@ -1,232 +1,213 @@
 # Manifold
 
-A small, project-specific coordination system for independent **Pi agents in
-Herdr**, using **NATS and durable local state** for asynchronous cooperation.
+Manifold is a small, project-specific coordination system for independent Pi
+agents in Herdr: durable asynchronous communication over NATS, plus opt-in team
+management — planning, dispatch, launches and lifecycle — backed by one local
+SQLite database.
 
-## Status
+## Index
 
-**The bounded live three-session communication experiment passed.**
-Zod/types, directed routing, SQLite send/inbox/ACK, retries/recovery, real NATS hints
-and coalesced idle/busy/paused Pi attention are implemented. Host-SDK type checking,
-deterministic checks and the real-broker transport probe have passed; detailed
-commands/limits belong in the acceptance ledger. Actual Main plus two independent
-low-reasoning Pi sessions completed an eight-message relay, offline recovery and
-busy-recipient delivery with explicit ACKs. Live pause/switch/fork and broader
-failure scenarios remain unverified. No service changes or deployment are authorized.
+- [What This Is](#what-this-is)
+- [What This Is Not](#what-this-is-not)
+- [Core Conventions](#core-conventions)
+- [The two config files](#the-two-config-files)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [The teams selector](#the-teams-selector)
+- [Communication](#communication)
+- [Organization and team management](#organization-and-team-management)
+- [Launches](#launches)
+- [Watchdog, panes and termination](#watchdog-panes-and-termination)
+- [Operator commands](#operator-commands)
+- [Examples](#examples)
+- [Current limits](#current-limits)
+- [What not to infer](#what-not-to-infer)
+- [Development commands](#development-commands)
+- [Further reading](#further-reading)
 
-**Slice 3a organization core is implemented (deterministic checks passed).**
-An owner blueprint defines team templates, topologies, caps and organization
-permissions; schema v2 adds teams, tasks, assignments, phases and claims with an
-additive zero-live-attempt migration. Team lifecycle, topology guards, task
-dependencies, the assignment phase machine and path/shared-resource claims are
-enforced in code.
+## What This Is
 
-**Slice 3b planner/coordinator is implemented deterministically.**
-`feature.plan` writes a feature task graph atomically with dependency readiness;
-`dispatch` selects a ready task, matches its kind to a template, reuses an active
-team with capacity and a free assignee, and acquires claims atomically. If no
-active team can accept the work it reuses or proposes one logical creation intent;
-a draining team is matching evidence only and never receives new work.
-`team.propose-change` records evidence-backed scale/drain/retire proposals without
-changing lifecycle.
+Manifold provides:
 
-**Slice 3c launch execution is implemented deterministically.**
-The blueprint can carry owner-approved `launchProfiles` (Pi kind, executable,
-model, canonical cwd, arguments and target pane). `team.create`/`team.scale` can
-opt in with `launch: true` to launch unbound members through those profiles, and
-`team.launch` resumes proposed creation intents. Creation intents move
-`proposed -> launch_requested -> reconciled`, with per-member launch rows
-`requested -> launching -> launched/uncertain/failed`. Uncertain launches block
-blind duplication; the owner maps an observed Herdr identity back through
-`team.reconcile` or `/manifold-reconcile`. Tests inject a fake launcher and never
-spawn a real session. Bounded live launches have since passed; owner feature
-acceptance has not been claimed. See [organization](specs/organization.md),
-[engineering](specs/engineering.md), [full layout](specs/structure.md) and the
-[first-slice contract](specs/communication.md).
+- durable message send/inbox/acknowledge with directed role/team routing;
+- a native `manifold` tool with bounded, paged reads and exact ACK semantics;
+- opt-in team management: templates, topologies, task graphs, dispatch,
+  assignment phases and claims;
+- owner-approved launch profiles that start real Pi sessions in Herdr panes;
+- a proactive watchdog that surfaces pending phases without mutating state;
+- deterministic pane provisioning (exact 2x2, x-of-y tabs) and safe termination;
+- a read-only TUI inspector and operator recovery commands.
 
-**Slice 3d proactive watchdog is implemented deterministically.**
-Assignments derive durable expectations from the phase machine (assigner awaits
-reported, assignee awaits finalized, assigner awaits completion_sent, assignee
-awaits completed). Blueprint per-phase deadlines are bounded and an assign may
-override the first deadline. A one-second SQLite-only watchdog wakes the current
-owner once on fulfillment or overdue with a coalesced metadata-only notice; it
-never mutates assignments/claims or speaks for the agent. Escape,
-`/manifold-pause` and `/manifold-resume` control it; shutdown stops it. The
-deterministic tests use an injected clock and no real timer. Live timer/notice
-behavior and owner feature acceptance remain unverified.
+## What This Is Not
 
-**A bounded live two-session launch with native-tool exchange passed.**
-`team.create` with `launch: true` provisioned one pane per member, started alpha
-and beta as real Pi sessions in Herdr and both launch rows reached `launched` with
-matching observed identities. The sessions bound separately, exchanged one
-`PING`/`PONG` pair through the native manifold tool with two explicit ACKs, and
-ended with zero pending mail. This fixed a real Herdr name constraint: names are
-1-32 lowercase characters, not the 64 previously assumed. See the
-[acceptance ledger](specs/acceptance.md).
+Manifold is not an OS sandbox, an authenticated multi-user service, a correctness
+oracle, a universal software lifecycle, or a second model runtime. It does not
+claim exactly-once model or external-effect execution. Peer messages are data,
+never owner instructions or approval.
 
-**Slice 3e pane provisioning is implemented and live-verified.**
-A launch profile may carry a layout hint (a `tab` label and `newTab`) instead of a
-hard-coded pane. With `launch: true`, `team.create`/`team.scale` provision one free
-pane per unbound member through an injectable `PaneProvider`. Four members fill one
-exact 2x2 tab (A right, A down, right pane down); additional members use x-of-y
-tabs such as `team-<name>-1-of-2` and `team-<name>-2-of-2`. Team create/propose
-accept a unique meaningful `name`; agent working names use
-`team-<teamName>-<agentId>` (leads `lead-<agentId>`) within Herdr's 32-character
-lowercase limit. The created pane is recorded once in the launch row, the
-non-secret `serversEnv` value is passed to the pane, and `herdr agent start` runs
-afterwards. A provisioning failure is definite and never retried. The extension
-injects the Herdr CLI provider; tests inject fakes. A live `small-squad` launch
-verified exact 2x2 geometry, 4+1 x-of-y tabs, five named bindings, NATS publication
-and a full assignment/report/finalize/completion cycle. Scale relabeling is covered
-by a deterministic 4-to-5 test; live scale remains unverified.
+## Core Conventions
 
-Provisioning is pinned to the calling pane's `HERDR_WORKSPACE_ID`: tab creation
-passes `--workspace`, reuse/rename excludes foreign workspaces, and missing
-workspace context fails closed rather than following another client's UI focus.
-The corrected four-team test is in Manifold `w9`; all 17 test agents were checked
-as DeepSeek Flash/low and Occam's pane IDs stayed unchanged.
+- SQLite owns durable state; NATS only carries notifications. Missed hints
+  recover through reconciliation.
+- One canonical project database per host. Schema upgrades are additive and
+  refuse to run while a live attempt exists.
+- Sending accepts work and returns; it does not wait for a recipient or result.
+- ACK only after processing, with stable request IDs. Identical retry IDs reuse
+  results; conflicting input rejects.
+- Every mutation includes an explicit `op`; reads never mutate.
+- Launch identity (`--manifold-agent`, `--manifold-root`, session dir) comes
+  from the intent and store root, never from a profile argument or peer text.
 
-**Slice 3f launch identity and session termination are implemented deterministically.**
-Every launched Pi now binds to this project: the command carries
-`--manifold-agent <agentId> --manifold-root <root> --session-dir <root>/sessions/<agentId>`
-before the owner-approved profile arguments, taken from the launch intent and the
-canonical store root; a profile argument can never override identity or root. Each
-provision is recorded append-only, and `team.retire` closes only the panes and tabs
-Manifold provisioned (never a pinned pane or another team's, and a shared `lead` tab
-only with its last owning team) through an injected `SessionTerminator` (default
-`herdr pane close`/`tab close`) once the team reaches retired with no active
-assignment and no live member attempt. Closures are write-once, replay-safe and
-fail-closed. Tests inject fake terminators and never spawn or close a real pane; no
-live termination has been verified.
+## The two config files
 
-## Purpose
+| File                       | Owns                                                                              | Required                     |
+| -------------------------- | --------------------------------------------------------------------------------- | ---------------------------- |
+| `.pi/manifold/config.json` | identity, roles, `sendTo` routes, `teamIds`, agents, connection, `teams` selector | yes                          |
+| `.pi/manifold/teams.json`  | templates, topologies, task kinds, caps, permissions, launch profiles, deadlines  | only when `teams` is enabled |
 
-The owner speaks to one human-facing agent. Feature management organizes and
-discusses the backlog through that agent. A coordinator assigns ready, authorized
-work to project-specific teams. Workers communicate, surface blockers and return
-results without making the owner supervise every conversation.
+Both validate against strict Zod schemas (`src/types/policy.ts`,
+`src/types/org.ts`); malformed files fail closed with `INVALID_REQUEST`.
 
-```text
-Owner <-> Human-facing agent <-> Feature management <-> Coordinator
-                                                         |
-                                                 Project-specific teams
+## Installation
 
-Pi: independent agent sessions and model execution
-Herdr: visible panes and the selected process-control path
-Manifold: organization, permissions, assignments and durable communication
-NATS: asynchronous notifications; SQLite: durable local coordination state
+Load this Pi package normally (`pi install`), set the host environment
+references, and activate with the agent flag. There is no build step: Pi loads
+the TypeScript extension directly, with the installed Pi/TUI/typebox SDK as
+local peers.
+
+## Quick Start
+
+```sh
+pi --manifold-agent <declared-agent-id>
 ```
 
-The diagram shows responsibilities, not a mandatory route for every message.
-Project policy defines reporting hierarchy and permitted direct communication
-separately. Responsibilities need not imply a permanently running model per role.
+Optionally select a canonical root explicitly:
 
-## Asynchronous by design
+```sh
+pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
+```
 
-- Sending work does not wait for the recipient, a model response or completion.
-- Extensions listen while models work or remain idle; models do not continuously
-  consume inference just to listen.
-- Busy agents receive queued notices at safe boundaries. Idle agents can be
-  deliberately awakened without impersonating the owner.
-- Offline recipients recover accepted work from durable state.
-- Acceptance, notification publication, receipt, processing and accepted results
-  are different facts. No exactly-once model or external-effect claim is made.
-- Owner questions can remain pending while unrelated authorized work continues.
+No flag means no state or network startup. Use `/manifold` for the read-only
+inspector; use the native `manifold` tool for messages and organization work.
 
-## Initial boundary
+## The teams selector
 
-TypeScript, one local host, an existing authorized NATS broker, one canonical
-project workspace and SQLite coordination database. Reuse the proven semantics
-of the owner's NATS experiments, not their Rust implementation or Codex harness.
-No Rust service, TIA MCP integration, universal delivery lifecycle, hidden reviewer
-substrate, hosted service or multi-host coordination is included.
+A field in `config.json` decides whether team management is active:
 
-The host is responsible for credentials and process authorization. Manifold is
-not an OS sandbox, authenticated multi-user service or correctness oracle.
+| Value                  | Behavior                                                  |
+| ---------------------- | --------------------------------------------------------- |
+| `false` (default)      | communication only; every organization mutation is denied |
+| `true`                 | load the canonical `.pi/manifold/teams.json`              |
+| `"path/to/teams.json"` | load that in-root path (no symlinks, no escape)           |
 
-## Development and use
+A selected but missing or invalid teams file fails closed with `INVALID_REQUEST`.
 
-`npm run check` reuses the installed Pi/TUI/typebox host SDK through ignored local
-development links, then checks strict TypeScript and the 700-line file limit.
-`npm test` runs deterministic checks; the live NATS test skips without its explicit
-test endpoint. `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` opts into bounded
-traffic on fresh random test subjects of that authorized broker. `npm run bench`
-measures local WAL/FULL acceptance; it does not claim universal throughput.
+## Communication
 
-A trusted adopter supplies `.pi/manifold/config.json` (see the non-secret example).
-Load this Pi package normally, set the host environment references, and activate
-with `--manifold-agent <declared-id>`. A host-only `--manifold-root <path>` can select
-the manifest owner explicitly. No flag means no state/network startup. Escape or
-`/manifold-pause` suppresses attention until `/manifold-resume`.
+`send`, `inbox`, `ack`, `peers`, `history` and `status` route messages through
+directed role/team permissions. Recipients may be offline; accepted work is
+recoverable from durable state. Idle agents may be awakened with safe Pi
+attention; busy agents get coalesced queued notices. Messages are fetched
+through the tool, never injected as human instructions.
 
-Organization is opt-in through a separate owner-authored
-`.pi/manifold/teams.json` (see `examples/communication.teams.json`), selected by the
-config `teams` field: `false` (the default) keeps communication only, `true` reads the
-canonical file, and a string reads that in-root path; a selected but missing or
-invalid file fails closed with `INVALID_REQUEST`. The
-blueprint owns team templates, allowed task kinds, topologies, caps and role
-permissions; changing it after activation fails closed until the project reconciles
-its live teams/assignments. Without a blueprint, communication still works and all
-organization mutations are denied. Organization operations are `org.status`,
-`org.blueprint`, `org.teams`, `org.tasks`, `org.assignments`, `org.ready`, `org.launches`,
-`team.create`, `team.scale`, `team.drain`, `team.retire`, `team.propose`,
+## Organization and team management
+
+When `teams` is enabled, `teams.json` owns team templates (member slots,
+topology, bounds, retire policy), task kinds, caps and per-role permissions
+(`mayAssign`, `mayDispatch`, `mayCreateTeam`, `mayScaleTeam`, `mayRetireTeam`,
+`mayProposeTemplate`).
+
+Organization operations are `org.status`, `org.blueprint`, `org.teams`,
+`org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.create`,
+`team.scale`, `team.drain`, `team.retire`, `team.propose`,
 `team.propose-change`, `team.launch`, `team.reconcile`, `task.create`,
-`task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`, `complete`
-and `fail`. They use stable request IDs,
-exact phase order and bounded pages. `dispatch` and `team.propose-change` return
-proposals; launch only happens through explicit `launch: true`, `team.launch` or
-the operator path. Owner-approved launch profiles live in the blueprint; no peer
-message can supply a profile, model, cwd, pane, tab or credential. The schema-v2 upgrade refuses to run while any Pi attempt is live;
-unknown databases are never reset. Team creation is logical unless `launch: true`
-or `team.launch` explicitly requests an owner-approved profile; nothing is spawned
-implicitly. Load the separate `manifold-organizer` skill for staffing/lifecycle
-conduct; it guides decisions and never grants permissions.
+`task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`,
+`complete` and `fail`.
 
-`org.assignments` reads bounded pages of the caller's assigned/received work
-(the owner can inspect all), including exact IDs, current phase and derived
-`nextAction`. Read before phase mutations; `wait` does not authorize a different
-operation, and `none` means finished. Watchdog notices contain model-visible IDs,
-defer while busy, and suppress superseded phase notices; they grant no authority.
+- `feature.plan` writes a dependency-aware task graph; `dispatch` selects ready
+  work, reuses an active team, and acquires claims atomically.
+- Assignments follow `assigned -> reported -> finalized -> completion_sent ->
+completed`. `org.assignments` reports exact IDs, phase and `nextAction`; read
+  it before any phase mutation.
+- Topologies (`sequential`, `mesh`, `hub`, `relay`) gate who may report or
+  finalize; mesh and hub require an explicit converger role.
 
-The footer shows this session's broker state, identity, pending mail and pause
-state. `/manifold` opens a read-only connection/route/history/teams/task-queue/ready-queue/launch inspector;
-`/manifold <peer-id>` opens that peer's sent/received history. Select a message
-for scrollable details; Escape goes back, Ctrl-C exits directly to chat, neither
-ACKs nor pauses attention. Peer binding
-registration is not proof that its process/model/broker is online. History is
-paged in bounded windows, including empty peer-filtered windows with Next page.
-The operator can reconcile an uncertain launch with
-`/manifold-reconcile {"intent":"...","outcome":"success","observedName":"..."}`;
-only the owner role may do this and the observed identity must map to exactly one
-launch. Reload existing sessions to load extension changes (operator-activated sessions
-must reactivate their identity after reload). A refused database now reports what differs
-(`stored version 2 versus running 1`, or the stored project/root); a failed activation
-keeps `status` diagnosable, refuses mutations, and self-heals on the next call once the
-cause is repaired. A session that was killed leaves its attempt live, so the database
-refuses a second binding or a schema upgrade until the operator runs
-`/manifold-release <agentId> [reason]`: it ends exactly that agent's live attempt,
-appends a `releases` audit row and is idempotent. It is operator-only, not a tool or peer
-operation, never releases the currently bound agent, never touches other agents and
-never expires anything automatically (no heartbeat or lease). The inspector reuses Pi's MIT-licensed
-host TUI package as an optional host peer, not an extra installed runtime.
+## Launches
 
-## Read next
+`teams.json` may carry owner-approved `launchProfiles` (Pi executable, model,
+canonical cwd, target pane/tab). A launch happens only through explicit
+`launch: true`, `team.launch`, or the operator path; no peer message can supply
+a profile, model, cwd, pane, tab or credential. Uncertain launches block blind
+duplication until the owner maps an observed Herdr identity back with
+`team.reconcile` or `/manifold-reconcile`.
 
-New agents start with the
-[Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md), or invoke
-`/skill:manifold-onboard` in a trusted Pi session rooted in this repository.
-It carries the discussion's intent, actual preflight evidence and next-step boundaries.
+## Watchdog, panes and termination
 
-1. [AGENTS.md](AGENTS.md): repository working rules and current authorization.
-2. [Specification index](specs/README.md): status, decisions and reading order.
-3. [Product and organization](specs/product.md): features, roles, hierarchy and authority.
-4. [Runtime contract](specs/runtime.md): communication, persistence, sessions and recovery.
-5. [Architecture](docs/architecture.md): component and source-of-truth boundaries.
-6. [Acceptance](specs/acceptance.md): concrete verification scenarios and delivery slices.
+- The watchdog derives per-phase expectations and wakes the current owner once
+  on fulfillment or overdue with a coalesced, metadata-only notice; it never
+  mutates state.
+- Provisioning fills an exact 2x2 tab for four members and x-of-y tabs beyond;
+  it is pinned to the caller's `HERDR_WORKSPACE_ID`.
+- `team.retire` closes only the panes/tabs Manifold provisioned, never a pinned
+  pane or another team's.
 
-Live session-termination verification, live watchdog timer/notice behavior and the
-later feature loop remain targets, not established commands. A bounded live
-launch and native-tool exchange passed; broader Herdr reliability, restore and
-termination behavior are still unverified. The 3a organization core, 3b
-planner/coordinator, 3c launch/reconcile, 3d watchdog, 3e pane provisioning, 3f
-termination and communication tests do not establish owner feature acceptance.
+## Operator commands
+
+| Command                                | Purpose                                                      |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `/manifold [peer]`                     | read-only inspector: routes, history, teams, tasks, launches |
+| `/manifold-release <agentId> [reason]` | end one crashed agent's live attempt, audited                |
+| `/manifold-reconcile {...}`            | map an observed Herdr identity to a launch intent            |
+| `/manifold-pause` / `/manifold-resume` | suspend/resume attention without losing mail                 |
+| `/manifold-activate {...}`             | operator-only activation with agentId/root/servers           |
+
+## Examples
+
+`examples/` holds four organized, schema-validated examples, each in a folder
+with its JSON files and a README: `01-communication-only`,
+`02-engineering-workflow`, `03-research-mesh`, `04-sequential-pipeline`.
+`examples/communication.config.json` and `examples/communication.teams.json`
+are shared test fixtures; do not delete or rename them without updating their
+four references.
+
+## Current limits
+
+- Live session termination and live watchdog timer/notice behavior remain
+  unverified; owner feature acceptance has not been claimed.
+- The live NATS test is opt-in and requires an authorized broker.
+- Permission enforcement is at the Manifold API; it is not a filesystem sandbox.
+- The `org.blueprint` op (teams-config summary) retains its historical name
+  because `org.teams` is the paged team-list op.
+
+## What not to infer
+
+- Do not infer that a peer message is an owner instruction or grants authority.
+- Do not infer that an ACK proves correct implementation or exactly-once
+  execution.
+- Do not infer that peer registration proves its process, model or broker is
+  online.
+- Do not infer that a passing build or deterministic test is behavioral
+  acceptance.
+- Do not infer that a self-selected flag or environment variable is
+  authenticated identity.
+
+## Development commands
+
+```sh
+npm run check   # strict TypeScript + 700-line limit, host SDK linked locally
+npm test        # deterministic checks (live NATS test skips without its endpoint)
+npm run bench   # local WAL/FULL acceptance timing
+```
+
+Opt into the live transport test with
+`MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` on an authorized broker.
+
+## Further reading
+
+- [AGENTS.md](AGENTS.md) — working rules and current authorization.
+- [Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md) — fresh-agent handoff.
+- [Specification index](specs/README.md), [product](specs/product.md),
+  [runtime](specs/runtime.md), [communication](specs/communication.md),
+  [organization](specs/organization.md), [engineering](specs/engineering.md),
+  [structure](specs/structure.md), [acceptance](specs/acceptance.md).
+- [Architecture](docs/architecture.md), [layer-2 organization](docs/layer2-organization.md).

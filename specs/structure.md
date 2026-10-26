@@ -39,7 +39,7 @@ manifold/
       sessions.ts                   attention status and host callback types
       org.ts                        blueprint/deadline/launch/topology/team/task/assignment/claim/proposal/expectation Zod types
     policy.ts                       canonical paths/manifest/routes/blueprint path
-    blueprint.ts                    owner blueprint load/validate/inheritance/digest
+    teams-blueprint.ts              owner blueprint load/validate/inheritance/digest
     teams.ts                        topology guards and lifecycle transitions
     coordination.ts                 planner/coordinator matching, readiness, deadlines, signals and proposals
     watchdog.ts                     injected-clock expectation pump and coalesced attention
@@ -75,7 +75,7 @@ manifold/
     sessions.test.ts                idle/busy/cancelled/failed wake-up regression
     inspector.test.ts               footer/routes/bounded history/read-only TUI
     transport.test.ts               opt-in real Core NATS publication/reconciliation
-    org-blueprint.test.ts           strict blueprint/inheritance/caps/digest
+    teams-blueprint.test.ts         strict blueprint/inheritance/caps/digest
     team-lifecycle.test.ts          team create/scale/drain/retire and permissions
     topology.test.ts                sequential/mesh/hub/relay/mixed guards
     assignments.test.ts             phase machine/replay/one-incoming/auto-lead

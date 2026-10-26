@@ -203,7 +203,7 @@ description: Reuse, staff, scale and retire teams with minimum sufficient
 
 ## Tests (deterministic first, then live)
 
-- tests/org-blueprint.test.ts: schema strictness, inheritance depth/weakening, caps.
+- tests/teams-blueprint.test.ts: schema strictness, inheritance depth/weakening, caps.
 - tests/team-lifecycle.test.ts: create/scale/drain/retire transitions, zero-active
   retire rule, idempotent replay, DENIED on missing permissions.
 - tests/topology.test.ts: sequential holder-only reports, mesh round cap +
@@ -224,11 +224,11 @@ Created:
 - specs/organization.md (this contract)
 - examples/communication.teams.json (non-secret illustrative blueprint)
 - src/types/org.ts (Zod: blueprint/template/topology/task/assignment/claim schemas)
-- src/blueprint.ts (load/validate/digest blueprint; safePath reuse)
+- src/teams-blueprint.ts (load/validate/digest blueprint; safePath reuse)
 - src/storage/org.ts (v2 tables, guards, lifecycle/phase/claim transitions)
 - src/teams.ts (topology state machines used by org storage guards)
 - src/coordination.ts (dispatch matching, scaling proposals, reconcile boundary)
-- tests/org-blueprint.test.ts
+- tests/teams-blueprint.test.ts
 - tests/team-lifecycle.test.ts
 - tests/topology.test.ts
 - tests/assignments.test.ts

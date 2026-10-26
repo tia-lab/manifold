@@ -3,15 +3,45 @@
   "projectId": "example",
   "humanFacingRole": "owner",
   "roles": {
-    "owner": { "sendTo": [{ "role": "worker", "scope": "project" }] },
-    "worker": { "sendTo": [{ "role": "owner", "scope": "project" }] }
+    "owner": {
+      "sendTo": [
+        {
+          "role": "worker",
+          "scope": "project"
+        }
+      ]
+    },
+    "worker": {
+      "sendTo": [
+        {
+          "role": "owner",
+          "scope": "project"
+        }
+      ]
+    }
   },
   "teams": true,
-  "teamIds": ["main"],
+  "teamIds": [
+    "main"
+  ],
   "agents": [
-    { "id": "human", "role": "owner", "team": "main" },
-    { "id": "worker", "role": "worker", "team": "main", "parentId": "human" }
+    {
+      "id": "human",
+      "role": "owner",
+      "team": "main"
+    },
+    {
+      "id": "worker",
+      "role": "worker",
+      "team": "main",
+      "parentId": "human"
+    }
   ],
   "maxActiveAttempts": 8,
-  "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": {
+      "mode": "none"
+    }
+  }
 }

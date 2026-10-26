@@ -184,7 +184,7 @@ scale - heuristics the model applies within what config allows.
 ## 12. Implementation shape (semantic modules)
 
 - src/types/org.ts - Zod: team/template/topology/task/assignment/claim schemas.
-- src/policy.ts extended or src/blueprint.ts - templates, caps, permissions, digest.
+- src/policy.ts extended or src/teams-blueprint.ts - templates, caps, permissions, digest.
 - src/storage/org.ts - v2 tables, guards, transitions, planner/dispatch/proposal ops.
 - src/storage/launch.ts - creation-intent/launch persistence, injected launcher and reconcile.
 - src/coordination.ts - readiness, team matching, scaling signals and proposals.

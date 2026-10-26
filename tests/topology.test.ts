@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(): any {
+function teamsBlueprint(): any {
   const slots = [{ role: 'lead', count: 1 }, { role: 'worker', count: 2 }];
   const bounds = { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 };
   return {
@@ -45,7 +45,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker2', role: 'worker', team: 'main' },
   );
   f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "projectId": "seq-pipeline",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": {
+      "sendTo": [
+        {
+          "role": "designer",
+          "scope": "same-team"
+        },
+        {
+          "role": "implementer",
+          "scope": "same-team"
+        },
+        {
+          "role": "reviewer",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "designer": {
+      "sendTo": [
+        {
+          "role": "implementer",
+          "scope": "same-team"
+        },
+        {
+          "role": "lead",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "implementer": {
+      "sendTo": [
+        {
+          "role": "reviewer",
+          "scope": "same-team"
+        },
+        {
+          "role": "lead",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "reviewer": {
+      "sendTo": [
+        {
+          "role": "lead",
+          "scope": "same-team"
+        }
+      ]
+    }
+  },
+  "teams": true,
+  "teamIds": [
+    "pipeline"
+  ],
+  "agents": [
+    {
+      "id": "lead",
+      "role": "lead",
+      "team": "pipeline"
+    },
+    {
+      "id": "design-1",
+      "role": "designer",
+      "team": "pipeline",
+      "parentId": "lead"
+    },
+    {
+      "id": "impl-1",
+      "role": "implementer",
+      "team": "pipeline",
+      "parentId": "lead"
+    },
+    {
+      "id": "rev-1",
+      "role": "reviewer",
+      "team": "pipeline",
+      "parentId": "lead"
+    }
+  ],
+  "maxActiveAttempts": 8,
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": {
+      "mode": "none"
+    }
+  }
+}

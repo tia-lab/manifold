@@ -7,7 +7,7 @@ import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { Expectation } from '../src/types/org.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(): any {
+function teamsBlueprint(): any {
   return {
     version: 1,
     templates: {
@@ -39,7 +39,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker2', role: 'worker', team: 'main' },
   );
   f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];

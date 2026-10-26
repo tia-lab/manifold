@@ -5,14 +5,14 @@ import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
 import type { ZodType } from 'zod'
 import { Database } from './database.ts'
-import { BLUEPRINT_COLUMN, ORG_SCHEMA, SCHEMA_VERSION } from './schema.ts'
+import { TEAMS_BLUEPRINT_COLUMN, ORG_SCHEMA, SCHEMA_VERSION } from './schema.ts'
 import { digest, findAgent, safePath } from '../policy.ts'
 import {
-  blueprintDigest, blueprintSummary, loadBlueprint, resolveTemplate, taskTemplate} from '../blueprint.ts'
+  teamsBlueprintDigest, teamsBlueprintSummary, loadTeamsBlueprint, resolveTemplate, taskTemplate} from '../teams-blueprint.ts'
 import { ManifoldError, requireThat, safeError } from '../errors.ts'
 import type { Manifest } from '../types/policy.ts'
 import type {
-  Assignment, Blueprint, ClaimInput, CoordinationSignal, Expectation, Launch, Launcher, PaneProvider,
+  Assignment, TeamsBlueprint, ClaimInput, CoordinationSignal, Expectation, Launch, Launcher, PaneProvider,
   Permission, SessionTerminator, Task, TaskState, Team, TeamMember, TeamProposal} from '../types/org.ts'
 import {
   TaskSchema, TeamProposalSchema, TeamSchema} from '../types/org.ts'
@@ -43,15 +43,15 @@ type AnyTeam = {
   id: string
   team: Team}
 
-function hasBlueprintColumn(database: DatabaseSync | Database): boolean {
+function hasTeamsBlueprintColumn(database: DatabaseSync | Database): boolean {
   const columns = database instanceof Database
       ? database.all('PRAGMA table_info(metadata)') : database.prepare('PRAGMA table_info(metadata)').all()
   return columns.some((column: { name?: string }) => column.name === 'blueprint')}
-function addBlueprintColumn(database: DatabaseSync | Database): void {
-  if (hasBlueprintColumn(database)) return
-  if (database instanceof Database) database.db.exec(BLUEPRINT_COLUMN)
-  else database.exec(BLUEPRINT_COLUMN)}
-function prepare(root: string, project: string, policy: string, blueprint: string): void {
+function addTeamsBlueprintColumn(database: DatabaseSync | Database): void {
+  if (hasTeamsBlueprintColumn(database)) return
+  if (database instanceof Database) database.db.exec(TEAMS_BLUEPRINT_COLUMN)
+  else database.exec(TEAMS_BLUEPRINT_COLUMN)}
+function prepare(root: string, project: string, policy: string, teamsBlueprintDigest: string): void {
   const path = safePath(root, STATE)
   for (const suffix of ['-wal', '-shm']) safePath(root, STATE + suffix)
   if (!existsSync(path)) return
@@ -73,8 +73,8 @@ function prepare(root: string, project: string, policy: string, blueprint: strin
     const live = database.prepare('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL').get() as { n: number }
     requireThat(Number(live.n) === 0, 'STALE_ATTEMPT', 'Schema v2 upgrade requires zero live attempts.')
     database.exec(ORG_SCHEMA)
-    addBlueprintColumn(database)
-    database.prepare('UPDATE metadata SET version=?, blueprint=? WHERE singleton=1').run(SCHEMA_VERSION, blueprint)
+    addTeamsBlueprintColumn(database)
+    database.prepare('UPDATE metadata SET version=?, blueprint=? WHERE singleton=1').run(SCHEMA_VERSION, teamsBlueprintDigest)
     database.exec('COMMIT')} catch (error) {
     if (database) {
       try {
@@ -82,19 +82,19 @@ function prepare(root: string, project: string, policy: string, blueprint: strin
         /* retain original diagnostic */}}
     throw safeError(error)} finally {
     database?.close()}}
-export function prepareOrgSchema(root: string, project: string, policy: string, blueprint: string): void {
-  prepare(root, project, policy, blueprint)}
-export function ensureOrgSchema(database: Database, blueprint: string): void {
-  addBlueprintColumn(database)
+export function prepareOrgSchema(root: string, project: string, policy: string, teamsBlueprintDigest: string): void {
+  prepare(root, project, policy, teamsBlueprintDigest)}
+export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
+  addTeamsBlueprintColumn(database)
   database.db.exec(ORG_SCHEMA)
   const row = database.get('SELECT blueprint FROM metadata WHERE singleton=1') as { blueprint?: string } | undefined
   const stored = String(row?.blueprint ?? '')
-  if (stored === blueprint) return
-  if (stored === '' && blueprint !== '') {
+  if (stored === teamsBlueprintDigest) return
+  if (stored === '' && teamsBlueprintDigest !== '') {
     const boundary = reconcileBoundary(database)
     const assignments = Number((database.get('SELECT COUNT(*) AS n FROM assignments') as { n: number }).n)
     if (boundary.safe && boundary.teams === 0 && assignments === 0) {
-      database.run('UPDATE metadata SET blueprint=? WHERE singleton=1', blueprint)
+      database.run('UPDATE metadata SET blueprint=? WHERE singleton=1', teamsBlueprintDigest)
       return}}
   throw new ManifoldError('STALE_POLICY', 'Blueprint differs from the stored digest; reconcile before activation.')}
 
@@ -102,21 +102,21 @@ export class OrgStorage {
   private readonly database: Database
   private readonly root: string
   private readonly policy: Manifest
-  private readonly blueprint: Blueprint | undefined
+  private readonly teamsBlueprint: TeamsBlueprint | undefined
   private readonly hash: string
   private readonly launchService: LaunchService
   private readonly expectations: ExpectationStore
   private readonly terminations: TerminationService
   constructor(database: Database, root: string, policy: Manifest,
-    blueprint: Blueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER,
+    teamsBlueprint: TeamsBlueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER,
     paneProvider: PaneProvider = NO_PANE_PROVIDER, terminator: SessionTerminator = NO_TERMINATOR, launchEnv?: Readonly<Record<string, string>>) {
     this.database = database
     this.root = root
     this.policy = policy
-    this.blueprint = blueprint
+    this.teamsBlueprint = teamsBlueprint
     this.hash = hash
     this.launchService = new LaunchService({
-      database, root, blueprint, launcher, paneProvider, launchEnv, parse: (schema, value) => this.parse(schema, value),
+      database, root, teamsBlueprint, launcher, paneProvider, launchEnv, parse: (schema, value) => this.parse(schema, value),
       team: (id) => this.team(id), requireCreate: (actor, template) => this.requireCreate(actor, template),
       requireScale: (actor) => this.requireScale(actor), isOwner: (actor) => this.isOwner(actor),
       history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),
@@ -124,7 +124,7 @@ export class OrgStorage {
       mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})
     this.terminations = new TerminationService({ database, terminator,
       liveAttempt: (agent) => this.liveAttempt(agent)})
-    this.expectations = new ExpectationStore({ database, deadlines: () => resolveDeadlines(blueprint),
+    this.expectations = new ExpectationStore({ database, deadlines: () => resolveDeadlines(teamsBlueprint),
       parse: (schema, value) => this.parse(schema, value)})}
   watchdog(owner: string, now: number): Expectation[] { return this.expectations.watchdog(owner, now) }
   private liveAttempt(agent: string): boolean {
@@ -132,11 +132,11 @@ export class OrgStorage {
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
   assertCurrent(): void {
-    requireThat(blueprintDigest(loadBlueprint(this.root, this.policy.teams)) === this.hash,
+    requireThat(teamsBlueprintDigest(loadTeamsBlueprint(this.root, this.policy.teams)) === this.hash,
       'STALE_POLICY', 'Blueprint changed; stop and reconcile before organization work.')}
   private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
-    requireThat(this.blueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
-    const permission = this.blueprint.permissions[findAgent(this.policy, actor).role]
+    requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
+    const permission = this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]
     requireThat(permission && check(permission), 'DENIED', message)}
   private requireCreate(actor: string, template: string): void {
     this.require(actor, (permission) => permission.mayCreateTeam.includes(template), 'Role cannot create this template.')}
@@ -283,9 +283,9 @@ export class OrgStorage {
       assignments: count('SELECT COUNT(*) AS n FROM assignments'), activeAssignments: count(
         'SELECT COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE),
       readyTasks: count("SELECT COUNT(*) AS n FROM tasks WHERE state='ready'")}}
-  blueprintSummary() {
-    requireThat(this.blueprint, 'DENIED', 'No owner blueprint is active.')
-    return blueprintSummary(this.blueprint)}
+  teamsBlueprintSummary() {
+    requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active.')
+    return teamsBlueprintSummary(this.teamsBlueprint)}
   teams(request: Extract<Request, { op: 'org.teams' }>) {
     const rows = this.database.all('SELECT id FROM teams WHERE id>? ORDER BY id LIMIT ?', request.after ?? '', request.limit + 1
     ) as Array<{ id: string }>
@@ -299,21 +299,21 @@ export class OrgStorage {
     return {
       items: window.map((row) => this.task(row.id)), next: rows.length > request.limit ? window.at(-1)!.id : null}}
   readyTasks(request: Extract<Request, { op: 'org.ready' }>) {
-    requireThat(this.blueprint, 'DENIED', 'No owner blueprint is active.')
+    requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active.')
     const rows = this.database.all("SELECT id FROM tasks WHERE state='ready' AND id>? ORDER BY id LIMIT ?",
       request.after ?? '', request.limit + 1) as Array<{ id: string }>
     const window = rows.slice(0, request.limit)
     return {
       items: window.map((row) => {
         const task = this.task(row.id)
-        return { ...task, template: taskTemplate(this.blueprint!, task.kind).id }}),
+        return { ...task, template: taskTemplate(this.teamsBlueprint!, task.kind).id }}),
       next: rows.length > request.limit ? window.at(-1)!.id : null}}
   private createTeam(actor: string, request: CreateTeam) {
     return this.mutate(actor, request, () => this.requireCreate(actor, request.template), () => {
-        const template = resolveTemplate(this.blueprint!, request.template)
-        validateTeamMembers(template, request.members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
+        const template = resolveTemplate(this.teamsBlueprint!, request.template)
+        validateTeamMembers(template, request.members, this.policy, this.teamsBlueprint!.caps.maxMembersPerTeam)
         const count = Number((this.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
-        requireThat(count < this.blueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
+        requireThat(count < this.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
         const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
         requireThat(!this.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
         this.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)',
@@ -339,9 +339,9 @@ export class OrgStorage {
     return this.mutate(actor, request, () => this.requireScale(actor), () => {
         requireThat(Boolean(request.add) !== Boolean(request.remove), 'INVALID_REQUEST', 'team.scale requires exactly one add or remove.')
         const team = this.team(request.team)
-        const template = resolveTemplate(this.blueprint!, team.template)
+        const template = resolveTemplate(this.teamsBlueprint!, team.template)
         const action = request.add ? { kind: 'add' as const, member: request.add } : { kind: 'remove' as const, agent: request.remove! }
-        validateScale(team, template, action, this.policy, this.blueprint!.caps.maxMembersPerTeam)
+        validateScale(team, template, action, this.policy, this.teamsBlueprint!.caps.maxMembersPerTeam)
         const now = Date.now()
         if (request.add) {
           const existing = this.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, request.add.agent
@@ -374,7 +374,7 @@ export class OrgStorage {
   private simpleTeam(actor: string, request: Extract<Request, { op: 'team.drain' | 'team.retire' }>) {
     return this.mutate(actor, request, () => this.requireRetire(actor), () => {
         const team = this.team(request.team)
-        const template = resolveTemplate(this.blueprint!, team.template)
+        const template = resolveTemplate(this.teamsBlueprint!, team.template)
         if (request.op === 'team.drain') {
           assertTeamTransition(team.state, 'draining')
           this.database.run('UPDATE teams SET state=?,drained_at=? WHERE id=?', 'draining', Date.now(), team.id)
@@ -393,7 +393,7 @@ export class OrgStorage {
           accepted: true, op: request.op, id: team.id, team: this.team(team.id)}}) as AnyTeam}
   private createTask(actor: string, request: Extract<Request, { op: 'task.create' }>) {
     return this.mutate(actor, request, () => this.requireDispatch(actor), () => {
-        requireThat(this.blueprint!.taskKinds[request.kind], 'INVALID_REQUEST', 'Unknown task kind.')
+        requireThat(this.teamsBlueprint!.taskKinds[request.kind], 'INVALID_REQUEST', 'Unknown task kind.')
         const id = randomUUID()
         const draft = this.parse(TaskSchema, {
           id, feature: request.feature, kind: request.kind, deps: request.deps,
@@ -420,7 +420,7 @@ export class OrgStorage {
         for (const entry of request.tasks) {
           requireThat(!refs.has(entry.ref) && !this.database.get('SELECT id FROM tasks WHERE id=?', entry.ref), 'INVALID_REQUEST',
             'Plan refs must be unique and must not reuse task IDs.')
-          requireThat(this.blueprint!.taskKinds[entry.kind], 'INVALID_REQUEST', 'Unknown task kind.')
+          requireThat(this.teamsBlueprint!.taskKinds[entry.kind], 'INVALID_REQUEST', 'Unknown task kind.')
           requireThat(new Set(entry.deps).size === entry.deps.length, 'INVALID_REQUEST', 'Duplicate task dependency.')
           refs.set(entry.ref, randomUUID())}
         const drafts = request.tasks.map((entry) => ({
@@ -445,11 +445,11 @@ export class OrgStorage {
     override?: string): Assignment {
     const task = this.task(request.task)
     requireThat(task.state === 'ready', 'CONFLICT', 'Only a ready task can be assigned.')
-    const template = dispatchTemplate(this.blueprint!, team, task.kind)
+    const template = dispatchTemplate(this.teamsBlueprint!, team, task.kind)
     const claims = this.claimScopes(request.claims)
-    requireThat(claims.length <= this.blueprint!.caps.maxClaimsPerAssignment, 'LIMIT', 'Claim limit exceeded.')
+    requireThat(claims.length <= this.teamsBlueprint!.caps.maxClaimsPerAssignment, 'LIMIT', 'Claim limit exceeded.')
     const active = Number((this.database.get('SELECT COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE) as { n: number }).n)
-    requireThat(active < this.blueprint!.caps.maxActiveAssignments, 'LIMIT', 'Active assignment cap reached.')
+    requireThat(active < this.teamsBlueprint!.caps.maxActiveAssignments, 'LIMIT', 'Active assignment cap reached.')
     const members = activeMembers(team.members)
     const assignee = override ?? request.assignee ?? leadMember(team.members).agent
     requireThat(members.some((member) => member.agent === assignee), 'DENIED', 'Assignee is not an active team member.')
@@ -483,7 +483,7 @@ export class OrgStorage {
         return { accepted: true, op: 'assign', id: assignment.id, assignment }}
     ) as { accepted: true; op: 'assign'; id: string; assignment: Assignment }}
   private proposeCreation(actor: string, request: Dispatch, task: Task, selection: ReturnType<typeof selectDispatchTeam>): TeamProposal {
-    const template = taskTemplate(this.blueprint!, task.kind)
+    const template = taskTemplate(this.teamsBlueprint!, task.kind)
     this.requireCreate(actor, template.id)
     const existing = this.database.get(`SELECT t.id,t.template,t.created_at,ci.id AS intent_id,ci.members_json FROM teams t
       JOIN creation_intents ci ON ci.team=t.id WHERE t.state='proposed' AND t.template=? ORDER BY t.created_at,t.id LIMIT 1`, template.id
@@ -500,9 +500,9 @@ export class OrgStorage {
         evidence: 'existing creation intent for template ' + existing.template, signal, createdAt: existing.created_at, members: this.parse(
           TeamProposalSchema.shape.members, json(existing.members_json))}
     const members = suggestMembers(template, this.policy, teamOccupants(this.allTeams()))
-    validateTeamMembers(template, members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
+    validateTeamMembers(template, members, this.policy, this.teamsBlueprint!.caps.maxMembersPerTeam)
     const count = Number((this.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
-    requireThat(count < this.blueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
+    requireThat(count < this.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
     const id = randomUUID(), now = Date.now()
     const evidence = 'dispatch task ' + task.id + ' kind ' +
       task.kind + ' matched template ' + template.id + '; no active capacity; draining=' +
@@ -523,11 +523,11 @@ export class OrgStorage {
         const task = this.task(request.task)
         requireThat(task.state === 'ready', 'CONFLICT', 'Only a ready task can be dispatched.')
         requireThat(this.depsDone(task), 'CONFLICT', 'Task dependencies are not all done.')
-        taskTemplate(this.blueprint!, task.kind)
+        taskTemplate(this.teamsBlueprint!, task.kind)
         const counts = new Map<string, number>()
         for (const row of this.database.all('SELECT team, COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE + ' GROUP BY team'))
           counts.set(String(row.team), Number(row.n))
-        const selection = selectDispatchTeam(matchTeams(this.blueprint!, task, this.allTeams(), counts))
+        const selection = selectDispatchTeam(matchTeams(this.teamsBlueprint!, task, this.allTeams(), counts))
         for (const candidate of selection.reusable) {
           const assignee = this.freeAssignee(candidate.team, request.assignee)
           if (!assignee) continue
@@ -545,10 +545,10 @@ export class OrgStorage {
       intent?: string}}
   private proposeTeam(actor: string, request: Extract<Request, { op: 'team.propose' }>) {
     return this.mutate(actor, request, () => this.requireCreate(actor, request.template), () => {
-        const template = resolveTemplate(this.blueprint!, request.template)
-        validateTeamMembers(template, request.members, this.policy, this.blueprint!.caps.maxMembersPerTeam)
+        const template = resolveTemplate(this.teamsBlueprint!, request.template)
+        validateTeamMembers(template, request.members, this.policy, this.teamsBlueprint!.caps.maxMembersPerTeam)
         const count = Number((this.database.get('SELECT COUNT(*) AS n FROM teams') as { n: number }).n)
-        requireThat(count < this.blueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
+        requireThat(count < this.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
         requireThat(!this.database.get("SELECT id FROM teams WHERE state='proposed' AND template=?", request.template
           ), 'LIMIT', 'A creation intent is already proposed for this template.')
         const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
@@ -574,11 +574,11 @@ export class OrgStorage {
   private proposeChange(actor: string, request: Extract<Request, { op: 'team.propose-change' }>) {
     return this.mutate(actor, request, () => request.action === 'scale' ? this.requireScale(actor) : this.requireRetire(actor), () => {
         const team = this.team(request.team)
-        const template = resolveTemplate(this.blueprint!, team.template)
+        const template = resolveTemplate(this.teamsBlueprint!, team.template)
         if (request.action === 'scale') {
           requireThat(team.state === 'active', 'CONFLICT', 'Only an active team can propose scale.')
           requireThat(activeMembers(team.members).length <
-              Math.min(template.bounds.maxMembers, this.blueprint!.caps.maxMembersPerTeam),
+              Math.min(template.bounds.maxMembers, this.teamsBlueprint!.caps.maxMembersPerTeam),
             'LIMIT', 'Template member cap already reached.')} else if (request.action === 'drain') {
           requireThat(team.state === 'active', 'CONFLICT', 'Only an active team can propose drain.')} else
           requireThat(team.state === 'draining', 'CONFLICT', 'Only a draining team can propose retire.')
@@ -598,10 +598,10 @@ export class OrgStorage {
         const assignment = this.assignment(request.assignment)
         requireThat(assignment.state === 'assigned', 'CONFLICT', 'Assignment is not awaiting a report.')
         const team = this.team(assignment.team)
-        const template = resolveTemplate(this.blueprint!, team.template)
+        const template = resolveTemplate(this.teamsBlueprint!, team.template)
         assertReportAllowed({
           topology: template.topology, members: team.members, actor, reportCount: this.phaseCount(assignment.id, 'reported'),
-          capRounds: this.blueprint!.caps.meshMaxRounds})
+          capRounds: this.teamsBlueprint!.caps.meshMaxRounds})
         this.database.run("UPDATE assignments SET state='reported',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'reported', request.evidence, actor, request)
         this.expectations.onReport(assignment.id, assignment.assignee, Date.now())
@@ -625,10 +625,10 @@ export class OrgStorage {
             accepted: true, op: 'finalize', id: assignment.id, assignment: this.assignment(assignment.id)}}
         requireThat(assignment.state === 'reported', 'CONFLICT', 'Assignment is not awaiting a decision.')
         const team = this.team(assignment.team)
-        const template = resolveTemplate(this.blueprint!, team.template)
+        const template = resolveTemplate(this.teamsBlueprint!, team.template)
         assertFinalizeAllowed({
           topology: template.topology, members: team.members, actor, reportCount: this.phaseCount(assignment.id, 'reported'),
-          capRounds: this.blueprint!.caps.meshMaxRounds})
+          capRounds: this.teamsBlueprint!.caps.meshMaxRounds})
         this.database.run("UPDATE assignments SET state='finalized',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'finalized', request.decision, actor, request)
         this.expectations.onFinalize(assignment.id, assignment.assigner, Date.now())
@@ -665,7 +665,7 @@ export class OrgStorage {
     this.assertCurrent()
     switch (request.op) {
       case 'org.status': return { ok: true, ...this.status() }
-      case 'org.blueprint': return { ok: true, ...this.blueprintSummary() }
+      case 'org.blueprint': return { ok: true, ...this.teamsBlueprintSummary() }
       case 'org.teams': return { ok: true, ...this.teams(request) }
       case 'org.tasks': return { ok: true, ...this.tasks(request) }
       case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request) }

@@ -3,24 +3,53 @@
   "templates": {
     "delivery": {
       "memberSlots": [
-        { "role": "owner", "count": 1 },
-        { "role": "worker", "count": 4 }
+        {
+          "role": "owner",
+          "count": 1
+        },
+        {
+          "role": "worker",
+          "count": 4
+        }
       ],
-      "topology": { "mode": "sequential" },
-      "bounds": { "minMembers": 1, "maxMembers": 5, "maxConcurrentAssignments": 2 },
-      "acceptedTaskKinds": ["implement", "review"],
-      "retirePolicy": { "mode": "owner" }
+      "topology": {
+        "mode": "sequential"
+      },
+      "bounds": {
+        "minMembers": 1,
+        "maxMembers": 5,
+        "maxConcurrentAssignments": 2
+      },
+      "acceptedTaskKinds": [
+        "implement",
+        "review"
+      ],
+      "retirePolicy": {
+        "mode": "owner"
+      }
     },
     "review-mesh": {
       "extends": "delivery",
-      "topology": { "mode": "mesh", "rounds": 2, "convergerRole": "owner" },
-      "acceptedTaskKinds": ["review"],
-      "retirePolicy": { "mode": "owner" }
+      "topology": {
+        "mode": "mesh",
+        "rounds": 2,
+        "convergerRole": "owner"
+      },
+      "acceptedTaskKinds": [
+        "review"
+      ],
+      "retirePolicy": {
+        "mode": "owner"
+      }
     }
   },
   "taskKinds": {
-    "implement": { "template": "delivery" },
-    "review": { "template": "review-mesh" }
+    "implement": {
+      "template": "delivery"
+    },
+    "review": {
+      "template": "review-mesh"
+    }
   },
   "caps": {
     "maxTeams": 64,
@@ -33,7 +62,10 @@
     "owner": {
       "mayAssign": true,
       "mayDispatch": true,
-      "mayCreateTeam": ["delivery", "review-mesh"],
+      "mayCreateTeam": [
+        "delivery",
+        "review-mesh"
+      ],
       "mayScaleTeam": true,
       "mayRetireTeam": true,
       "mayProposeTemplate": true

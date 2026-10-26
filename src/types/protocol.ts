@@ -144,7 +144,7 @@ export const OrgStatusSchema = z.strictObject({
   ok: z.literal(true), projectId: Id, blueprintDigest: z.string().nullable(),
   teams: sequence, tasks: sequence, assignments: sequence, activeAssignments: sequence, readyTasks: sequence,
 });
-export const BlueprintSummarySchema = z.strictObject({
+export const TeamsBlueprintSummarySchema = z.strictObject({
   ok: z.literal(true), version: z.literal(1), digest: z.string(),
   templates: z.array(z.strictObject({
     id: Id, extends: Id.nullable(), memberSlots: z.array(MemberSlotSchema),

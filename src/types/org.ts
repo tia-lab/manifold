@@ -115,7 +115,7 @@ export const PermissionSchema = z.strictObject({
   mayProposeTemplate: z.boolean().default(false),
 });
 
-export const BlueprintSchema = z.strictObject({
+export const TeamsBlueprintSchema = z.strictObject({
   version: z.literal(1),
   templates: z.record(Id, TemplateDefinitionSchema)
     .refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 64, '1..64 templates required.'),
@@ -209,7 +209,7 @@ export const AssignmentSchema = z.strictObject({
   createdAt: Milliseconds, updatedAt: Milliseconds, claims: z.array(ClaimSchema),
 });
 
-export type Blueprint = z.infer<typeof BlueprintSchema>;
+export type TeamsBlueprint = z.infer<typeof TeamsBlueprintSchema>;
 export type Caps = z.infer<typeof CapsSchema>;
 export type Permission = z.infer<typeof PermissionSchema>;
 export type MemberSlot = z.infer<typeof MemberSlotSchema>;

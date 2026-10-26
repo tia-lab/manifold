@@ -1,6 +1,6 @@
 import { requireThat } from './errors.ts'
 import type { TeamMember, TeamState, Topology } from './types/org.ts'
-import { effectiveTopology } from './blueprint.ts'
+import { effectiveTopology } from './teams-blueprint.ts'
 
 const LIFECYCLE: Record<TeamState, TeamState[]> = {
 	proposed: ['forming'],

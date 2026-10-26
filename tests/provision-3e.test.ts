@@ -11,7 +11,7 @@ import { LaunchProfileSchema } from '../src/types/org.ts';
 import type { LaunchInput, Launcher, PaneProvider } from '../src/types/org.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(root: string): any {
+function teamsBlueprint(root: string): any {
   return {
     version: 1,
     templates: {
@@ -64,7 +64,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker5', role: 'worker', team: 'main' },
   );
   f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint(realpathSync(f.root))));
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint(realpathSync(f.root))));
   return f;
 }
 const roster = [

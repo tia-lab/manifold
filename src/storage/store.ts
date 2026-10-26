@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
 import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUERY } from './schema.ts';
 import { canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
-import { blueprintDigest, loadBlueprint, validateBlueprintPolicy } from '../blueprint.ts';
+import { teamsBlueprintDigest, loadTeamsBlueprint, validateTeamsBlueprintPolicy } from '../teams-blueprint.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org.ts';
-import type { Blueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
+import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
@@ -29,8 +29,8 @@ export class Store {
   readonly root: string;
   readonly policy;
   readonly policyHash: string;
-  readonly blueprint: Blueprint | undefined;
-  readonly blueprintHash: string;
+  readonly teamsBlueprint: TeamsBlueprint | undefined;
+  readonly teamsBlueprintHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
   constructor(root: string, options?: {
@@ -42,17 +42,17 @@ export class Store {
     this.root = projectRoot(root);
     this.policy = loadPolicy(this.root);
     this.policyHash = digest(this.policy);
-    this.blueprint = loadBlueprint(this.root, this.policy.teams);
-    if (this.blueprint) validateBlueprintPolicy(this.blueprint, this.policy);
-    this.blueprintHash = blueprintDigest(this.blueprint);
-    prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.blueprintHash);
+    this.teamsBlueprint = loadTeamsBlueprint(this.root, this.policy.teams);
+    if (this.teamsBlueprint) validateTeamsBlueprintPolicy(this.teamsBlueprint, this.policy);
+    this.teamsBlueprintHash = teamsBlueprintDigest(this.teamsBlueprint);
+    prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash);
-    ensureOrgSchema(this.database, this.blueprintHash);
+    ensureOrgSchema(this.database, this.teamsBlueprintHash);
     this.database.db.exec(RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = process.env[serverKey];
     const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
-    this.org = new OrgStorage(this.database, this.root, this.policy, this.blueprint, this.blueprintHash,
+    this.org = new OrgStorage(this.database, this.root, this.policy, this.teamsBlueprint, this.teamsBlueprintHash,
       options?.launcher, options?.paneProvider, options?.terminator, launchEnv);
   }
   private currentPolicy(): void {

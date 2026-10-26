@@ -1,11 +1,11 @@
 import { lstatSync, readFileSync } from 'node:fs'
-import { blueprintFile, digest, safePath } from './policy.ts'
+import { teamsBlueprintFile, digest, safePath } from './policy.ts'
 import type { Manifest } from './types/policy.ts'
 import { ManifoldError, requireThat } from './errors.ts'
-import { BlueprintSchema } from './types/org.ts'
+import { TeamsBlueprintSchema } from './types/org.ts'
 import { validateLaunchProfiles } from './herdr.ts'
 import type {
-	Blueprint,
+	TeamsBlueprint,
 	Bounds,
 	MemberSlot,
 	ResolvedTemplate,
@@ -16,7 +16,7 @@ import type {
 
 const MAX_BYTES = 131072
 const MAX_DEPTH = 3
-const memo = new WeakMap<Blueprint, Map<string, ResolvedTemplate>>()
+const memo = new WeakMap<TeamsBlueprint, Map<string, ResolvedTemplate>>()
 
 function baseBounds(bounds: Partial<Bounds> | undefined): Bounds {
 	requireThat(
@@ -73,7 +73,7 @@ function validateTopology(
 		validateTopology(phase, slots, capRounds)
 }
 function mergeTemplate(
-	blueprint: Blueprint,
+	teamsBlueprint: TeamsBlueprint,
 	id: string,
 	trail: string[]
 ): ResolvedTemplate {
@@ -87,10 +87,10 @@ function mergeTemplate(
 		'INVALID_REQUEST',
 		'Template inheritance depth exceeds 3.'
 	)
-	const definition: TemplateDefinition | undefined = blueprint.templates[id]
+	const definition: TemplateDefinition | undefined = teamsBlueprint.templates[id]
 	requireThat(definition, 'INVALID_REQUEST', 'Unknown template reference.')
 	const parent = definition.extends
-		? mergeTemplate(blueprint, definition.extends, [...trail, id])
+		? mergeTemplate(teamsBlueprint, definition.extends, [...trail, id])
 		: undefined
 	const bounds = parent ? { ...parent.bounds } : baseBounds(definition.bounds)
 	if (definition.bounds?.minMembers !== undefined) {
@@ -154,7 +154,7 @@ function mergeTemplate(
 		'INVALID_REQUEST',
 		'Template member slots must fit its member bounds.'
 	)
-	validateTopology(topology, slots, blueprint.caps.meshMaxRounds)
+	validateTopology(topology, slots, teamsBlueprint.caps.meshMaxRounds)
 	return {
 		id,
 		...(definition.extends ? { extends: definition.extends } : {}),
@@ -166,14 +166,14 @@ function mergeTemplate(
 	}
 }
 export function resolveTemplates(
-	blueprint: Blueprint
+	teamsBlueprint: TeamsBlueprint
 ): Map<string, ResolvedTemplate> {
-	const cached = memo.get(blueprint)
+	const cached = memo.get(teamsBlueprint)
 	if (cached) return cached
 	const resolved = new Map<string, ResolvedTemplate>()
-	for (const id of Object.keys(blueprint.templates))
-		resolved.set(id, mergeTemplate(blueprint, id, []))
-	for (const [kind, task] of Object.entries(blueprint.taskKinds)) {
+	for (const id of Object.keys(teamsBlueprint.templates))
+		resolved.set(id, mergeTemplate(teamsBlueprint, id, []))
+	for (const [kind, task] of Object.entries(teamsBlueprint.taskKinds)) {
 		const template = resolved.get(task.template)
 		requireThat(
 			template,
@@ -186,7 +186,7 @@ export function resolveTemplates(
 			'Task kind must be accepted by its dispatchable template.'
 		)
 	}
-	for (const [role, permission] of Object.entries(blueprint.permissions)) {
+	for (const [role, permission] of Object.entries(teamsBlueprint.permissions)) {
 		for (const template of permission.mayCreateTeam)
 			requireThat(
 				resolved.has(template),
@@ -194,36 +194,36 @@ export function resolveTemplates(
 				'Permission references an unknown template for role ' + role + '.'
 			)
 	}
-	memo.set(blueprint, resolved)
+	memo.set(teamsBlueprint, resolved)
 	return resolved
 }
-export function validateBlueprint(input: unknown): Blueprint {
+export function validateTeamsBlueprint(input: unknown): TeamsBlueprint {
 	try {
-		const blueprint = BlueprintSchema.parse(input)
-		resolveTemplates(blueprint)
-		return blueprint
+		const teamsBlueprint = TeamsBlueprintSchema.parse(input)
+		resolveTemplates(teamsBlueprint)
+		return teamsBlueprint
 	} catch (error) {
 		if (error instanceof ManifoldError) throw error
 		throw new ManifoldError('INVALID_REQUEST', 'Invalid owner blueprint.')
 	}
 }
-export function validateBlueprintPolicy(
-	blueprint: Blueprint,
+export function validateTeamsBlueprintPolicy(
+	teamsBlueprint: TeamsBlueprint,
 	policy: Manifest
 ): void {
-	for (const role of Object.keys(blueprint.permissions))
+	for (const role of Object.keys(teamsBlueprint.permissions))
 		requireThat(
 			Object.hasOwn(policy.roles, role),
 			'INVALID_REQUEST',
 			'Blueprint permission references an undeclared project role.'
 		)
 }
-export function loadBlueprint(
+export function loadTeamsBlueprint(
 	root: string,
 	teams: boolean | string
-): Blueprint | undefined {
+): TeamsBlueprint | undefined {
 	if (teams === false) return undefined
-	const file = teams === true ? blueprintFile(root) : safePath(root, teams)
+	const file = teams === true ? teamsBlueprintFile(root) : safePath(root, teams)
 	const stats = lstatSync(file, { throwIfNoEntry: false })
 	requireThat(
 		stats !== undefined && stats.isFile() && stats.size <= MAX_BYTES,
@@ -231,32 +231,32 @@ export function loadBlueprint(
 		'Blueprint must be a regular file of at most 128 KiB.'
 	)
 	try {
-		const blueprint = validateBlueprint(JSON.parse(readFileSync(file, 'utf8')))
-		validateLaunchProfiles(root, blueprint)
-		return blueprint
+		const teamsBlueprint = validateTeamsBlueprint(JSON.parse(readFileSync(file, 'utf8')))
+		validateLaunchProfiles(root, teamsBlueprint)
+		return teamsBlueprint
 	} catch (error) {
 		if (error instanceof ManifoldError) throw error
 		throw new ManifoldError('INVALID_REQUEST', 'Invalid owner blueprint.')
 	}
 }
-export function blueprintDigest(blueprint: Blueprint | undefined): string {
-	return blueprint ? digest(blueprint) : ''
+export function teamsBlueprintDigest(teamsBlueprint: TeamsBlueprint | undefined): string {
+	return teamsBlueprint ? digest(teamsBlueprint) : ''
 }
 export function resolveTemplate(
-	blueprint: Blueprint,
+	teamsBlueprint: TeamsBlueprint,
 	id: string
 ): ResolvedTemplate {
-	const template = resolveTemplates(blueprint).get(id)
+	const template = resolveTemplates(teamsBlueprint).get(id)
 	requireThat(template, 'INVALID_REQUEST', 'Unknown template: ' + id + '.')
 	return template
 }
 export function taskTemplate(
-	blueprint: Blueprint,
+	teamsBlueprint: TeamsBlueprint,
 	kind: string
 ): ResolvedTemplate {
-	const task = blueprint.taskKinds[kind]
+	const task = teamsBlueprint.taskKinds[kind]
 	requireThat(task, 'INVALID_REQUEST', 'Unknown task kind: ' + kind + '.')
-	const template = resolveTemplate(blueprint, task.template)
+	const template = resolveTemplate(teamsBlueprint, task.template)
 	requireThat(
 		template.acceptedTaskKinds.includes(kind),
 		'INVALID_REQUEST',
@@ -274,8 +274,8 @@ export function effectiveTopology(
 	}
 	return topology
 }
-export function blueprintSummary(blueprint: Blueprint) {
-	const templates = [...resolveTemplates(blueprint).values()]
+export function teamsBlueprintSummary(teamsBlueprint: TeamsBlueprint) {
+	const templates = [...resolveTemplates(teamsBlueprint).values()]
 		.sort((a, b) => (a.id < b.id ? -1 : 1))
 		.map((template) => ({
 			id: template.id,
@@ -287,13 +287,13 @@ export function blueprintSummary(blueprint: Blueprint) {
 			retirePolicy: template.retirePolicy
 		}))
 	return {
-		version: blueprint.version,
-		digest: blueprintDigest(blueprint),
+		version: teamsBlueprint.version,
+		digest: teamsBlueprintDigest(teamsBlueprint),
 		templates,
-		taskKinds: Object.entries(blueprint.taskKinds)
+		taskKinds: Object.entries(teamsBlueprint.taskKinds)
 			.map(([kind, value]) => ({ kind, ...value }))
 			.sort((a, b) => (a.kind < b.kind ? -1 : 1)),
-		caps: blueprint.caps,
-		launchProfiles: Object.keys(blueprint.launchProfiles ?? {}).sort()
+		caps: teamsBlueprint.caps,
+		launchProfiles: Object.keys(teamsBlueprint.launchProfiles ?? {}).sort()
 	}
 }

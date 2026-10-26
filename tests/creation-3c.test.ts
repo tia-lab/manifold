@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LaunchError } from '../src/errors.ts';
-import { validateBlueprint } from '../src/blueprint.ts';
+import { validateTeamsBlueprint } from '../src/teams-blueprint.ts';
 import { launchCommand, validateLaunchProfiles } from '../src/herdr.ts';
 import { LaunchPageSchema, OrgMutationEnvelopeSchema, TeamPageSchema } from '../src/types/protocol.ts';
 import type { LaunchInput, Launcher } from '../src/types/org.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(root: string): any {
+function teamsBlueprint(root: string): any {
   return {
     version: 1,
     templates: {
@@ -44,7 +44,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker3', role: 'worker', team: 'main' },
   );
   f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint(realpathSync(f.root))));
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint(realpathSync(f.root))));
   return f;
 }
 const roster = [
@@ -181,7 +181,7 @@ test('already-bound members are skipped and need no launch profile', t => {
 
 test('a launch binds the agent identity, project root and session directory', t => {
   const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
-  const valid = blueprint(f.root), root = realpathSync(f.root);
+  const valid = teamsBlueprint(f.root), root = realpathSync(f.root);
   const command = launchCommand('lead-lead1', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root });
   assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
     '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, 'sessions/lead1'),
@@ -195,7 +195,7 @@ test('a launch binds the agent identity, project root and session directory', t 
   assert.throws(() => launchCommand('x', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root: 'relative' }),
     (error: unknown) => error instanceof LaunchError && error.uncertain === false);
   for (const override of [['--manifold-agent', 'evil'], ['--manifold-root=/'], ['--session-dir', '/tmp/x']])
-    assert.throws(() => validateBlueprint({ ...valid,
+    assert.throws(() => validateTeamsBlueprint({ ...valid,
       launchProfiles: { pi: { ...valid.launchProfiles.pi, arguments: override } } }), { code: 'INVALID_REQUEST' });
   OrgMutationEnvelopeSchema.parse(store.execute(owner, create('create-identity')));
   assert.deepEqual(fake.calls.map(call => call.agent).sort(), ['lead1', 'worker1']);
@@ -204,8 +204,8 @@ test('a launch binds the agent identity, project root and session directory', t 
 
 test('launch profiles are strict, owner-path and never auto-spawn without launch', t => {
   const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
-  const valid = blueprint(f.root);
-  assert.doesNotThrow(() => validateBlueprint(valid));
+  const valid = teamsBlueprint(f.root);
+  assert.doesNotThrow(() => validateTeamsBlueprint(valid));
   assert.doesNotThrow(() => validateLaunchProfiles(f.root, valid));
   for (const bad of [
     { ...valid.launchProfiles.pi, kind: 'codex' },
@@ -213,7 +213,7 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
     { ...valid.launchProfiles.pi, arguments: ['--api-key=secret'] },
     { ...valid.launchProfiles.pi, arguments: ['TOKEN=abc'] },
     { ...valid.launchProfiles.pi, pane: 'not-a-pane' },
-  ]) assert.throws(() => validateBlueprint({ ...valid, launchProfiles: { pi: bad } }), { code: 'INVALID_REQUEST' });
+  ]) assert.throws(() => validateTeamsBlueprint({ ...valid, launchProfiles: { pi: bad } }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateLaunchProfiles(f.root, { ...valid,
     launchProfiles: { pi: { ...valid.launchProfiles.pi, cwd: '/' } } }), { code: 'INVALID_REQUEST' });
   const root = realpathSync(f.root);

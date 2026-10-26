@@ -4,7 +4,7 @@ import type { Manifest } from './types/policy.ts'
 import type {
 	AssignmentState,
 	AwaitedPhase,
-	Blueprint,
+	TeamsBlueprint,
 	CoordinationSignal,
 	Deadlines,
 	MemberInput,
@@ -16,7 +16,7 @@ import type {
 } from './types/org.ts'
 import { DEFAULT_DEADLINES } from './types/org.ts'
 import { activeMembers } from './teams.ts'
-import { resolveTemplate, taskTemplate } from './blueprint.ts'
+import { resolveTemplate, taskTemplate } from './teams-blueprint.ts'
 
 export const ACTIVE_ASSIGNMENT_STATES: AssignmentState[] = [
 	'assigned',
@@ -157,7 +157,7 @@ export function validateScale(
 		}))
 }
 export function dispatchTemplate(
-	blueprint: Blueprint,
+	teamsBlueprint: TeamsBlueprint,
 	team: Team,
 	kind: string
 ): ResolvedTemplate {
@@ -166,7 +166,7 @@ export function dispatchTemplate(
 		'DENIED',
 		'Only an active team accepts assignments.'
 	)
-	const taskKind = blueprint.taskKinds[kind]
+	const taskKind = teamsBlueprint.taskKinds[kind]
 	requireThat(
 		taskKind,
 		'INVALID_REQUEST',
@@ -177,7 +177,7 @@ export function dispatchTemplate(
 		'DENIED',
 		'Team template does not accept this task kind.'
 	)
-	const template = resolveTemplate(blueprint, taskKind.template)
+	const template = resolveTemplate(teamsBlueprint, taskKind.template)
 	requireThat(
 		template.acceptedTaskKinds.includes(kind),
 		'DENIED',
@@ -221,12 +221,12 @@ export interface DispatchSelection {
 	atCapacity: TeamMatch[]
 }
 export function matchTeams(
-	blueprint: Blueprint,
+	teamsBlueprint: TeamsBlueprint,
 	task: Task,
 	teams: Team[],
 	active: ReadonlyMap<string, number>
 ): TeamMatch[] {
-	const template = taskTemplate(blueprint, task.kind)
+	const template = taskTemplate(teamsBlueprint, task.kind)
 	return teams
 		.filter(
 			(team) =>
@@ -307,8 +307,8 @@ export function teamOccupants(teams: Team[]): Set<string> {
 	)
 }
 
-export function resolveDeadlines(blueprint?: Blueprint): Deadlines {
-	return blueprint?.deadlines ?? DEFAULT_DEADLINES
+export function resolveDeadlines(teamsBlueprint?: TeamsBlueprint): Deadlines {
+	return teamsBlueprint?.deadlines ?? DEFAULT_DEADLINES
 }
 export function expectationDeadline(
 	deadlines: Deadlines,

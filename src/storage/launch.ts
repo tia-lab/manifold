@@ -5,7 +5,7 @@ import { LaunchError, ManifoldError, requireThat } from '../errors.ts';
 import { assertTeamTransition } from '../teams.ts';
 import type { Database } from './database.ts';
 import type {
-  Blueprint, CreationIntent, Launch, LaunchProfile, LaunchPurpose, Launcher, MemberInput, PaneProvider,
+  TeamsBlueprint, CreationIntent, Launch, LaunchProfile, LaunchPurpose, Launcher, MemberInput, PaneProvider,
   PaneProvision, Team,
 } from '../types/org.ts';
 import { CreationIntentSchema, LaunchSchema } from '../types/org.ts';
@@ -18,7 +18,7 @@ type LaunchPage = Extract<Request, { op: 'org.launches' }>;
 export interface LaunchEnvironment {
   database: Database;
   root: string;
-  blueprint: Blueprint | undefined;
+  teamsBlueprint: TeamsBlueprint | undefined;
   parse<T>(schema: ZodType<T>, value: unknown): T;
   team(id: string): Team;
   requireCreate(actor: string, template: string): void;
@@ -111,7 +111,7 @@ export class LaunchService {
   }
   private profileFor(member: MemberInput): string {
     requireThat(member.profile, 'INVALID_REQUEST', 'Launching member ' + member.agent + ' requires a profile.');
-    requireThat(this.env.blueprint?.launchProfiles?.[member.profile], 'INVALID_REQUEST',
+    requireThat(this.env.teamsBlueprint?.launchProfiles?.[member.profile], 'INVALID_REQUEST',
       'Launch profile is not owner-approved: ' + member.profile + '.');
     return member.profile;
   }
@@ -119,7 +119,7 @@ export class LaunchService {
     for (const member of members) {
       if (this.env.liveAttempt(member.agent)) continue;
       const profileId = this.profileFor(member);
-      const profile = this.env.blueprint!.launchProfiles![profileId];
+      const profile = this.env.teamsBlueprint!.launchProfiles![profileId];
       const now = Date.now();
       this.env.database.run(`INSERT INTO launches(id,intent,team,agent,purpose,profile,name,pane,state,requested_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)`, randomUUID(), intent, team.id, member.agent, purpose, profileId,
@@ -209,7 +209,7 @@ export class LaunchService {
       () => this.reconcileWork(actor, request));
   }
   prepare(actor: string, request: TeamLaunch): OrgMutationResult {
-    requireThat(this.env.blueprint, 'DENIED', 'No owner blueprint is active.');
+    requireThat(this.env.teamsBlueprint, 'DENIED', 'No owner blueprint is active.');
     const intent = this.intent(request.intent);
     const rows = this.rows(intent.id);
     const purpose: LaunchPurpose = rows[0]?.purpose ?? 'create';
@@ -298,7 +298,7 @@ export class LaunchService {
         const position = existing.length + index;
         pages.set(row.id, { page: Math.floor(position / 4), total, first: position % 4 === 0 });
       });
-      const profile = this.env.blueprint?.launchProfiles?.[pendingWorkers[0]?.profile ?? ''];
+      const profile = this.env.teamsBlueprint?.launchProfiles?.[pendingWorkers[0]?.profile ?? ''];
       if (total > 1 && existing.length && profile) relabels.set(teamId,
         { total, tabs: [...new Set(existing.map(row => row.tab))], base: tabLabel(team.name, 'worker', profile) });
     }
@@ -309,7 +309,7 @@ export class LaunchService {
       if (current.state !== 'requested') continue;
       try {
         const profileId = current.profile;
-        const profile = this.env.blueprint?.launchProfiles?.[profileId];
+        const profile = this.env.teamsBlueprint?.launchProfiles?.[profileId];
         requireThat(profile, 'INVALID_REQUEST', 'Launch profile is no longer owner-approved.');
         const relabel = relabels.get(current.team);
         if (relabel && !relabelled.has(current.team)) {

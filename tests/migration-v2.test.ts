@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BASE_SCHEMA } from '../src/storage/schema.ts';
 import { loadPolicy, digest } from '../src/policy.ts';
-import { blueprintDigest, loadBlueprint } from '../src/blueprint.ts';
+import { teamsBlueprintDigest, loadTeamsBlueprint } from '../src/teams-blueprint.ts';
 import { OrgStatusSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(): any {
+function teamsBlueprint(): any {
   return {
     version: 1,
     templates: {
@@ -38,7 +38,7 @@ function migrationFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker1', role: 'worker', team: 'main' },
   );
   f.manifest.teams = true; f.save();
-writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   return f;
 }
 function statePath(f: ReturnType<typeof migrationFixture>) {
@@ -60,17 +60,17 @@ const tables = (f: ReturnType<typeof migrationFixture>) => {
   finally { database.close(); }
 };
 
-test('v1 upgrades additively with zero live attempts and records the blueprint digest', t => {
+test('v1 upgrades additively with zero live attempts and records the teamsBlueprint digest', t => {
   const f = migrationFixture(t);
   createV1(f);
   const store = f.open();
   assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 2);
-  assert.equal(String(store.database.get('SELECT blueprint FROM metadata')!.blueprint), blueprintDigest(loadBlueprint(f.root, true)));
+  assert.equal(String(store.database.get('SELECT blueprint FROM metadata')!.blueprint), teamsBlueprintDigest(loadTeamsBlueprint(f.root, true)));
   for (const table of ['teams', 'team_members', 'teams_history', 'tasks', 'assignments',
     'assignment_phases', 'claims', 'creation_intents', 'org_operations']) assert.ok(tables(f).includes(table), table);
   const binding = store.bind('human', 'session');
   assert.equal(OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' })).blueprintDigest,
-    blueprintDigest(loadBlueprint(f.root, true)));
+    teamsBlueprintDigest(loadTeamsBlueprint(f.root, true)));
   const team = store.execute(binding, { op: 'team.create', requestId: 'team', template: 'pipeline',
     members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'migrated' });
   assert.equal(team.ok, true);
@@ -111,13 +111,13 @@ test('unknown and future databases are refused without reset or row loss', t => 
   try { assert.equal(Number(retained.prepare('SELECT version FROM metadata').get()!.version), 3); } finally { retained.close(); }
 });
 
-test('an activated v2 database rejects a changed blueprint digest before effects', t => {
+test('an activated v2 database rejects a changed teamsBlueprint digest before effects', t => {
   const f = migrationFixture(t);
   createV1(f);
   const store = f.open();
   const original = String(store.database.get('SELECT blueprint FROM metadata')!.blueprint);
   store.close();
-  const changed = blueprint();
+  const changed = teamsBlueprint();
   changed.taskKinds.implement = { template: 'pipeline', plannerHint: 'changed' };
   writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(changed));
   assert.throws(f.open, { code: 'STALE_POLICY' });

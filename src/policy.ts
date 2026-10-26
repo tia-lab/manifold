@@ -16,8 +16,8 @@ export function canonical(value: unknown): string {
 }
 export const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
 export const CONFIG_PATH = '.pi/manifold/config.json';
-export const BLUEPRINT_PATH = '.pi/manifold/teams.json';
-export const blueprintFile = (root: string) => safePath(root, BLUEPRINT_PATH);
+export const TEAMS_BLUEPRINT_PATH = '.pi/manifold/teams.json';
+export const teamsBlueprintFile = (root: string) => safePath(root, TEAMS_BLUEPRINT_PATH);
 
 export function safePath(root: string, path: string): string {
   const target = resolve(root, path);

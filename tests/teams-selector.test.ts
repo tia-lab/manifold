@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { validatePolicy } from '../src/policy.ts';
 import { fixture } from './helpers.ts';
 
-function blueprint(): any {
+function teamsBlueprint(): any {
   return {
     version: 1,
     templates: {
@@ -51,9 +51,9 @@ test('teams:false never loads a teams file and denies organization mutations', (
   f.manifest.teams = false;
   f.save();
   // A valid teams file is present but must not be loaded.
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
+  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   const store = f.open(), owner = store.bind('human', 'owner-session');
-  assert.equal(store.blueprint, undefined);
+  assert.equal(store.teamsBlueprint, undefined);
   assert.equal(store.execute(owner, { op: 'org.status' }).ok, true);
   assert.throws(() => store.execute(owner, create('disabled')),
     { code: 'DENIED', message: 'No owner blueprint is active for organization operations.' });
@@ -70,9 +70,9 @@ test('an in-root teams path loads that file and enables organization work', (t) 
   const f = orgFixture(t);
   f.manifest.teams = '.pi/manifold/custom-teams.json';
   f.save();
-  writeFileSync(join(f.root, '.pi/manifold/custom-teams.json'), JSON.stringify(blueprint()));
+  writeFileSync(join(f.root, '.pi/manifold/custom-teams.json'), JSON.stringify(teamsBlueprint()));
   const store = f.open(), owner = store.bind('human', 'owner-session');
-  assert.ok(store.blueprint);
+  assert.ok(store.teamsBlueprint);
   assert.equal(store.execute(owner, create('custom-path')).ok, true);
   f.manifest.teams = '../outside-teams.json';
   f.save();

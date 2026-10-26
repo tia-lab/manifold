@@ -4,7 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import { LaunchError, ManifoldError, requireThat } from './errors.ts';
 import { LaunchProfileSchema, LaunchProfilesSchema } from './types/org.ts';
 import type {
-  Blueprint, LaunchInput, LaunchObservation, LaunchProfile, Launcher, PaneProvider, SessionTerminator,
+  TeamsBlueprint, LaunchInput, LaunchObservation, LaunchProfile, Launcher, PaneProvider, SessionTerminator,
 } from './types/org.ts';
 import { planPane } from './panes.ts';
 import type { TabSnapshot } from './panes.ts';
@@ -13,8 +13,8 @@ import type { TabSnapshot } from './panes.ts';
 // blueprint can validate it without importing this runtime module.
 export { LaunchProfileSchema, LaunchProfilesSchema };
 
-export function validateLaunchProfiles(root: string, blueprint: Blueprint): void {
-  for (const [id, profile] of Object.entries(blueprint.launchProfiles ?? {})) {
+export function validateLaunchProfiles(root: string, teamsBlueprint: TeamsBlueprint): void {
+  for (const [id, profile] of Object.entries(teamsBlueprint.launchProfiles ?? {})) {
     let cwd: string;
     try {
       cwd = realpathSync(profile.cwd);
