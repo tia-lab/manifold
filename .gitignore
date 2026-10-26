@@ -6,6 +6,10 @@ node_modules/
 .pi/manifold/state/
 .pi/manifold/experiments/
 .pi/manifold/sessions/
+.pi/manifold/cache/
+.pi/manifold/journal.json
+.pi/manifold/operator.lock
+.pi/manifold/operator.lock.stale.*
 coverage/
 *.tsbuildinfo
 .dev

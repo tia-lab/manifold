@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { WatchdogPump, watchdogContent } from '../src/watchdog.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { Expectation } from '../src/types/org.ts';
+import { Store } from '../src/storage/store.ts';
 import { fixture } from './helpers.ts';
 
 function teamsBlueprint(): any {
@@ -41,6 +44,56 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   f.manifest.teams = true; f.save();
 writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
   return f;
+}
+
+type ProfileDeadlines = { reportedMs: number; finalizedMs: number; completionSentMs: number; maxDeadlineMs: number };
+function profileDocument(deadlines: ProfileDeadlines) {
+  return {
+    format: 1,
+    humanFacingRole: 'lead',
+    roles: { lead: { sendTo: [] }, worker: { sendTo: [] } },
+    teamIds: ['main'],
+    agents: [
+      { id: 'lead1', role: 'lead', team: 'main' },
+      { id: 'worker1', role: 'worker', team: 'main' },
+      { id: 'lead2', role: 'lead', team: 'main' },
+      { id: 'worker2', role: 'worker', team: 'main' },
+    ],
+    connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
+    teams: {
+      templates: {
+        pipeline: {
+          memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
+          topology: { mode: 'sequential' },
+          bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+          acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+        },
+      },
+      taskKinds: { implement: { template: 'pipeline' } },
+      caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
+      permissions: {
+        lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true,
+          mayRetireTeam: true, mayProposeTemplate: false },
+        worker: {},
+      },
+      deadlines,
+    },
+  };
+}
+function profileFixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'manifold-watchdog-profile-')));
+  const stores: Store[] = [];
+  const fork = join(root, '.pi/manifold/fork/local.json');
+  mkdirSync(dirname(fork), { recursive: true });
+  const writeProfile = (deadlines: ProfileDeadlines) =>
+    writeFileSync(fork, JSON.stringify(profileDocument(deadlines)));
+  writeProfile({ reportedMs: 10000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 });
+  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
+    format: 1, projectId: 'watchdog_profile', active: 'local',
+    profiles: { local: { mode: 'fork' } },
+  }));
+  t.after(() => { for (const store of stores) store.close(); rmSync(root, { recursive: true, force: true }); });
+  return { root, writeProfile, open: () => { const store = new Store(root); stores.push(store); return store; } };
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
 type Opened = ReturnType<ReturnType<typeof orgFixture>['open']>;
@@ -206,4 +259,28 @@ test('watchdog busy deferral preserves cancellation and coalesces only current f
   const pump = new WatchdogPump({ watch: () => [event] }, events => notices.push(events), { isIdle: () => idle });
   pump.tick(); pump.pause(); idle = true; pump.tick(); assert.equal(notices.length, 0);
   pump.resume(); assert.equal(notices.length, 1); pump.tick(); assert.equal(notices.length, 1);
+});
+
+test('a fork edit is refused by Store/Org but watchdog still uses the stored deadline', t => {
+  const f = profileFixture(t);
+  const store = f.open();
+  const owner = store.bind('lead1', 'profile-owner');
+  const teamValue = team(store, owner);
+  const work = task(store, owner, 'profile-task');
+  const assignment = assign(store, owner, teamValue.id, work.id);
+  const row = expectation(store, assignment.id, 'reported');
+  assert.equal(row.deadline - row.created_at, 10000);
+  const assignmentBefore = store.database.get('SELECT state FROM assignments WHERE id=?', assignment.id);
+  const claimsBefore = Number(store.database.get('SELECT COUNT(*) AS n FROM claims WHERE assignment=? AND released_at IS NULL', assignment.id)!.n);
+
+  f.writeProfile({ reportedMs: 20000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 });
+  assert.throws(() => store.execute(owner, { op: 'org.status' }), { code: 'STALE_POLICY' });
+  const events = store.watchdog(owner, row.deadline + 1);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].id, row.id);
+  assert.equal(events[0].awaitedPhase, 'reported');
+  assert.equal(events[0].state, 'escalated');
+  assert.equal(events[0].deadline, row.deadline);
+  assert.deepEqual(store.database.get('SELECT state FROM assignments WHERE id=?', assignment.id), assignmentBefore);
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM claims WHERE assignment=? AND released_at IS NULL', assignment.id)!.n), claimsBefore);
 });

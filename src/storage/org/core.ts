@@ -3,7 +3,7 @@ import type { SQLInputValue } from 'node:sqlite'
 import type { ZodType } from 'zod'
 import { Database } from '../database.ts'
 import { digest, findAgent, safePath } from '../../policy.ts'
-import { loadTeamsBlueprint, teamsBlueprintDigest } from '../../teams-blueprint.ts'
+import { loadActiveConfiguration } from '../../loader/index.ts'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import type { Manifest } from '../../types/policy.ts'
 import type {
@@ -64,8 +64,9 @@ export class OrgCore {
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
   assertCurrent(): void {
-    requireThat(teamsBlueprintDigest(loadTeamsBlueprint(this.root, this.policy.teams)) === this.hash,
-      'STALE_POLICY', 'Blueprint changed; stop and reconcile before organization work.')}
+    const current = loadActiveConfiguration(this.root)
+    requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash,
+      'STALE_POLICY', 'Configuration changed; stop and reconcile before organization work.')}
   private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
     requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
     const permission = this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]

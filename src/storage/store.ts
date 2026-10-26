@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
 import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY } from './schema.ts';
-import { CONTROL_SENDER, canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
-import { teamsBlueprintDigest, loadTeamsBlueprint, validateTeamsBlueprintPolicy } from '../teams-blueprint.ts';
+import { CONTROL_SENDER, canSend, digest, findAgent, permitSend, projectRoot } from '../policy.ts';
+import { loadActiveConfiguration } from '../loader/index.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org/index.ts';
 import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
@@ -73,11 +73,11 @@ export class Store {
     const [major, minor] = process.versions.node.split('.').map(Number);
     requireThat(major === 24 && minor >= 9, 'INVALID_REQUEST', 'Manifold requires Node 24.x >=24.9.');
     this.root = projectRoot(root);
-    this.policy = loadPolicy(this.root);
-    this.policyHash = digest(this.policy);
-    this.teamsBlueprint = loadTeamsBlueprint(this.root, this.policy.teams);
-    if (this.teamsBlueprint) validateTeamsBlueprintPolicy(this.teamsBlueprint, this.policy);
-    this.teamsBlueprintHash = teamsBlueprintDigest(this.teamsBlueprint);
+    const configuration = loadActiveConfiguration(this.root);
+    this.policy = configuration.manifest;
+    this.policyHash = configuration.policyDigest;
+    this.teamsBlueprint = configuration.teams;
+    this.teamsBlueprintHash = configuration.blueprintDigest;
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
@@ -90,7 +90,9 @@ export class Store {
       (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale));
   }
   private currentPolicy(): void {
-    requireThat(digest(loadPolicy(this.root)) === this.policyHash, 'STALE_POLICY', 'Policy changed; stop and reconcile before reload.');
+    const current = loadActiveConfiguration(this.root);
+    requireThat(current.policyDigest === this.policyHash && current.blueprintDigest === this.teamsBlueprintHash,
+      'STALE_POLICY', 'Configuration changed; stop and reconcile before reload.');
   }
   private guard(binding: Binding): void {
     BindingSchema.parse(binding);

@@ -1,0 +1,47 @@
+import { isAbsolute } from 'node:path';
+import { z } from 'zod';
+import { Id, ManifestSchema } from './policy.ts';
+import { LaunchProfileSchema, TeamsBlueprintSchema } from './org.ts';
+
+// Compact profile format 1. projectId is injected by the caller from the project
+// pointer; the profile itself never carries one.
+const RelativeLaunchCwd = z.string().min(1).max(4096).default('.').refine(
+  value => !isAbsolute(value) && !value.split(/[\\/]/).includes('..'),
+  'Launch cwd must be relative and inside the project.'
+);
+
+// Reuse every launch field and field-level refinement; only cwd changes shape.
+// The object-level pane/tab refinement is re-applied because .shape cannot carry it.
+export const PortableLaunchProfileSchema = z.strictObject({
+  ...LaunchProfileSchema.shape,
+  cwd: RelativeLaunchCwd,
+}).refine(value => !(value.pane && (value.tab || value.newTab)),
+  'A launch profile either pins a pane or provisions one, never both.');
+
+export const PortableLaunchProfilesSchema = z.record(Id, PortableLaunchProfileSchema)
+  .refine(value => Object.keys(value).length <= 64, 'At most 64 launch profiles.');
+
+export const ProfileTeamsSchema = z.strictObject({
+  templates: TeamsBlueprintSchema.shape.templates,
+  taskKinds: TeamsBlueprintSchema.shape.taskKinds.optional(),
+  caps: TeamsBlueprintSchema.shape.caps.optional(),
+  permissions: TeamsBlueprintSchema.shape.permissions.optional(),
+  launchProfiles: PortableLaunchProfilesSchema.optional(),
+  deadlines: TeamsBlueprintSchema.shape.deadlines,
+});
+
+export const ProfileSchema = z.strictObject({
+  format: z.literal(1),
+  humanFacingRole: ManifestSchema.shape.humanFacingRole,
+  roles: ManifestSchema.shape.roles,
+  teamIds: ManifestSchema.shape.teamIds,
+  agents: ManifestSchema.shape.agents,
+  maxActiveAttempts: ManifestSchema.shape.maxActiveAttempts,
+  connection: ManifestSchema.shape.connection,
+  /** Omitted means communication only; there is no boolean or path selector here. */
+  teams: ProfileTeamsSchema.optional(),
+});
+
+export type Profile = z.infer<typeof ProfileSchema>;
+export type ProfileTeams = z.infer<typeof ProfileTeamsSchema>;
+export type PortableLaunchProfile = z.infer<typeof PortableLaunchProfileSchema>;

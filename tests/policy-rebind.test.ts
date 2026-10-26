@@ -216,3 +216,13 @@ test('rebind audit is append-only and retained', t => {
   assert.throws(() => mutate(f.root, 'DELETE FROM policy_rebinds'), /retained policy rebind audit/);
   assert.equal(rows(f.root, 'SELECT * FROM policy_rebinds').length, 1);
 });
+
+test('legacy rebindPolicy refuses profile mode without touching metadata or audit', t => {
+  const f = fixture(t), store = f.open(), binding = store.bind('human', 'profile-mode');
+  store.release(binding); store.close();
+  const old = policyOf(f.root);
+  writeFileSync(join(f.root, '.pi/manifold/project.json'), JSON.stringify({ format: 1 }));
+  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'profile mode' }), { code: 'INVALID_REQUEST' });
+  assert.equal(policyOf(f.root), old);
+  assert.equal(auditRows(f.root).length, 0);
+});

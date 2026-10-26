@@ -3,8 +3,12 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync, SQLInputValue } from 'node:sqlite';
 import { ManifoldError, requireThat, safeError } from '../errors.ts';
-import { digest, loadPolicy, projectRoot, safePath } from '../policy.ts';
-import { loadTeamsBlueprint, teamsBlueprintDigest, validateTeamsBlueprintPolicy } from '../teams-blueprint.ts';
+import { digest, loadPolicy, projectRoot, safePath, validatePolicy } from '../policy.ts';
+import {
+  loadTeamsBlueprint, resolveTemplates, teamsBlueprintDigest, validateTeamsBlueprint, validateTeamsBlueprintPolicy,
+} from '../teams-blueprint.ts';
+import type { Manifest } from '../types/policy.ts';
+import type { TeamsBlueprint } from '../types/org.ts';
 import { PolicyRebindRequestSchema, PolicyRebindResultSchema } from '../types/storage.ts';
 import type { PolicyRebindResult } from '../types/storage.ts';
 import { SCHEMA, SCHEMA_VERSION } from './schema.ts';
@@ -31,17 +35,20 @@ BEGIN SELECT RAISE(ABORT,'retained policy rebind audit'); END;
 interface RebindMetadata {
   version?: number; project?: string; root?: string; policy?: string; blueprint?: string;
 }
-function parseIntentMembers(value: string): Array<{ agent: string; role: string }> {
+interface IntentMember { agent: string; role: string; profile?: string }
+function parseIntentMembers(value: string): IntentMember[] {
   let parsed: unknown;
   try { parsed = JSON.parse(value); } catch {
     throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt creation intent members; preserve history.');
   }
   requireThat(Array.isArray(parsed) && parsed.every(member => {
-    if (!member || typeof member !== 'object') return false;
-    const candidate = member as { agent?: unknown; role?: unknown };
-    return typeof candidate.agent === 'string' && typeof candidate.role === 'string';
+    if (!member || typeof member !== 'object' || Array.isArray(member)) return false;
+    const candidate = member as { agent?: unknown; role?: unknown; profile?: unknown };
+    return typeof candidate.agent === 'string' && typeof candidate.role === 'string' &&
+      (candidate.profile === undefined ||
+        (typeof candidate.profile === 'string' && candidate.profile.length >= 1 && candidate.profile.length <= 128));
   }), 'STORAGE_UNAVAILABLE', 'Corrupt creation intent members; preserve history.');
-  return parsed as Array<{ agent: string; role: string }>;
+  return parsed as IntentMember[];
 }
 
 interface RebindAuditRow {
@@ -115,15 +122,34 @@ export class Database {
   }
 }
 
-export function rebindPolicy(rootInput: string, input: unknown): PolicyRebindResult {
+export interface RebindTarget {
+  manifest: Manifest;
+  teams: TeamsBlueprint | undefined;
+  policyDigest: string;
+  blueprintDigest: string;
+}
+
+/**
+ * Storage-level rebind for an already-locked caller. /manifold-rebind acquires the
+ * operator lock with withOperatorLock and passes the loader-expanded target here.
+ * This function never acquires the lock itself, so it cannot deadlock a caller that
+ * already holds it.
+ */
+export function rebindPolicyTo(rootInput: string, target: RebindTarget,
+  reason: string): PolicyRebindResult {
   try {
-    const request = PolicyRebindRequestSchema.parse(input);
+    requireThat(target && typeof target === 'object', 'INVALID_REQUEST', 'Rebind target is required.');
     const root = projectRoot(rootInput);
-    const policy = loadPolicy(root);
-    const blueprint = loadTeamsBlueprint(root, policy.teams);
-    if (blueprint) validateTeamsBlueprintPolicy(blueprint, policy);
-    const toPolicy = digest(policy);
-    const toBlueprint = teamsBlueprintDigest(blueprint);
+    const request = PolicyRebindRequestSchema.parse({ root, reason });
+    const manifest = validatePolicy(target.manifest);
+    const toPolicy = digest(manifest);
+    requireThat(target.policyDigest === toPolicy, 'INVALID_REQUEST',
+      'Rebind target policy digest does not match its manifest.');
+    const teams = target.teams ? validateTeamsBlueprint(target.teams) : undefined;
+    if (teams) validateTeamsBlueprintPolicy(teams, manifest);
+    const toBlueprint = teamsBlueprintDigest(teams);
+    requireThat(target.blueprintDigest === toBlueprint, 'INVALID_REQUEST',
+      'Rebind target blueprint digest does not match its blueprint.');
     const path = safePath(root, '.pi/manifold/state/manifold.sqlite');
     for (const suffix of ['-wal', '-shm']) safePath(root, '.pi/manifold/state/manifold.sqlite' + suffix);
     requireThat(existsSync(path), 'STORAGE_UNAVAILABLE', 'No existing database; activate once before rebinding.');
@@ -136,41 +162,39 @@ export function rebindPolicy(rootInput: string, input: unknown): PolicyRebindRes
       requireThat(metadata, 'STORAGE_UNAVAILABLE', 'Unknown database; refusing reset/migration.');
       requireThat(metadata.version === SCHEMA_VERSION, 'STORAGE_UNAVAILABLE',
         'Incompatible database version; migrate before rebinding.');
-      requireThat(metadata.project === policy.projectId, 'STORAGE_UNAVAILABLE',
+      requireThat(metadata.project === manifest.projectId, 'STORAGE_UNAVAILABLE',
         'Stored project differs; a policy rebind cannot change project identity.');
       requireThat(metadata.root === root, 'STORAGE_UNAVAILABLE',
         'Stored root differs; a policy rebind cannot change canonical root.');
       const fromPolicy = String(metadata.policy ?? '');
       const fromBlueprint = String(metadata.blueprint ?? '');
       requireThat(fromPolicy.length > 0, 'STORAGE_UNAVAILABLE', 'Stored policy digest is missing; preserve history.');
-      const requestId = 'rebind-' + digest({ fromPolicy, toPolicy, reason: request.reason }).slice(0, 24);
-      const prior = database.prepare('SELECT * FROM policy_rebinds WHERE project=? AND request_id=?')
-        .get(policy.projectId, requestId) as RebindAuditRow | undefined;
-      if (prior) {
-        requireThat(prior.root === root && prior.from_policy === fromPolicy && prior.to_policy === toPolicy &&
-          prior.reason === request.reason, 'CONFLICT', 'Request ID already has different canonical input.');
-        requireThat(prior.to_policy === fromPolicy, 'STORAGE_UNAVAILABLE', 'Rebind audit is inconsistent; preserve history.');
+      const count = (sql: string, ...args: SQLInputValue[]) =>
+        Number((database.prepare(sql).get(...args) as { n: number }).n);
+      // The retained audit count is the history token: every genuinely new transition
+      // gets a unique identity, even when A->B->A->B reuses one reason. A retry of the
+      // already-current target is handled as a no-op below and never reaches the audit.
+      const history = count('SELECT COUNT(*) AS n FROM policy_rebinds WHERE project=?', manifest.projectId);
+      const requestId = 'rebind-' + digest({
+        fromPolicy, toPolicy, fromBlueprint, toBlueprint, reason: request.reason, history,
+      }).slice(0, 24);
+      const changed = fromPolicy !== toPolicy || fromBlueprint !== toBlueprint;
+      if (!changed) {
         database.exec('COMMIT');
         return PolicyRebindResultSchema.parse({
-          ok: true, changed: prior.from_policy !== prior.to_policy, projectId: prior.project,
-          fromPolicy: prior.from_policy, toPolicy: prior.to_policy,
-          fromBlueprint: prior.from_blueprint, toBlueprint: prior.to_blueprint,
-          requestId: prior.request_id, at: prior.at, replay: true,
-        });
-      }
-      if (fromPolicy === toPolicy) {
-        requireThat(fromBlueprint === toBlueprint, 'STALE_POLICY',
-          'Policy is current but the blueprint differs; reconcile the blueprint before rebinding.');
-        database.exec('COMMIT');
-        return PolicyRebindResultSchema.parse({
-          ok: true, changed: false, projectId: policy.projectId,
+          ok: true, changed: false, projectId: manifest.projectId,
           fromPolicy, toPolicy, fromBlueprint, toBlueprint, requestId, at: Date.now(), replay: false,
         });
       }
-      requireThat(fromBlueprint === toBlueprint, 'STALE_POLICY',
-        'Blueprint changed; reconcile the blueprint before rebinding policy.');
-      const count = (sql: string, ...args: SQLInputValue[]) =>
-        Number((database.prepare(sql).get(...args) as { n: number }).n);
+      const prior = database.prepare('SELECT * FROM policy_rebinds WHERE project=? AND request_id=?')
+        .get(manifest.projectId, requestId) as RebindAuditRow | undefined;
+      if (prior) {
+        requireThat(prior.root === root && prior.from_policy === fromPolicy && prior.to_policy === toPolicy &&
+          prior.from_blueprint === fromBlueprint && prior.to_blueprint === toBlueprint &&
+          prior.reason === request.reason, 'CONFLICT', 'Request ID already has different canonical input.');
+        throw new ManifoldError('STORAGE_UNAVAILABLE',
+          'Rebind audit already exists for this transition; preserve history.');
+      }
       const liveAttempts = count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL');
       requireThat(liveAttempts === 0, 'STALE_ATTEMPT',
         'Policy rebind requires zero live attempts; release or stop all sessions first.');
@@ -182,57 +206,109 @@ export function rebindPolicy(rootInput: string, input: unknown): PolicyRebindRes
       requireThat(pendingLaunches === 0, 'CONFLICT', 'Policy rebind requires zero pending or uncertain launches.');
       const waitingExpectations = count("SELECT COUNT(*) AS n FROM expectations WHERE state='waiting'");
       requireThat(waitingExpectations === 0, 'CONFLICT', 'Policy rebind requires zero waiting expectations.');
-      const teams = database.prepare("SELECT id,template FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string }>;
-      for (const team of teams) {
-        const members = database.prepare('SELECT agent,role FROM team_members WHERE team=? AND left_at IS NULL').all(team.id) as Array<{ agent: string; role: string }>;
+      const activeTeams = database.prepare("SELECT id,template FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string }>;
+      const resolvedTemplates = teams ? resolveTemplates(teams) : undefined;
+      const mayRetire = manifest.agents.filter(agent => Boolean(teams?.permissions[agent.role]?.mayRetireTeam));
+      const ownerMayRetire = mayRetire.some(agent => agent.role === manifest.humanFacingRole);
+      for (const team of activeTeams) {
+        const template = resolvedTemplates?.get(team.template);
+        requireThat(template, 'CONFLICT',
+          'Policy rebind would orphan team template ' + team.template + '.');
+        const members = database.prepare('SELECT agent,role,profile FROM team_members WHERE team=? AND left_at IS NULL').all(team.id) as Array<{ agent: string; role: string; profile: string | null }>;
         for (const member of members) {
-          const agent = policy.agents.find(candidate => candidate.id === member.agent);
+          const agent = manifest.agents.find(candidate => candidate.id === member.agent);
           requireThat(agent && agent.role === member.role, 'CONFLICT',
             'Policy rebind would orphan active team member ' + member.agent + ' in team ' + team.id + '.');
+          if (member.profile !== null) {
+            requireThat(teams?.launchProfiles && Object.hasOwn(teams.launchProfiles, member.profile), 'CONFLICT',
+              'Policy rebind would remove launch profile ' + member.profile + ' used by active member ' + member.agent + ' in team ' + team.id + '.');
+          }
         }
-        requireThat(blueprint?.templates[team.template], 'CONFLICT',
-          'Policy rebind would orphan team template ' + team.template + '.');
+        requireThat(mayRetire.length > 0, 'CONFLICT',
+          'Policy rebind would leave no target agent able to retire team ' + team.id + '.');
+        if (template.retirePolicy.mode === 'owner') {
+          requireThat(ownerMayRetire, 'CONFLICT',
+            'Policy rebind would leave owner-mode team ' + team.id + ' without a human-facing agent able to retire it.');
+        }
       }
       const intents = database.prepare("SELECT id,members_json FROM creation_intents WHERE state='proposed' ORDER BY id").all() as Array<{ id: string; members_json: string }>;
       for (const intent of intents) {
         for (const member of parseIntentMembers(intent.members_json)) {
-          const agent = policy.agents.find(candidate => candidate.id === member.agent);
+          const agent = manifest.agents.find(candidate => candidate.id === member.agent);
           requireThat(agent && agent.role === member.role, 'CONFLICT',
             'Policy rebind would orphan proposed creation intent member ' + member.agent + ' in intent ' + intent.id + '.');
+          if (member.profile !== undefined) {
+            requireThat(teams?.launchProfiles && Object.hasOwn(teams.launchProfiles, member.profile), 'CONFLICT',
+              'Policy rebind would remove launch profile ' + member.profile + ' used by proposed creation intent ' + intent.id + '.');
+          }
         }
       }
-      const retainedTasks = database.prepare("SELECT state FROM tasks WHERE state IN ('pending','ready') ORDER BY id").all() as Array<{ state: string }>;
+      const retainedTasks = database.prepare("SELECT state,kind FROM tasks WHERE state IN ('pending','ready') ORDER BY id").all() as Array<{ state: string; kind: string }>;
       if (retainedTasks.length) {
-        const permissionOf = (agent: { role: string }) => blueprint?.permissions[agent.role];
-        const canDispatch = policy.agents.some(agent => Boolean(permissionOf(agent)?.mayDispatch));
+        const permissionOf = (agent: { role: string }) => teams?.permissions[agent.role];
+        const canDispatch = manifest.agents.some(agent => Boolean(permissionOf(agent)?.mayDispatch));
         requireThat(canDispatch, 'CONFLICT',
           'Policy rebind would leave no agent able to resolve retained task work.');
         if (retainedTasks.some(task => task.state === 'ready')) {
-          const canAssign = policy.agents.some(agent => Boolean(permissionOf(agent)?.mayDispatch && permissionOf(agent)?.mayAssign));
+          const canAssign = manifest.agents.some(agent => Boolean(permissionOf(agent)?.mayDispatch && permissionOf(agent)?.mayAssign));
           requireThat(canAssign, 'CONFLICT',
             'Policy rebind would leave no agent able to dispatch retained ready task work.');
+        }
+        for (const task of retainedTasks) {
+          const taskKind = teams?.taskKinds[task.kind];
+          requireThat(taskKind, 'CONFLICT',
+            'Policy rebind would remove retained task kind ' + task.kind + '.');
+          const template = resolvedTemplates?.get(taskKind.template);
+          requireThat(template, 'CONFLICT',
+            'Policy rebind would remove the template for retained task kind ' + task.kind + '.');
+          requireThat(template.acceptedTaskKinds.includes(task.kind), 'CONFLICT',
+            'Policy rebind would leave retained task kind ' + task.kind + ' unaccepted by its template.');
         }
       }
       const endpoints = database.prepare('SELECT DISTINCT agent FROM (SELECT sender AS agent FROM messages WHERE processed_at IS NULL UNION SELECT recipient AS agent FROM messages WHERE processed_at IS NULL) ORDER BY agent').all() as Array<{ agent: string }>;
       for (const endpoint of endpoints)
-        requireThat(policy.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
+        requireThat(manifest.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
           'Policy rebind would strand unprocessed mail for removed agent ' + endpoint.agent + '.');
       const pendingMessages = count('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL');
-      const changed = database.prepare('UPDATE metadata SET policy=? WHERE singleton=1 AND policy=?').run(toPolicy, fromPolicy);
-      requireThat(Number(changed.changes) === 1, 'STALE_POLICY', 'Policy changed concurrently; retry.');
+      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=? WHERE singleton=1 AND policy=? AND blueprint=?')
+        .run(toPolicy, toBlueprint, fromPolicy, fromBlueprint);
+      requireThat(Number(updated.changes) === 1, 'STALE_POLICY', 'Policy or blueprint changed concurrently; retry.');
       const at = Date.now();
       database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        policy.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, 'operator', requestId, request.reason,
-        SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, teams.length, pendingMessages, at);
+        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, 'operator', requestId, request.reason,
+        SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams.length, pendingMessages, at);
       database.exec('COMMIT');
       return PolicyRebindResultSchema.parse({
-        ok: true, changed: true, projectId: policy.projectId,
+        ok: true, changed: true, projectId: manifest.projectId,
         fromPolicy, toPolicy, fromBlueprint, toBlueprint, requestId, at, replay: false,
       });
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch { /* retain original diagnostic */ }
       throw error;
     } finally { database.close(); }
+  } catch (error) { throw safeError(error); }
+}
+
+/**
+ * Legacy/test-only synchronous entry. Refuses profile mode.
+ * It does not acquire the operator lock; the production /manifold-rebind command
+ * uses rebindPolicyTo inside withOperatorLock. Never call this while holding that lock.
+ */
+export function rebindPolicy(rootInput: string, input: unknown): PolicyRebindResult {
+  try {
+    const request = PolicyRebindRequestSchema.parse(input);
+    const root = projectRoot(rootInput);
+    requireThat(!existsSync(safePath(root, '.pi/manifold/project.json')), 'INVALID_REQUEST',
+      'Profile mode must use /manifold-rebind; legacy rebindPolicy is test/legacy only.');
+    const manifest = loadPolicy(root);
+    const teams = loadTeamsBlueprint(root, manifest.teams);
+    if (teams) validateTeamsBlueprintPolicy(teams, manifest);
+    return rebindPolicyTo(root, {
+      manifest,
+      teams,
+      policyDigest: digest(manifest),
+      blueprintDigest: teamsBlueprintDigest(teams),
+    }, request.reason);
   } catch (error) { throw safeError(error); }
 }
