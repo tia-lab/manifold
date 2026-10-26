@@ -15,7 +15,8 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 export const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
-export const BLUEPRINT_PATH = '.pi/manifold/blueprint.json';
+export const CONFIG_PATH = '.pi/manifold/config.json';
+export const BLUEPRINT_PATH = '.pi/manifold/teams.json';
 export const blueprintFile = (root: string) => safePath(root, BLUEPRINT_PATH);
 
 export function safePath(root: string, path: string): string {
@@ -39,14 +40,14 @@ export function safePath(root: string, path: string): string {
 export function validatePolicy(input: unknown): Manifest {
   const policy = ManifestSchema.parse(input);
   const agents = new Map(policy.agents.map(a => [a.id, a]));
-  requireThat(agents.size === policy.agents.length && new Set(policy.teams).size === policy.teams.length,
+  requireThat(agents.size === policy.agents.length && new Set(policy.teamIds).size === policy.teamIds.length,
     'INVALID_REQUEST', 'Duplicate agent or team IDs.');
   requireThat(Object.hasOwn(policy.roles, policy.humanFacingRole), 'INVALID_REQUEST', 'Unknown human-facing role.');
   for (const role of Object.values(policy.roles)) for (const route of role.sendTo) {
     requireThat(Object.hasOwn(policy.roles, route.role), 'INVALID_REQUEST', 'Unresolved route role.');
   }
   for (const agent of policy.agents) {
-    requireThat(Object.hasOwn(policy.roles, agent.role) && policy.teams.includes(agent.team),
+    requireThat(Object.hasOwn(policy.roles, agent.role) && policy.teamIds.includes(agent.team),
       'INVALID_REQUEST', 'Unresolved agent role/team.');
     const seen = new Set<string>([agent.id]);
     let parent = agent.parentId;
@@ -59,7 +60,7 @@ export function validatePolicy(input: unknown): Manifest {
   return policy;
 }
 export function loadPolicy(root: string): Manifest {
-  const file = safePath(root, '.pi/manifold/manifest.json');
+  const file = safePath(root, CONFIG_PATH);
   requireThat(lstatSync(file).isFile() && lstatSync(file).size <= 131072, 'INVALID_REQUEST', 'Manifest must be a regular file of at most 128 KiB.');
   try { return validatePolicy(JSON.parse(readFileSync(file, 'utf8'))); }
   catch (error) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OrgMutationEnvelopeSchema, TaskPageSchema } from '../src/types/protocol.ts';
+import { AssignmentPageSchema, OrgMutationEnvelopeSchema, TaskPageSchema } from '../src/types/protocol.ts';
 import { fixture } from './helpers.ts';
 
 function blueprint(): any {
@@ -34,8 +34,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(blueprint()));
+  f.manifest.teams = true; f.save();
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }, { agent: 'worker2', role: 'worker' }];
@@ -65,13 +65,24 @@ test('the full assigned -> reported -> finalized -> completion_sent -> completed
   const team = setup(store, owner);
   const work = task(store, owner, 'task');
   const assignment = assign(store, owner, 'assign', work.id, team.id);
+  const view = (binding: Binding) => AssignmentPageSchema.parse(store.execute(binding, { op: 'org.assignments' })).items[0];
+  const other = store.bind('worker1', 'support');
+  assert.equal(AssignmentPageSchema.parse(store.execute(other, { op: 'org.assignments' })).items.length, 0);
+  assert.equal(view(lead).id, assignment.id);
+  assert.equal(view(lead).nextAction, 'report');
+  assert.equal(view(owner).nextAction, 'wait');
   assert.equal(assignment.state, 'assigned');
   assert.equal(assignment.assignee, 'lead1');
   assert.equal(assignment.claims.length, 1);
-  const report = { op: 'report', requestId: 'report', assignment: assignment.id, evidence: 'done' } as const;
+  const evidence = JSON.stringify({ result: 42 });
+  const report = { op: 'report', requestId: 'report', assignment: assignment.id, evidence } as const;
   const reported = OrgMutationEnvelopeSchema.parse(store.execute(lead, report)).result.assignment!;
   assert.equal(reported.state, 'reported');
-  assert.equal(store.database.get("SELECT detail FROM assignment_phases WHERE assignment=? AND phase='reported'", assignment.id)!.detail, 'done');
+  assert.equal(view(lead).nextAction, 'wait');
+  assert.equal(view(owner).nextAction, 'finalize');
+  const storedEvidence = store.database.get("SELECT detail FROM assignment_phases WHERE assignment=? AND phase='reported'", assignment.id)!.detail;
+  assert.equal(storedEvidence, evidence);
+  assert.deepEqual(JSON.parse(String(storedEvidence)), { result: 42 });
   assert.equal(OrgMutationEnvelopeSchema.parse(store.execute(lead, report)).result.assignment!.state, 'reported');
   assert.throws(() => store.execute(lead, { ...report, requestId: 'report-again' }), { code: 'CONFLICT' });
   assert.throws(() => store.execute(lead, { op: 'finalize', requestId: 'not-assigner',
@@ -82,20 +93,40 @@ test('the full assigned -> reported -> finalized -> completion_sent -> completed
     op: 'finalize', requestId: 'finalize', assignment: assignment.id, decision: 'accept',
   })).result.assignment!;
   assert.equal(finalized.state, 'finalized');
+  assert.equal(view(lead).nextAction, 'complete');
   const sent = OrgMutationEnvelopeSchema.parse(store.execute(lead, {
     op: 'complete', requestId: 'complete', assignment: assignment.id, evidence: 'decision acknowledged',
   })).result.assignment!;
   assert.equal(sent.state, 'completion_sent');
+  assert.equal(view(lead).nextAction, 'wait');
+  assert.equal(view(owner).nextAction, 'finalize');
   assert.throws(() => store.execute(owner, { op: 'finalize', requestId: 'rework-ack',
     assignment: assignment.id, decision: 'rework' }), { code: 'CONFLICT' });
   const completed = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'finalize', requestId: 'ack', assignment: assignment.id, decision: 'accept',
   })).result.assignment!;
   assert.equal(completed.state, 'completed');
+  const receipts = store.database.get('SELECT COUNT(*) n FROM org_operations')!.n;
+  assert.equal(view(lead).nextAction, 'none');
+  assert.equal(view(owner).nextAction, 'none');
+  assert.equal(store.database.get('SELECT COUNT(*) n FROM org_operations')!.n, receipts);
   assert.ok(completed.claims.every(claim => claim.releasedAt !== null));
   assert.equal(TaskPageSchema.parse(store.execute(owner, { op: 'org.tasks' })).items[0].state, 'done');
   assert.throws(() => store.execute(lead, { op: 'report', requestId: 'late-report',
     assignment: assignment.id, evidence: 'late' }), { code: 'CONFLICT' });
+});
+
+test('assignment reads are bounded, pageable and scoped to accountable identities', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner'), worker = store.bind('worker1', 'worker');
+  const team = setup(store, owner);
+  const first = assign(store, owner, 'one', task(store, owner, 'one-task').id, team.id);
+  const second = assign(store, owner, 'two', task(store, owner, 'two-task').id, team.id, 'worker1');
+  const page = AssignmentPageSchema.parse(store.execute(owner, { op: 'org.assignments', limit: 1 }));
+  assert.equal(page.items.length, 1); assert.ok(page.next);
+  const next = AssignmentPageSchema.parse(store.execute(owner, { op: 'org.assignments', limit: 1, after: page.next }));
+  assert.equal(next.items.length, 1); assert.equal(next.next, null);
+  assert.deepEqual([page.items[0].id, next.items[0].id].sort(), [first.id, second.id].sort());
+  assert.deepEqual(AssignmentPageSchema.parse(store.execute(worker, { op: 'org.assignments' })).items.map(a => a.id), [second.id]);
 });
 
 test('one unfinished incoming assignment per worker and lead auto-claim are enforced', t => {

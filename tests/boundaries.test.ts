@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Compile } from 'typebox/compile';
 import type { TSchema } from 'typebox';
-import type { ExtensionAPI, ExtensionContext, ToolDefinition, TerminalInputHandler } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, ToolDefinition, TerminalInputHandler } from '@earendil-works/pi-coding-agent';
 import manifold from '../src/extension.ts';
 import { MessagePageSchema, RequestSchema, toolParameters } from '../src/types/protocol.ts';
 import { safeError } from '../src/errors.ts';
@@ -20,6 +20,18 @@ test('Zod-derived native JSON Schema compiles and rejects forged/unknown operati
   assert.equal(validator.Check({ op: 'create' }), false);
   assert.equal('anyOf' in toolParameters, false);
   assert.equal(toolParameters.type, 'object');
+  for (const example of toolParameters.examples) {
+    assert.equal(validator.Check(example), true);
+    assert.equal(RequestSchema.safeParse(example).success, true);
+    const { op: _op, ...missingOp } = example;
+    assert.equal(validator.Check(missingOp), false);
+    assert.equal(RequestSchema.safeParse(missingOp).success, false);
+  }
+  assert.deepEqual(JSON.parse(toolParameters.examples.find(e => e.op === 'report')!.evidence!), { result: 42 });
+  assert.equal(validator.Check({ op: 'history', after: '23' }), false);
+  assert.equal(validator.Check({ op: 'history', after: 23 }), true);
+  assert.equal(validator.Check({ op: 'org.assignments' }), true);
+  assert.equal(validator.Check({ ...send('cross-op'), after: 0 }), false);
   for (const field of ['requestId', 'to', 'conversationId', 'body']) {
     const incomplete = { ...send('missing-field') } as Record<string, unknown>;
     delete incomplete[field];
@@ -96,6 +108,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
   manifold(api);
   assert.equal(existsSync(join(f.root, '.pi/manifold/state')), false);
   assert.ok(tool); assert.equal(tool.name, 'manifold');
+  assert.ok(tool.description.includes(JSON.stringify(toolParameters.examples)));
   const sender = f.open(), a = sender.bind('human', 'sender');
   sender.execute(a, send('native', 'worker', 'PRIVATE_PEER_BODY_NOT_A_HUMAN_MESSAGE'));
   const ctx = {
@@ -112,7 +125,10 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
         return undefined;
       },
       onTerminalInput: (handler: TerminalInputHandler) => { input = handler; return () => { input = undefined; }; } },
-  } as unknown as ExtensionContext;
+    // Host SDK drift: tool.execute now takes ExtensionToolContext; nested tools are unused here.
+    tools: [],
+    executeTool: async () => { throw new Error('nested tools are unavailable in this fake context'); },
+  } as unknown as ExtensionToolContext;
   const dispatch = (event: string, data: unknown = {}) => handlers.get(event)!(data, ctx);
   try {
     await dispatch('session_start');
@@ -164,6 +180,6 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
 
 test('invalid manifest is rejected without creating state', t => {
   const f = fixture(t);
-  writeFileSync(join(f.root, '.pi/manifold/manifest.json'), '{"version":999}');
+  writeFileSync(join(f.root, '.pi/manifold/config.json'), '{"version":999}');
   assert.throws(f.open); assert.equal(existsSync(join(f.root, '.pi/manifold/state')), false);
 });

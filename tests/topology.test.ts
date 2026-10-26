@@ -44,8 +44,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(blueprint()));
+  f.manifest.teams = true; f.save();
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];

@@ -21,7 +21,10 @@ export const ManifestSchema = z.strictObject({
       role: Id, scope: z.enum(['same-team', 'project']),
     })).max(64).default([]),
   })).refine(r => Object.keys(r).length > 0 && Object.keys(r).length <= 64),
-  teams: z.array(Id).min(1).max(64),
+  // Team management selector: false = communication only (no teams file), true = the
+  // canonical .pi/manifold/teams.json, string = that safe in-root path. Fails closed.
+  teams: z.union([z.boolean(), z.string().min(1).max(4096)]).default(false),
+  teamIds: z.array(Id).min(1).max(64),
   agents: z.array(AgentSchema).min(1).max(256),
   maxActiveAttempts: z.number().int().min(1).max(256).default(8),
   connection: ConnectionSchema,

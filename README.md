@@ -153,19 +153,22 @@ test endpoint. `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` opts into bou
 traffic on fresh random test subjects of that authorized broker. `npm run bench`
 measures local WAL/FULL acceptance; it does not claim universal throughput.
 
-A trusted adopter supplies `.pi/manifold/manifest.json` (see the non-secret example).
+A trusted adopter supplies `.pi/manifold/config.json` (see the non-secret example).
 Load this Pi package normally, set the host environment references, and activate
 with `--manifold-agent <declared-id>`. A host-only `--manifold-root <path>` can select
 the manifest owner explicitly. No flag means no state/network startup. Escape or
 `/manifold-pause` suppresses attention until `/manifold-resume`.
 
 Organization is opt-in through a separate owner-authored
-`.pi/manifold/blueprint.json` (see `examples/communication.blueprint.json`). The
+`.pi/manifold/teams.json` (see `examples/communication.teams.json`), selected by the
+config `teams` field: `false` (the default) keeps communication only, `true` reads the
+canonical file, and a string reads that in-root path; a selected but missing or
+invalid file fails closed with `INVALID_REQUEST`. The
 blueprint owns team templates, allowed task kinds, topologies, caps and role
 permissions; changing it after activation fails closed until the project reconciles
 its live teams/assignments. Without a blueprint, communication still works and all
 organization mutations are denied. Organization operations are `org.status`,
-`org.blueprint`, `org.teams`, `org.tasks`, `org.ready`, `org.launches`,
+`org.blueprint`, `org.teams`, `org.tasks`, `org.assignments`, `org.ready`, `org.launches`,
 `team.create`, `team.scale`, `team.drain`, `team.retire`, `team.propose`,
 `team.propose-change`, `team.launch`, `team.reconcile`, `task.create`,
 `task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`, `complete`
@@ -178,6 +181,12 @@ unknown databases are never reset. Team creation is logical unless `launch: true
 or `team.launch` explicitly requests an owner-approved profile; nothing is spawned
 implicitly. Load the separate `manifold-organizer` skill for staffing/lifecycle
 conduct; it guides decisions and never grants permissions.
+
+`org.assignments` reads bounded pages of the caller's assigned/received work
+(the owner can inspect all), including exact IDs, current phase and derived
+`nextAction`. Read before phase mutations; `wait` does not authorize a different
+operation, and `none` means finished. Watchdog notices contain model-visible IDs,
+defer while busy, and suppress superseded phase notices; they grant no authority.
 
 The footer shows this session's broker state, identity, pending mail and pause
 state. `/manifold` opens a read-only connection/route/history/teams/task-queue/ready-queue/launch inspector;

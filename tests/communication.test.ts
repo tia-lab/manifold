@@ -31,7 +31,7 @@ test('offline acceptance, stable/conflicting retry, observation, explicit ACK an
 test('strict schemas, serialized UTF-8 limit, directed and foreign-team denial before effects', t => {
   const f = fixture(t);
   f.manifest.roles.owner.sendTo[0].scope = 'same-team';
-  f.manifest.teams.push('other');
+  f.manifest.teamIds.push('other');
   f.manifest.agents.push({ id: 'outsider', role: 'worker', team: 'other' }); f.save();
   const s = f.open(), a = s.bind('human', 'a');
   for (const input of [ { ...send('forged'), sender: 'worker' }, send('missing', 'foreign'),

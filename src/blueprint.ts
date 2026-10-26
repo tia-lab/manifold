@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from 'node:fs'
-import { blueprintFile, digest } from './policy.ts'
+import { blueprintFile, digest, safePath } from './policy.ts'
 import type { Manifest } from './types/policy.ts'
 import { ManifoldError, requireThat } from './errors.ts'
 import { BlueprintSchema } from './types/org.ts'
@@ -218,25 +218,23 @@ export function validateBlueprintPolicy(
 			'Blueprint permission references an undeclared project role.'
 		)
 }
-export function loadBlueprint(root: string): Blueprint | undefined {
-	const file = blueprintFile(root)
+export function loadBlueprint(
+	root: string,
+	teams: boolean | string
+): Blueprint | undefined {
+	if (teams === false) return undefined
+	const file = teams === true ? blueprintFile(root) : safePath(root, teams)
+	const stats = lstatSync(file, { throwIfNoEntry: false })
+	requireThat(
+		stats !== undefined && stats.isFile() && stats.size <= MAX_BYTES,
+		'INVALID_REQUEST',
+		'Blueprint must be a regular file of at most 128 KiB.'
+	)
 	try {
-		requireThat(
-			lstatSync(file).isFile() && lstatSync(file).size <= MAX_BYTES,
-			'INVALID_REQUEST',
-			'Blueprint must be a regular file of at most 128 KiB.'
-		)
 		const blueprint = validateBlueprint(JSON.parse(readFileSync(file, 'utf8')))
 		validateLaunchProfiles(root, blueprint)
 		return blueprint
 	} catch (error) {
-		if (
-			error &&
-			typeof error === 'object' &&
-			'code' in error &&
-			error.code === 'ENOENT'
-		)
-			return undefined
 		if (error instanceof ManifoldError) throw error
 		throw new ManifoldError('INVALID_REQUEST', 'Invalid owner blueprint.')
 	}

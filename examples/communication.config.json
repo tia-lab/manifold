@@ -6,7 +6,8 @@
     "owner": { "sendTo": [{ "role": "worker", "scope": "project" }] },
     "worker": { "sendTo": [{ "role": "owner", "scope": "project" }] }
   },
-  "teams": ["main"],
+  "teams": true,
+  "teamIds": ["main"],
   "agents": [
     { "id": "human", "role": "owner", "team": "main" },
     { "id": "worker", "role": "worker", "team": "main", "parentId": "human" }

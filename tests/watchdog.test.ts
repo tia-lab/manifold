@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { WatchdogPump } from '../src/watchdog.ts';
+import { WatchdogPump, watchdogContent } from '../src/watchdog.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { Expectation } from '../src/types/org.ts';
 import { fixture } from './helpers.ts';
@@ -38,8 +38,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(blueprint()));
+  f.manifest.teams = true; f.save();
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
@@ -174,4 +174,36 @@ test('a closing failure fulfills open expectations without watchdog authority', 
   store.execute(owner, { op: 'fail', requestId: 'fail', assignment: assignment.id, reason: 'cancelled', outcome: 'cancelled' });
   assert.equal(store.database.get("SELECT COUNT(*) AS n FROM expectations WHERE assignment=? AND state!='fulfilled'", assignment.id)!.n, 0);
   assert.equal(store.database.get('SELECT state FROM assignments WHERE id=?', assignment.id)!.state, 'cancelled');
+  assert.deepEqual(store.watchdog(owner, Date.now()), []);
+  assert.deepEqual(store.watchdog(lead, Date.now()), []);
+});
+
+test('late watchdog delivery suppresses superseded phases and carries exact model-visible IDs', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner'), lead = store.bind('lead1', 'lead');
+  const a = assign(store, owner, team(store, owner).id, task(store, owner, 'task').id);
+  store.execute(lead, { op: 'report', requestId: 'report', assignment: a.id, evidence: 'done' });
+  let idle = false;
+  const notices: Expectation[][] = [];
+  const pump = new WatchdogPump({ watch: now => store.watchdog(owner, now) }, events => notices.push(events), { isIdle: () => idle });
+  pump.tick(); assert.equal(notices.length, 0);
+  store.execute(owner, { op: 'finalize', requestId: 'finalize', assignment: a.id, decision: 'accept' });
+  idle = true; pump.tick(); assert.equal(notices.length, 0, 'reported notice is obsolete after finalized');
+  store.execute(lead, { op: 'complete', requestId: 'complete', assignment: a.id, evidence: 'ack' });
+  pump.tick(); assert.equal(notices.length, 1); assert.equal(notices[0][0].awaitedPhase, 'completion_sent');
+  const content = watchdogContent(notices[0]);
+  assert.ok(content.includes(a.id)); assert.match(content, /org.assignments/); assert.match(content, /nextAction=none/);
+  store.execute(owner, { op: 'finalize', requestId: 'close', assignment: a.id, decision: 'accept' });
+  assert.deepEqual(store.watchdog(owner, Date.now()), []);
+  assert.deepEqual(store.watchdog(lead, Date.now()).map(e => e.awaitedPhase), ['completed']);
+  pump.tick(); assert.equal(notices.length, 1);
+});
+
+test('watchdog busy deferral preserves cancellation and coalesces only current facts', () => {
+  let idle = false;
+  const event: Expectation = { id: 'one', owner: 'lead', assignment: 'exact-id', awaitedPhase: 'reported',
+    deadline: 100, state: 'fulfilled', createdAt: 0, resolvedAt: 1 };
+  const notices: Expectation[][] = [];
+  const pump = new WatchdogPump({ watch: () => [event] }, events => notices.push(events), { isIdle: () => idle });
+  pump.tick(); pump.pause(); idle = true; pump.tick(); assert.equal(notices.length, 0);
+  pump.resume(); assert.equal(notices.length, 1); pump.tick(); assert.equal(notices.length, 1);
 });

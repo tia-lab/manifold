@@ -42,7 +42,7 @@ export class Store {
     this.root = projectRoot(root);
     this.policy = loadPolicy(this.root);
     this.policyHash = digest(this.policy);
-    this.blueprint = loadBlueprint(this.root);
+    this.blueprint = loadBlueprint(this.root, this.policy.teams);
     if (this.blueprint) validateBlueprintPolicy(this.blueprint, this.policy);
     this.blueprintHash = blueprintDigest(this.blueprint);
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.blueprintHash);

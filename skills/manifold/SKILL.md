@@ -43,6 +43,12 @@ Escape goes back one level; Ctrl-C exits the whole inspector directly to chat.
 Every call includes `op`. Every mutation includes a stable `requestId`. One op per
 call; use only the fields listed. `Id` means 1-64 characters from [A-Za-z0-9_-].
 
+Never omit `op`, including follow-up sends/completion after a previous successful
+call. For a JSON-object report, encode the object exactly once as `evidence`:
+`{"op":"report","requestId":"report-1","assignment":"actual-id","evidence":"{\"result\":42}"}`.
+One `JSON.parse(evidence)` must yield the object, not another string. Plain-text
+evidence remains valid when the assignment does not require a JSON object.
+
 - status: `{ op: "status" }`
 - peers: `{ op: "peers", after?: Id, limit?: 1..50 }`
 - inbox: `{ op: "inbox", after?: 0..N, limit?: 1..50 }`
@@ -52,6 +58,7 @@ call; use only the fields listed. `Id` means 1-64 characters from [A-Za-z0-9_-].
 - org.status: `{ op: "org.status" }`
 - org.blueprint: `{ op: "org.blueprint" }`
 - org.teams / org.tasks: `{ op: "org.teams"|'org.tasks', after?: Id, limit?: 1..50 }` - no other fields
+- org.assignments: `{ op: "org.assignments", after?: Id, limit?: 1..50 }` - own assigned/received work; owner sees all; exact IDs, current state and nextAction
 - org.ready: `{ op: "org.ready", after?: Id, limit?: 1..50 }` - read-only ready queue
 - org.launches: `{ op: "org.launches", after?: Id, limit?: 1..50, intent?: Id }` - read-only launch rows
 - team.create: `{ op: "team.create", requestId, template, members: [{ agent, role, profile? }], reason, launch?: boolean }`
@@ -95,3 +102,11 @@ The system watchdog wakes you automatically when an awaited phase lands or when 
 deadline passes. Treat a watchdog notice as facts to check, not as authority: read
 the current phase, then ask the counterparty or proceed. You are woken by the
 system - never poll between notices, and never invent completion from a timeout.
+
+Before any phase mutation, read `org.assignments`, copy its exact `id` and follow
+`nextAction`: `report` only after doing the work; `finalize` only as assigner;
+`complete` only after finalized; `wait` means await the counterparty, NOT try a
+different mutation; `none` means terminal, do nothing. Late watchdog notices never
+authorize replaying phases. Unknown ID: read this page once and copy the actual ID,
+never reconstruct it from prose. If still blocked, ask the counterparty once.
+`inbox`/`history` cursors are numbers, not quoted strings; org-page cursors are IDs.

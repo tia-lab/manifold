@@ -12,10 +12,10 @@ import {
 import { ManifoldError, requireThat, safeError } from '../errors.ts'
 import type { Manifest } from '../types/policy.ts'
 import type {
-  Assignment, Blueprint, Claim, ClaimInput, CoordinationSignal, Expectation, Launch, Launcher, PaneProvider,
+  Assignment, Blueprint, ClaimInput, CoordinationSignal, Expectation, Launch, Launcher, PaneProvider,
   Permission, SessionTerminator, Task, TaskState, Team, TeamMember, TeamProposal} from '../types/org.ts'
 import {
-  AssignmentSchema, ClaimSchema, TaskSchema, TeamProposalSchema, TeamSchema} from '../types/org.ts'
+  TaskSchema, TeamProposalSchema, TeamSchema} from '../types/org.ts'
 import {
   activeMembers, assertFinalizeAllowed, assertReportAllowed, assertTeamTransition, leadMember} from '../teams.ts'
 import {
@@ -25,6 +25,7 @@ import type { OrgMutationResult, Request } from '../types/protocol.ts'
 import { OrgMutationResultSchema } from '../types/protocol.ts'
 import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER } from './launch.ts'
 import { ExpectationStore } from './expectations.ts'
+import { assignmentPage, readAssignment } from './assignment-reads.ts'
 import { NO_TERMINATOR, TerminationService } from './terminate.ts'
 
 const STATE = '.pi/manifold/state/manifold.sqlite'
@@ -131,7 +132,7 @@ export class OrgStorage {
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
   assertCurrent(): void {
-    requireThat(blueprintDigest(loadBlueprint(this.root)) === this.hash,
+    requireThat(blueprintDigest(loadBlueprint(this.root, this.policy.teams)) === this.hash,
       'STALE_POLICY', 'Blueprint changed; stop and reconcile before organization work.')}
   private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
     requireThat(this.blueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
@@ -192,19 +193,7 @@ export class OrgStorage {
       const task = this.task(String(row.id))
       if (this.depsDone(task))
         this.database.run("UPDATE tasks SET state='ready' WHERE id=?", task.id)}}
-  private claim(row: Record<string, SQLInputValue>): Claim {
-    return this.parse(ClaimSchema, {
-      id: row.id, assignment: row.assignment, kind: row.kind, scope: row.scope, acquiredAt: row.acquired_at, releasedAt: row.released_at})}
-  private assignment(id: string): Assignment {
-    const row = this.database.get('SELECT * FROM assignments WHERE id=?', id) as | Record<string, SQLInputValue> | undefined
-    requireThat(row, 'INVALID_REQUEST', 'Unknown assignment.')
-    const claims = this.database.all('SELECT * FROM claims WHERE assignment=? ORDER BY acquired_at,id', id)
-      .map((claim) => this.claim(claim))
-    return this.parse(AssignmentSchema, {
-      id: row.id, parent: row.parent, task: row.task, featureRevision: row.feature_revision,
-      assigner: row.assigner, assignee: row.assignee, team: row.team, goal: row.goal,
-      exclusions: json(String(row.exclusions)), acceptance: row.acceptance, state: row.state, createdAt: row.created_at,
-      updatedAt: row.updated_at, claims})}
+  private assignment(id: string): Assignment { return readAssignment(this.database, id) }
   private replay(actor: string, request: { requestId: string }): OrgMutationResult | undefined {
     const row = this.database.get('SELECT digest,result FROM org_operations WHERE actor=? AND request_id=?', actor, request.requestId
     ) as { digest?: string; result?: string } | undefined
@@ -651,7 +640,7 @@ export class OrgStorage {
     requireThat(actor === initial.assignee, 'DENIED', 'Only the assignee may complete this assignment.')
     return this.mutate(actor, request, () => {}, () => {
         const assignment = this.assignment(request.assignment)
-        requireThat(assignment.state === 'finalized', 'CONFLICT', 'Assignment is not finalized for completion.')
+        requireThat(assignment.state === 'finalized', 'CONFLICT', 'Not finalized: read org.assignments and wait for nextAction=complete. Only the assigner may finalize; never finalize as assignee.')
         this.database.run("UPDATE assignments SET state='completion_sent',updated_at=? WHERE id=?", Date.now(), assignment.id)
         this.phase(assignment.id, 'completion_sent', request.evidence, actor, request)
         this.expectations.onComplete(assignment.id, assignment.assignee, Date.now())
@@ -679,6 +668,7 @@ export class OrgStorage {
       case 'org.blueprint': return { ok: true, ...this.blueprintSummary() }
       case 'org.teams': return { ok: true, ...this.teams(request) }
       case 'org.tasks': return { ok: true, ...this.tasks(request) }
+      case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request) }
       case 'org.ready': return { ok: true, ...this.readyTasks(request) }
       case 'org.launches': return { ok: true, ...this.launchService.page(request) }
       case 'team.create': return { ok: true, result: this.createTeam(actor, request) }

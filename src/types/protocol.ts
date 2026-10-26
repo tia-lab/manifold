@@ -15,7 +15,9 @@ const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const page = { after: sequence.default(0), limit: z.number().int().min(1).max(50).default(20) };
 const orgPage = { after: Id.optional(), limit: z.number().int().min(1).max(50).default(20) };
 const reason = z.string().min(1).max(2048);
-const evidence = z.string().min(1).max(65536);
+const evidence = z.string().min(1).max(65536).describe(
+  'Plain text, or JSON.stringify(resultObject) exactly once for a JSON-object deliverable. ' +
+  'JSON.parse(evidence) must return the result object, not another encoded string. Do not stringify the evidence string again.');
 const ClaimRequestSchema = z.strictObject({ kind: z.enum(['path', 'shared-resource']), scope: z.string().min(1).max(1024) });
 export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
@@ -101,6 +103,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.blueprint') }),
   z.strictObject({ op: z.literal('org.teams'), ...orgPage }),
   z.strictObject({ op: z.literal('org.tasks'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.assignments'), ...orgPage }),
   z.strictObject({ op: z.literal('org.ready'), ...orgPage }),
   z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
@@ -153,6 +156,10 @@ export const BlueprintSummarySchema = z.strictObject({
 });
 export const TeamPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TeamSchema), next: Id.nullable() });
 export const TaskPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TaskSchema), next: Id.nullable() });
+export const AssignmentViewSchema = AssignmentSchema.extend({
+  nextAction: z.enum(['report', 'finalize', 'complete', 'wait', 'none']),
+});
+export const AssignmentPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(AssignmentViewSchema), next: Id.nullable() });
 export const ReadyTaskSchema = TaskSchema.extend({ template: Id });
 export const ReadyTaskPageSchema = z.strictObject({
   ok: z.literal(true), items: z.array(ReadyTaskSchema), next: Id.nullable(),
@@ -178,12 +185,16 @@ for (const variant of variants) for (const [name, schema] of Object.entries(vari
 }
 export const toolParameters = {
   type: 'object', additionalProperties: false, required: ['op'],
-  allOf: [{ anyOf: variants.map(variant => ({
-    type: 'object', properties: { op: variant.properties!.op }, required: variant.required,
-  })) }],
+  examples: [
+    { op: 'send', requestId: 'send-1', to: 'actual-peer-id', conversationId: 'actual-conversation-id', body: 'Processed result.' },
+    { op: 'report', requestId: 'report-1', assignment: 'actual-assignment-id', evidence: JSON.stringify({ result: 42 }) },
+    { op: 'complete', requestId: 'complete-1', assignment: 'actual-assignment-id', evidence: 'Finalized result acknowledged.' },
+  ],
+  allOf: [{ anyOf: variants }],
   properties: {
     ...Object.fromEntries([...fields].map(([name, choices]) => [name, choices.length === 1 ? choices[0] : { anyOf: choices }])),
-    op: { type: 'string', enum: RequestSchema.options.map(option => option.shape.op.value) },
+    op: { type: 'string', enum: RequestSchema.options.map(option => option.shape.op.value),
+      description: 'REQUIRED in EVERY call, including follow-up sends and completion. Never omit or infer op from other fields.' },
   },
 };
 export type Request = z.infer<typeof RequestSchema>;

@@ -13,8 +13,8 @@ manifold/
   tsconfig.json                     strict TypeScript/Node configuration
   .pi/
     skills/manifold-onboard/SKILL.md continuation guide (historical evidence)
-    manifold/manifest.json          [adopter-owned] project identity/routing/agents
-    manifold/blueprint.json         [adopter-owned] templates/topologies/caps/org permissions
+    manifold/config.json            [adopter-owned] project identity/routing/agents
+    manifold/teams.json             [adopter-owned] templates/topologies/caps/org permissions
     manifold/state/manifold.sqlite  [ignored] canonical SQLite v2 (+ WAL/SHM)
     manifold/experiments/<run>/     [ignored] isolated communication test inputs/state
   specs/
@@ -54,6 +54,7 @@ manifold/
       launch.ts                     creation-intent/launch persistence, injected launcher/pane-provider execution, team-scoped names, provisioning record, reconcile
       terminate.ts                  recorded provisioned panes, injectable session termination after the safe release boundary
       expectations.ts               durable phase expectations, fulfillment/escalation and watchdog reads
+      assignment-reads.ts           authoritative assignment parsing, accountable-identity paging and derived next phase action
     transport.ts                    actual Core NATS client/background pump
     extension.ts                    native tool/activation self-heal/operator release/owned cleanup
     inspector.ts                    read-only native footer/peer/history/teams/tasks/ready/launch presentation
@@ -62,8 +63,8 @@ manifold/
     features.ts                     [later] feature revision/owner authority
   skills/manifold/SKILL.md           shared tool use/security semantics
   skills/manifold-organizer/SKILL.md guided staffing/lifecycle conduct
-  examples/communication.manifest.json non-secret illustrative policy
-  examples/communication.blueprint.json non-secret illustrative organization
+  examples/communication.config.json non-secret illustrative policy
+  examples/communication.teams.json non-secret illustrative organization
   scripts/
     check.ts                        host-SDK type/size/layout checks
     bench.ts                        repeatable durable communication timings

@@ -16,7 +16,7 @@ any agent. Guided rules ship as Manifold-owned skills, not Occam profiles.
 
 | ID | Decision |
 | --- | --- |
-| D8.1 | Blueprint is a separate `.pi/manifold/blueprint.json`, versioned + digested, next to the manifest. The manifest keeps identity/routing/agents; the blueprint owns teams/templates/topologies/caps/org-permissions. |
+| D8.1 | Blueprint is a separate `.pi/manifold/teams.json`, versioned + digested, next to the manifest. The manifest keeps identity/routing/agents; the blueprint owns teams/templates/topologies/caps/org-permissions. |
 | D8.2 | Assign-to-team auto-claims for the team lead (pipeline head); no separate accept step. |
 | D8.3 | Claim kinds: `path` (canonical, ancestor/descendant conflicts) and `shared-resource` (named key: db-schema, generated-output, api-surface). |
 | D8.4 | Retire requires zero active assignments; it is lead-proposed and owner-policy-gated per template. No silent auto-kill. |
@@ -101,7 +101,7 @@ creation_intents(id, team, template, members_json, proposed_by,
 | org.status | - | bound | project + blueprint digest + team/task/assignment counts |
 | org.blueprint | - | bound | blueprint summary (templates, caps) |
 | org.teams | after?, limit | bound | paged teams with state + member count |
-| org.tasks | after?, limit | bound | paged task queue |
+| org.tasks / org.assignments | after?, limit | bound | paged tasks; assignment reads scoped to assigner/assignee (owner sees all), exact IDs/current state/derived nextAction, no mutation or authority grant |
 | team.create | requestId, template, members, reason | mayCreateTeam(template) | create intent -> forming; member slots validated against template |
 | team.scale | requestId, team, add/remove member, reason | mayScaleTeam | within caps; remove only when member has no active assignment |
 | team.drain | requestId, team | mayRetireTeam | active -> draining; no new assignments |
@@ -222,7 +222,7 @@ description: Reuse, staff, scale and retire teams with minimum sufficient
 Created:
 
 - specs/organization.md (this contract)
-- examples/communication.blueprint.json (non-secret illustrative blueprint)
+- examples/communication.teams.json (non-secret illustrative blueprint)
 - src/types/org.ts (Zod: blueprint/template/topology/task/assignment/claim schemas)
 - src/blueprint.ts (load/validate/digest blueprint; safePath reuse)
 - src/storage/org.ts (v2 tables, guards, lifecycle/phase/claim transitions)
@@ -252,7 +252,7 @@ Modified:
 - specs/acceptance.md (3a acceptance entries with commands/results)
 - README.md (blueprint usage + status)
 
-Runtime material (adopter-owned, ignored): `.pi/manifold/blueprint.json`,
+Runtime material (adopter-owned, ignored): `.pi/manifold/teams.json`,
 `.pi/manifold/state/manifold.sqlite` v2 (+WAL/SHM), team/assignment history.
 
 ## Slice 3b - planner and coordinator (frozen)

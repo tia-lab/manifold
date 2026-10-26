@@ -51,8 +51,9 @@ export class ExpectationStore {
     return this.env.database.transaction(() => {
       this.env.database.run("UPDATE expectations SET state='escalated' WHERE owner=? AND state='waiting' AND deadline<=?",
         owner, now);
-      return (this.env.database.all(`SELECT * FROM expectations WHERE owner=? AND state IN ('fulfilled','escalated')
-        ORDER BY COALESCE(resolved_at,created_at) DESC,id DESC LIMIT 256`, owner) as Array<Record<string, unknown>>)
+      return (this.env.database.all(`SELECT e.* FROM expectations e JOIN assignments a ON a.id=e.assignment
+        WHERE e.owner=? AND e.state IN ('fulfilled','escalated') AND (e.state='escalated' OR e.awaited_phase=a.state)
+        ORDER BY COALESCE(e.resolved_at,e.created_at) DESC,e.id DESC LIMIT 256`, owner) as Array<Record<string, unknown>>)
         .map(row => this.env.parse(ExpectationSchema, {
           id: row.id, owner: row.owner, assignment: row.assignment, awaitedPhase: row.awaited_phase,
           deadline: row.deadline, state: row.state, createdAt: row.created_at, resolvedAt: row.resolved_at,

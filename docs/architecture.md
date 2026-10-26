@@ -84,7 +84,8 @@ Do not add interfaces/factories just to hide a single concrete implementation.
 ```text
 .pi/
   manifold/
-    manifest.json                tracked project organization and skill references
+    config.json                  tracked project organization and skill references
+    teams.json                   tracked organization blueprint (loaded only when enabled)
     state/manifold.sqlite        ignored durable runtime state (+ WAL/SHM)
   skills/<project>/SKILL.md       tracked project-specific instructions
 docs/project/

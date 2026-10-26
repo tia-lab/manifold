@@ -36,7 +36,7 @@ function blueprint(): any {
   };
 }
 function write(root: string, value: unknown) {
-  writeFileSync(join(root, '.pi/manifold/blueprint.json'), JSON.stringify(value));
+  writeFileSync(join(root, '.pi/manifold/teams.json'), JSON.stringify(value));
 }
 
 test('blueprint is strict, versioned, bounded and defaults caps fail-closed', () => {
@@ -50,7 +50,7 @@ test('blueprint is strict, versioned, bounded and defaults caps fail-closed', ()
     maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64,
     maxClaimsPerAssignment: 8, meshMaxRounds: 3,
   });
-  const example = JSON.parse(readFileSync(new URL('../examples/communication.blueprint.json', import.meta.url), 'utf8'));
+  const example = JSON.parse(readFileSync(new URL('../examples/communication.teams.json', import.meta.url), 'utf8'));
   assert.equal(validateBlueprint(example).version, 1);
 });
 
@@ -98,11 +98,11 @@ test('blueprint digest is stored, checked on reads and never silently adopted af
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [] };
   f.manifest.agents.push({ id: 'lead1', role: 'lead', team: 'main' });
-  f.save();
+  f.manifest.teams = true; f.save();
   write(f.root, blueprint());
   const store = f.open(), binding = store.bind('human', 'h');
   const before = OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' }));
-  assert.equal(before.blueprintDigest, blueprintDigest(loadBlueprint(f.root)));
+  assert.equal(before.blueprintDigest, blueprintDigest(loadBlueprint(f.root, true)));
   assert.equal(store.execute(binding, { op: 'org.blueprint' }).ok, true);
   const changed = blueprint();
   changed.taskKinds.implement = { template: 'pipeline', plannerHint: 'changed' };

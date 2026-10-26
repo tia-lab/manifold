@@ -37,8 +37,8 @@ function migrationFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
   );
-  f.save();
-  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(blueprint()));
+  f.manifest.teams = true; f.save();
+writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(blueprint()));
   return f;
 }
 function statePath(f: ReturnType<typeof migrationFixture>) {
@@ -65,12 +65,12 @@ test('v1 upgrades additively with zero live attempts and records the blueprint d
   createV1(f);
   const store = f.open();
   assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 2);
-  assert.equal(String(store.database.get('SELECT blueprint FROM metadata')!.blueprint), blueprintDigest(loadBlueprint(f.root)));
+  assert.equal(String(store.database.get('SELECT blueprint FROM metadata')!.blueprint), blueprintDigest(loadBlueprint(f.root, true)));
   for (const table of ['teams', 'team_members', 'teams_history', 'tasks', 'assignments',
     'assignment_phases', 'claims', 'creation_intents', 'org_operations']) assert.ok(tables(f).includes(table), table);
   const binding = store.bind('human', 'session');
   assert.equal(OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' })).blueprintDigest,
-    blueprintDigest(loadBlueprint(f.root)));
+    blueprintDigest(loadBlueprint(f.root, true)));
   const team = store.execute(binding, { op: 'team.create', requestId: 'team', template: 'pipeline',
     members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'migrated' });
   assert.equal(team.ok, true);
@@ -119,7 +119,7 @@ test('an activated v2 database rejects a changed blueprint digest before effects
   store.close();
   const changed = blueprint();
   changed.taskKinds.implement = { template: 'pipeline', plannerHint: 'changed' };
-  writeFileSync(join(f.root, '.pi/manifold/blueprint.json'), JSON.stringify(changed));
+  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(changed));
   assert.throws(f.open, { code: 'STALE_POLICY' });
   const database = new DatabaseSync(statePath(f));
   try {
