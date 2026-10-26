@@ -185,7 +185,7 @@ scale - heuristics the model applies within what config allows.
 
 - src/types/org.ts - Zod: team/template/topology/task/assignment/claim schemas.
 - src/policy.ts extended or src/teams-blueprint.ts - templates, caps, permissions, digest.
-- src/storage/org.ts - v2 tables, guards, transitions, planner/dispatch/proposal ops.
+- src/storage/org/ - v2 tables, guards, transitions, planner/dispatch/proposal ops.
 - src/storage/launch.ts - creation-intent/launch persistence, injected launcher and reconcile.
 - src/coordination.ts - readiness, team matching, scaling signals and proposals.
 - src/herdr.ts - owner launch-profile validation, command construction and default launcher.

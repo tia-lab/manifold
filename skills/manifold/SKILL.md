@@ -20,8 +20,10 @@ assignment and creation operations are unavailable in the first slice.
 
 The listener wakes idle sessions with trusted inbox metadata and defers busy-session
 attention until safe settlement. Peer bodies still come only through the tool.
-Escape/Ctrl-C or `/manifold-pause` pauses attention; `/manifold-resume` explicitly
-resumes it. Repeated hints/unread mail alone never require polling model turns.
+The explicit `/manifold-pause` operator command sets operator pause; `/manifold-resume`
+explicitly resumes it. A failed notice enters a separate bounded `notice retry` state,
+not an operator pause. Escape/Ctrl-C cancel the current turn and NEVER pause attention
+or the watchdog. Repeated hints/unread mail alone never require polling model turns.
 Pane staffing is not automated. Operator configuration/credentials stay host-side;
 never put secret values in manifests, messages or logs.
 
@@ -37,6 +39,30 @@ not prove it is alive or connected. History peer filters use bounded windows:
 empty items with a continuation do not mean history is exhausted. Viewing never
 ACKs a message. Closing the inspector with Escape does not pause attention.
 Escape goes back one level; Ctrl-C exits the whole inspector directly to chat.
+
+## Harness rules (read before your first call)
+
+**1. Asynchronous discipline — never block waiting for a peer.** `send` accepts the
+message, commits it durably and returns. It never waits for a recipient, a reply or
+a result. Do NOT sleep, poll or loop inside a program waiting for mail: no
+`setTimeout`/`sleep` delays, no "wait until N replies arrive" loops, no repeated
+`inbox` calls in one program. Send, then END your program and return. The system
+wakes you with an attention notice when mail lands and with a watchdog notice when
+an awaited phase lands or goes overdue. On being woken: one `inbox` read, process
+what you got, `ack` the exact message IDs, return. Blocking to wait converts an
+asynchronous system into a synchronous one, burns the program timeout, risks
+cancellation, and proves nothing that the durable record does not already show. If
+the inbox is quiet, read the phase state instead of waiting for a message.
+
+**2. Tool invocation surface.** Reach this tool as `extensions.manifold({ op: ... })`,
+or by its registered name `manifold`. Never call the MCP alias
+`mcp__manifold__manifold` directly, and never use a bare provider reference — both
+fail (`Fabric action references must use provider.action`). Core tools are `pi.*`:
+use `pi.bash({ cmd })`, `pi.read`, `pi.grep`, `pi.edit`, `pi.write`. `tools` is
+discovery only (providers/catalog/list/search/describe/call/models), so `tools.bash`
+does not exist. An invocation error is a malformed call, not a Manifold failure and
+not evidence that messaging is broken: fix the call form and retry with the SAME
+`requestId`.
 
 ## Exact operation fields (must match exactly)
 

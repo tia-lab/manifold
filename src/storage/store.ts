@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
-import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY, COUNT_QUERY } from './schema.ts';
-import { canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
+import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY } from './schema.ts';
+import { CONTROL_SENDER, canSend, digest, findAgent, loadPolicy, permitSend, projectRoot } from '../policy.ts';
 import { teamsBlueprintDigest, loadTeamsBlueprint, validateTeamsBlueprintPolicy } from '../teams-blueprint.ts';
-import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org.ts';
+import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org/index.ts';
 import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
@@ -11,6 +11,24 @@ import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
 import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
 
+// Assignment/rework notices are system control traffic: the reserved control sender is a
+// non-agent identity, so peer sends cannot forge it. Control mail is exempt from peer
+// routing and uses its own bounded budget instead of the 64-message peer budget.
+const PEER_CAPACITY = 64;
+const CONTROL_CAPACITY = 64;
+const PEER_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender<>?';
+const CONTROL_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender=?';
+// Mirrors transport.connectionOptions' server refinement; keep them in sync.
+const serverReference = (value: string): boolean => {
+  const servers = value.split(',').map(s => s.trim());
+  return servers.length <= 8 && servers.every(s => {
+    try {
+      const u = new URL(s.includes('://') ? s : 'nats://' + s);
+      return ['nats:', 'tls:'].includes(u.protocol) && Boolean(u.hostname) && !u.username && !u.password &&
+        !u.search && !u.hash && (!u.pathname || u.pathname === '/');
+    } catch { return false; }
+  });
+};
 // Operator-only reconcile audit: append-only, one row per released attempt.
 const RELEASES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS releases (
@@ -24,6 +42,19 @@ BEGIN SELECT RAISE(ABORT,'immutable release audit'); END;
 CREATE TRIGGER IF NOT EXISTS retain_releases BEFORE DELETE ON releases
 BEGIN SELECT RAISE(ABORT,'retained release audit'); END;
 `;
+// Coordinator retirement audit: append-only, distinct from the operator release table.
+const COORDINATOR_RELEASES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS coordinator_releases (
+  agent TEXT NOT NULL, attempt TEXT NOT NULL, team TEXT NOT NULL,
+  released_by TEXT NOT NULL, request_id TEXT NOT NULL, reason TEXT, at INTEGER NOT NULL,
+  PRIMARY KEY(agent, request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS coordinator_releases_team ON coordinator_releases(team,at);
+CREATE TRIGGER IF NOT EXISTS immutable_coordinator_releases BEFORE UPDATE ON coordinator_releases
+BEGIN SELECT RAISE(ABORT,'immutable coordinator release audit'); END;
+CREATE TRIGGER IF NOT EXISTS retain_coordinator_releases BEFORE DELETE ON coordinator_releases
+BEGIN SELECT RAISE(ABORT,'retained coordinator release audit'); END;
+`;
 
 export class Store {
   readonly root: string;
@@ -35,8 +66,10 @@ export class Store {
   readonly org: OrgStorage;
   constructor(root: string, options?: {
     launcher?: Launcher; paneProvider?: PaneProvider; terminator?: SessionTerminator;
-    launchEnv?: Readonly<Record<string, string>>;
+    launchEnv?: Readonly<Record<string, string>>; servers?: string;
   }) {
+    if (options?.servers !== undefined) requireThat(options.servers.length <= 32768 && serverReference(options.servers),
+      'TRANSPORT_DEGRADED', 'Use non-secret NATS endpoints without userinfo, query or fragment.');
     const [major, minor] = process.versions.node.split('.').map(Number);
     requireThat(major === 24 && minor >= 9, 'INVALID_REQUEST', 'Manifold requires Node 24.x >=24.9.');
     this.root = projectRoot(root);
@@ -48,12 +81,13 @@ export class Store {
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
-    this.database.db.exec(RELEASES_SCHEMA);
+    this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
-    const serverValue = process.env[serverKey];
+    const serverValue = options?.servers ?? process.env[serverKey];
     const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
     this.org = new OrgStorage(this.database, this.root, this.policy, this.teamsBlueprint, this.teamsBlueprintHash,
-      options?.launcher, options?.paneProvider, options?.terminator, launchEnv);
+      options?.launcher, options?.paneProvider, options?.terminator, launchEnv,
+      (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale));
   }
   private currentPolicy(): void {
     requireThat(digest(loadPolicy(this.root)) === this.policyHash, 'STALE_POLICY', 'Policy changed; stop and reconcile before reload.');
@@ -128,14 +162,27 @@ export class Store {
       this.guard(binding); permitSend(this.policy, binding.agentId, request.to);
       const replay = this.replay(binding.agentId, request);
       if (replay) return replay;
-      const pending = Number(this.database.get(COUNT_QUERY)!.n);
-      requireThat(pending < 64, 'LIMIT', 'Inbox capacity reached; recipients can still ACK to drain it.');
+      const pending = Number(this.database.get(PEER_PENDING, CONTROL_SENDER)!.n);
+      requireThat(pending < PEER_CAPACITY, 'LIMIT', 'Peer inbox capacity reached; recipients can still ACK to drain it.');
       const id = randomUUID();
       const inserted = this.database.run(
         'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
         id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, Date.now());
       return this.record(binding.agentId, request, { accepted: true, op: 'send', messageId: id, sequence: Number(inserted.lastInsertRowid) });
     });
+  }
+  // Assignment acceptance reuses the durable message attention path: this insert
+  // commits with the assignment and the recipient's existing pump observes it.
+  private notifyAssignment(actor: string, assignee: string, assignment: string, now: number, rationale?: string): void {
+    const pending = Number(this.database.get(CONTROL_PENDING, CONTROL_SENDER)!.n);
+    requireThat(pending < CONTROL_CAPACITY, 'LIMIT', 'Control notification capacity reached; recipients can still ACK to drain it.');
+    const heading = rationale === undefined
+      ? 'Assignment ' + assignment + ' assigned by ' + actor + '.'
+      : 'Assignment ' + assignment + ' rework requested by ' + actor + '. Rationale: ' + rationale;
+    this.database.run(
+      'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
+      randomUUID(), CONTROL_SENDER, assignee, 'control-assignment-' + assignment, assignment,
+      heading + ' Read org.assignments for goal, acceptance and nextAction.', now);
   }
   private ack(binding: Binding, request: Ack): MutationResult {
     return this.database.transaction(() => {

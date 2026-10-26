@@ -225,7 +225,7 @@ Created:
 - examples/communication.teams.json (non-secret illustrative blueprint)
 - src/types/org.ts (Zod: blueprint/template/topology/task/assignment/claim schemas)
 - src/teams-blueprint.ts (load/validate/digest blueprint; safePath reuse)
-- src/storage/org.ts (v2 tables, guards, lifecycle/phase/claim transitions)
+- src/storage/org/ (v2 tables, guards, lifecycle/phase/claim transitions; see specs/structure.md)
 - src/teams.ts (topology state machines used by org storage guards)
 - src/coordination.ts (dispatch matching, scaling proposals, reconcile boundary)
 - tests/teams-blueprint.test.ts
@@ -294,7 +294,7 @@ Dependencies are frozen after dispatch (the existing 3a rule).
 | op | Exact fields | Permission | Effect |
 | --- | --- | --- | --- |
 | `feature.plan` | `requestId, feature, tasks[{ref, kind, deps?, body}]` | `mayDispatch` | atomically creates 1..64 tasks; refs are local, unique and not existing task IDs; deps may use local refs or existing task IDs |
-| `org.ready` | `after?, limit` | bound | read-only page of ready tasks, each with its resolved `template` |
+| `org.ready` | `after?, limit` | bound | read-only page of dispatchable `state='ready'` tasks, each with its resolved `template`; blocked pending tasks are visible via `org.tasks.blockedBy` and excluded here; `status.readyTasks` counts only these ready tasks |
 | `dispatch` | `requestId, task, goal, acceptance, exclusions?, claims?, assignee?, parent?` | `mayDispatch` + `mayAssign`; plus `mayCreateTeam(template)` whenever the result is a creation proposal (including reuse) | selects one active matching team and creates the assignment + claims atomically, or records one creation intent |
 | `team.propose` | `requestId, template, members, reason` | `mayCreateTeam(template)` | creates a `proposed` logical team plus a creation intent; no members are activated and nothing is launched |
 | `team.propose-change` | `requestId, team, action: scale\|drain\|retire, evidence` | `mayScaleTeam` for scale; `mayRetireTeam` for drain/retire | appends evidence to team history and returns a proposal; team state is unchanged |
@@ -409,13 +409,12 @@ The launcher command is:
 ```
 herdr agent start <name> --kind pi --pane <pane> --timeout <ms> -- \
   --model <model> --manifold-agent <agentId> --manifold-root <root> \
-  --session-dir <root>/sessions/<agentId> ...arguments
+  --session-dir <root>/.pi/manifold/sessions/<agentId> ...arguments
 ```
 
-Every launched Pi must bind to this project, so the launcher appends the agent
-identity from the launch intent, the canonical project root from the store and a
-per-agent session directory; profile arguments follow those flags and can never
-override them (slice 3f, D8.24).
+Every launched Pi binds the agent identity, canonical project root and a per-agent
+directory under `.pi/manifold/sessions/`; adopting projects must ignore that
+directory. Profile arguments follow those flags and can never override them (D8.24).
 
 `executable` is the owner-approved binary identity and is schema-checked against
 `pi`; it is not forwarded as a separate process argument because Herdr resolves
@@ -646,9 +645,9 @@ exactly what Manifold created, never a pinned pane or another team's.
 
 Decisions (specs/README.md D8.24-D8.27):
 
-- D8.24 every launched Pi binds `--manifold-agent`, `--manifold-root` and
-  `--session-dir <root>/sessions/<agentId>`; values come from the launch intent and
-  the store root, never from peer text, and profile arguments cannot override them.
+- D8.24 every launched Pi binds `--manifold-agent`, `--manifold-root` and `--session-dir`
+  `<root>/.pi/manifold/sessions/<agentId>` from the launch intent and store root, never peer
+  text; profile arguments cannot override them, and adopting projects must ignore that directory.
 - D8.25 termination closes only panes and tabs recorded as Manifold-provisioned for
   that team. A pinned profile pane, an owner pane or another team's pane is never
   closed; a tab is closed only when no other team still has an open provisioned pane
@@ -658,11 +657,12 @@ Decisions (specs/README.md D8.24-D8.27):
   `provisioned_panes.closed_at/closed_by/close_request` (write-once), idempotent
   per request and on replay, and fail-closed: a missing or failing terminator ends
   the operation with the team still `draining` and nothing recorded as closed.
-- D8.27 termination runs only at the safe release boundary: `team.retire` still
-  requires `draining`, zero active assignments and no `requested`/`launching`/
-  `uncertain` launch rows, and additionally refuses while any member with a
-  provisioned pane still has a live Pi attempt. No timer, no heartbeat and no
-  automatic termination exist; drain alone closes nothing.
+- D8.27 termination runs only at the safe release boundary: `team.retire` requires
+  `draining`, zero active assignments and no `requested`/`launching`/`uncertain`
+  launch rows. It plans panes/tabs and live attempts, closes them outside every
+  write transaction, then revalidates (new/rebound attempts and shared panes refuse),
+  tolerates self-ended attempts, marks the team `retired` and audits every planned
+  attempt. No timer, heartbeat or automatic termination exists; drain closes nothing.
 
 Storage (additive, v2, no schema version bump):
 
@@ -672,15 +672,15 @@ provisioned_panes(team, agent, pane, tab, created_at,
 ```
 
 Triggers keep provisioned content immutable, closure fields write-once and rows
-retained. `team.retire` commits the state first (the safe boundary), then closes the
-recorded panes and eligible tabs, then records each closure in one transaction; a
-terminator failure rolls back the retirement and leaves the team draining.
+retained. `team.retire` plans in one transaction, closes externally outside every
+write transaction, then marks `retired` and records closures in a second transaction;
+an external failure records nothing and leaves the team draining.
 
 Tests (tests/termination-3f.test.ts, fake terminator): closes only own panes and
-tabs, pinned profile panes untouched, shared `lead` tab kept while another team owns
-it, idempotent replay and write-once closure, refusal with an active assignment,
-refusal with a live member attempt (then success after release), failing and missing
-terminator fail closed and stay retryable.
+tabs, pinned panes untouched, shared `lead` tab kept while another team owns it,
+idempotent replay and write-once closure, refusal with an active assignment or a
+new/rebound attempt, self-ended attempts audited honestly, shared panes refused,
+and failing/missing terminators fail closed and stay retryable.
 
 ## Rollout after 3c
 

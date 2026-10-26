@@ -181,9 +181,14 @@ export const TeamSchema = z.strictObject({
   archivedAt: Milliseconds.nullable(), members: z.array(TeamMemberSchema),
   memberCount: z.number().int().min(0).max(16),
 });
+export const BlockedDependencySchema = z.strictObject({
+  task: Id,
+  state: z.enum(['failed', 'cancelled']),
+});
 export const TaskSchema = z.strictObject({
   id: Id, feature: Id, kind: Id, deps: z.array(Id), body: z.string(),
   state: TaskStateSchema, createdAt: Milliseconds,
+  blockedBy: z.array(BlockedDependencySchema).max(64).default([]),
 });
 export const PlanTaskSchema = z.strictObject({
   ref: Id, kind: Id, deps: z.array(Id).max(64).default([]),
@@ -221,6 +226,7 @@ export type MemberInput = z.infer<typeof MemberInputSchema>;
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
 export type Team = z.infer<typeof TeamSchema>;
 export type Task = z.infer<typeof TaskSchema>;
+export type BlockedDependency = z.infer<typeof BlockedDependencySchema>;
 export type Assignment = z.infer<typeof AssignmentSchema>;
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
 export type ProposalKind = z.infer<typeof ProposalKindSchema>;

@@ -16,6 +16,7 @@ manifold/
     manifold/config.json            [adopter-owned] project identity/routing/agents
     manifold/teams.json             [adopter-owned] templates/topologies/caps/org permissions
     manifold/state/manifold.sqlite  [ignored] canonical SQLite v2 (+ WAL/SHM)
+    manifold/sessions/<agentId>/    [ignored] launcher-owned Pi session transcripts
     manifold/experiments/<run>/     [ignored] isolated communication test inputs/state
   specs/
     README.md                       index/decisions
@@ -44,17 +45,25 @@ manifold/
     coordination.ts                 planner/coordinator matching, readiness, deadlines, signals and proposals
     watchdog.ts                     injected-clock expectation pump and coalesced attention
     panes.ts                        pure 2x2 pane/tab layout planning (reuse/split/next-tab label)
-    herdr.ts                        owner launch-profile validation, identity-bound command construction, default launcher, Herdr pane provider and terminator
+    herdr.ts                        owner launch-profile validation, identity-bound command construction with per-agent sessions under .pi/manifold/sessions, default launcher, Herdr pane provider and terminator
     errors.ts                       safe error classification
     storage/
       schema.ts                     SQLite v1 base + additive v2 organization/expectation/launch/provisioning DDL
-      database.ts                   open/close/transactions/statements, metadata mismatch diagnostics
+      database.ts                   open/close/transactions/statements, metadata diagnostics and operator policy rebind
       store.ts                      binding/messages/retries + org dispatch/digest guards + release audit
-      org.ts                        v2 migration, team/task/assignment/claim transitions, plan/dispatch/proposals, expectation phase hooks
       launch.ts                     creation-intent/launch persistence, injected launcher/pane-provider execution, team-scoped names, provisioning record, reconcile
       terminate.ts                  recorded provisioned panes, injectable session termination after the safe release boundary
       expectations.ts               durable phase expectations, fulfillment/escalation and watchdog reads
-      assignment-reads.ts           authoritative assignment parsing, accountable-identity paging and derived next phase action
+      org/
+        index.ts                    exports-only public surface: OrgStorage, prepareOrgSchema, ensureOrgSchema
+        dispatch.ts                 OrgStorage operation switch and dispatch surface
+        core.ts                     shared state, permissions, records, claims, mutations and service wiring
+        reads.ts                    status, blueprint, team, task and ready-task pages
+        teams.ts                    team create/scale/drain/retire and proposals
+        tasks.ts                    task.create, task.deps and feature.plan
+        assignments.ts              assign/dispatch/report/finalize/complete/fail
+        schema.ts                   v1->v2 migration and blueprint metadata preparation
+        assignment-reads.ts         assignment parsing, accountable-identity paging and phase evidence
     transport.ts                    actual Core NATS client/background pump
     extension.ts                    native tool/activation self-heal/operator release/owned cleanup
     inspector.ts                    read-only native footer/peer/history/teams/tasks/ready/launch presentation
@@ -72,7 +81,7 @@ manifold/
   tests/
     communication.test.ts           messages/retries/limits/binding/recovery
     boundaries.test.ts              schemas/paths/errors/package lifecycle
-    sessions.test.ts                idle/busy/cancelled/failed wake-up regression
+    sessions.test.ts                idle/busy/operator-pause/failed wake-up regression
     inspector.test.ts               footer/routes/bounded history/read-only TUI
     transport.test.ts               opt-in real Core NATS publication/reconciliation
     teams-blueprint.test.ts         strict blueprint/inheritance/caps/digest

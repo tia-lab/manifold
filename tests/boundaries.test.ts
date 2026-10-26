@@ -147,7 +147,10 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
       assert.match(JSON.stringify(await tool.execute('status', { op: 'status' }, undefined, undefined, ctx)), /"paused":false/);
     }
     cancelKey = '\u001b';
-    input!('\u001b'); idle = true; await dispatch('agent_settled');
+    // Escape must not pause (BUG-R); use the only explicit pause, then resume to deliver.
+    input!('\u001b');
+    await commands.get('manifold-pause')!.handler('', ctx);
+    idle = true; await dispatch('agent_settled');
     assert.equal(notices.length, 0);
     await commands.get('manifold-resume')!.handler('', ctx);
     assert.equal(notices.length, 1);
@@ -156,9 +159,11 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     const result = await tool.execute('read', { op: 'inbox' }, undefined, undefined, ctx);
     assert.match(JSON.stringify(result), /PRIVATE_PEER_BODY_NOT_A_HUMAN_MESSAGE/);
     await dispatch('agent_settled'); assert.equal(notices.length, 1);
+    // Aborted cancellation may suppress the queued notice, but must not pause attention.
     await dispatch('agent_end', { messages: [{ role: 'assistant', stopReason: 'aborted' }] });
     const status = await tool.execute('status', { op: 'status' }, undefined, undefined, ctx);
-    assert.match(JSON.stringify(status), /"paused":true/);
+    // Keep the decision explicit: an aborted turn must not mute attention (BUG-R); only /manifold-pause may.
+    assert.match(JSON.stringify(status), /"paused":false/);
     failColors = true;
     const ack = await tool.execute('ack-with-broken-footer', { op: 'ack', requestId: 'color-failure-ack',
       messageId: MessagePageSchema.parse(result.details).items[0].id }, undefined, undefined, ctx);

@@ -9,11 +9,45 @@ export interface TerminationEnvironment {
   terminator: SessionTerminator;
   liveAttempt(agent: string): boolean;
 }
-interface OpenPane {
+export interface OpenPane {
   agent: string;
   pane: string;
   tab: string;
 }
+export interface ReleasedAttempt {
+  agent: string;
+  attempt: string;
+}
+export interface TerminationPlan {
+  rows: OpenPane[];
+  attempts: ReleasedAttempt[];
+  target: CloseTarget;
+}
+export interface ClosureRecord {
+  target: CloseTarget;
+  coordinatorEnded: number;
+  alreadyEnded: number;
+}
+
+// An absence code is evidence only when it names the target we asked to close.
+// Unknown, permission and control-path failures therefore stay fail-closed.
+const ABSENCE_CODE = {
+  pane: /(?:"code"\s*:\s*"|\b)pane_not_found\b/i,
+  tab: /(?:"code"\s*:\s*"|\b)tab_not_found\b/i,
+};
+const absenceFor = (error: unknown, kind: 'pane' | 'tab', id: string): boolean => {
+  if (!(error instanceof Error) || !ABSENCE_CODE[kind].test(error.message)) return false;
+  const named = /(?:pane|tab)\s+([A-Za-z0-9]+:[pt][A-Za-z0-9]+)\s+not found/i.exec(error.message);
+  return named?.[1] === id;
+};
+const isAbsence = (error: unknown, target: CloseTarget): boolean =>
+  target.panes.some(pane => absenceFor(error, 'pane', pane)) ||
+  target.tabs.some(tab => absenceFor(error, 'tab', tab));
+const terminationFailure = (error: unknown): ManifoldError => {
+  const detail = error instanceof Error ? error.message : 'unknown termination error';
+  return new ManifoldError('STORAGE_UNAVAILABLE',
+    'Session termination failed; nothing is recorded as closed: ' + detail.slice(0, 512));
+};
 
 export const NO_TERMINATOR: SessionTerminator = {
   close: () => { throw new LaunchError('No session terminator is configured.', false); },
@@ -35,32 +69,93 @@ export class TerminationService {
       team, agent, provision.pane, provision.tab, Date.now(),
     );
   }
-  // Closes only this team's provisioned panes, plus a tab only when no other team
-  // still has an open provisioned pane in it. Idempotent: already closed rows are
-  // never offered to the terminator again.
-  close(actor: string, request: { requestId: string }, team: string): CloseTarget {
+  // Read the durable candidate set and guards. Callers run this inside their
+  // decision transaction; it performs no external process calls.
+  plan(team: string): TerminationPlan {
     const rows = this.open(team);
-    if (rows.length === 0) return { panes: [], tabs: [] };
+    const provisioned = new Set(rows.map(row => row.agent));
+    if (rows.length === 0) return { rows, attempts: [], target: { panes: [], tabs: [] } };
+    // W11: another team may hold an open row for the same pane id. Closing it
+    // would destroy a foreign session and record a closure that is not ours.
+    const sharedPane = rows.find(row => this.env.database.get(
+      'SELECT team FROM provisioned_panes WHERE pane=? AND team<>? AND closed_at IS NULL LIMIT 1', row.pane, team));
+    requireThat(!sharedPane, 'CONFLICT',
+      'A provisioned pane is also open for another team; refusing to close it or record a false closure.');
     const state = this.env.database.get('SELECT state FROM teams WHERE id=?', team) as { state?: string } | undefined;
-    requireThat(state?.state === 'retired', 'CONFLICT',
-      'Sessions are closed only after the team reached the safe release boundary.');
-    for (const row of rows) requireThat(!this.env.liveAttempt(row.agent), 'CONFLICT',
-      'Member ' + row.agent + ' still has a live attempt; release it before retiring.');
+    requireThat(state?.state === 'draining', 'CONFLICT',
+      'Sessions are closed only for a team at the draining release boundary.');
+    const attempts = [...provisioned].flatMap(agent => {
+      const row = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
+        | { id?: string } | undefined;
+      return row?.id ? [{ agent, attempt: String(row.id) }] : [];
+    }).sort((a, b) => a.agent < b.agent ? -1 : a.agent > b.agent ? 1 : 0);
     const panes = rows.map(row => row.pane);
     const tabs = [...new Set(rows.map(row => row.tab))].filter(tab => !this.env.database.get(
       'SELECT pane FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
-    try { this.env.terminator.close({ panes, tabs }); } catch (error) {
-      const detail = error instanceof Error ? error.message : 'unknown termination error';
-      throw new ManifoldError('STORAGE_UNAVAILABLE',
-        'Session termination failed; nothing is recorded as closed: ' + detail.slice(0, 512));
-    }
+    return { rows, attempts, target: { panes, tabs } };
+  }
+  // External process control only. Callers must invoke this outside every write
+  // transaction; it performs no database writes.
+  execute(plan: TerminationPlan): CloseTarget {
+    if (plan.target.panes.length === 0 && plan.target.tabs.length === 0) return plan.target;
+    return this.closeWithAbsence(plan.target);
+  }
+  // Durable closure record. Callers run this inside the final write transaction,
+  // after the team is marked retired and the external observations are known.
+  recordClosed(actor: string, request: { requestId: string }, team: string, plan: TerminationPlan): ClosureRecord {
+    const state = this.env.database.get('SELECT state FROM teams WHERE id=?', team) as { state?: string } | undefined;
+    requireThat(state?.state === 'retired', 'CONFLICT',
+      'Sessions are closed only after the team reached the safe release boundary.');
     const now = Date.now();
-    for (const row of rows) {
+    for (const row of plan.rows) {
       const changed = this.env.database.run(
         'UPDATE provisioned_panes SET closed_at=?,closed_by=?,close_request=? WHERE team=? AND pane=? AND closed_at IS NULL',
         now, actor, request.requestId, team, row.pane);
       requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Provisioned pane was already closed.');
     }
-    return { panes, tabs };
+    let coordinatorEnded = 0, alreadyEnded = 0;
+    for (const entry of plan.attempts) {
+      const changed = this.env.database.run(
+        'UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND ended_at IS NULL',
+        now, entry.attempt, entry.agent);
+      if (Number(changed.changes) === 1) {
+        coordinatorEnded += 1;
+        this.recordRelease(entry, team, actor, request.requestId, 'coordinator team retirement', now);
+        continue;
+      }
+      // The session ended itself during execute. Audit it, but never rewrite its end.
+      const attempt = this.env.database.get(
+        'SELECT id,ended_at FROM attempts WHERE id=? AND agent=?', entry.attempt, entry.agent) as
+        { id?: string; ended_at?: number | null } | undefined;
+      requireThat(Boolean(attempt?.id) && typeof attempt!.ended_at === 'number', 'CONFLICT',
+        'Member attempt was not ended during retirement; nothing recorded.');
+      const operator = this.env.database.get(
+        'SELECT agent FROM releases WHERE agent=? AND attempt=? LIMIT 1', entry.agent, entry.attempt);
+      alreadyEnded += 1;
+      this.recordRelease(entry, team, actor, request.requestId,
+        operator ? 'operator release observed during coordinator retirement' : 'member attempt already ended during coordinator retirement', now);
+    }
+    return { target: plan.target, coordinatorEnded, alreadyEnded };
+  }
+  private recordRelease(entry: ReleasedAttempt, team: string, actor: string, requestId: string,
+    reason: string, now: number): void {
+    this.env.database.run(
+      `INSERT INTO coordinator_releases(agent,attempt,team,released_by,request_id,reason,at)
+       VALUES(?,?,?,?,?,?,?)`,
+      entry.agent, entry.attempt, team, actor, requestId, reason, now);
+  }
+  // A batch close is the normal path. If Herdr reports that a target is already
+  // absent, retry each target to establish which observations are real; only a
+  // named absence may be recorded, and any other error still fails the whole call.
+  private closeWithAbsence(target: CloseTarget): CloseTarget {
+    try { this.env.terminator.close(target); return target; }
+    catch (error) { if (!isAbsence(error, target)) throw terminationFailure(error); }
+    for (const pane of target.panes) this.closeOne({ panes: [pane], tabs: [] }, 'pane', pane);
+    for (const tab of target.tabs) this.closeOne({ panes: [], tabs: [tab] }, 'tab', tab);
+    return target;
+  }
+  private closeOne(target: CloseTarget, kind: 'pane' | 'tab', id: string): void {
+    try { this.env.terminator.close(target); }
+    catch (error) { if (!absenceFor(error, kind, id)) throw terminationFailure(error); }
   }
 }

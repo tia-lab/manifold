@@ -5,6 +5,7 @@ node_modules/
 *.sqlite-shm
 .pi/manifold/state/
 .pi/manifold/experiments/
+.pi/manifold/sessions/
 coverage/
 *.tsbuildinfo
 .dev

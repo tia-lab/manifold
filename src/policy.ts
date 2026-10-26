@@ -15,6 +15,9 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 export const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
+// Reserved non-agent sender used for system control traffic. Policies may not
+// declare it as an agent or role id.
+export const CONTROL_SENDER = 'control';
 export const CONFIG_PATH = '.pi/manifold/config.json';
 export const TEAMS_BLUEPRINT_PATH = '.pi/manifold/teams.json';
 export const teamsBlueprintFile = (root: string) => safePath(root, TEAMS_BLUEPRINT_PATH);
@@ -39,6 +42,11 @@ export function safePath(root: string, path: string): string {
 }
 export function validatePolicy(input: unknown): Manifest {
   const policy = ManifestSchema.parse(input);
+  requireThat(!Object.hasOwn(policy.roles, CONTROL_SENDER), 'INVALID_REQUEST',
+    'Reserved control identity cannot be declared as a role.');
+  for (const agent of policy.agents)
+    requireThat(agent.id !== CONTROL_SENDER, 'INVALID_REQUEST',
+      'Reserved control identity cannot be declared as an agent.');
   const agents = new Map(policy.agents.map(a => [a.id, a]));
   requireThat(agents.size === policy.agents.length && new Set(policy.teamIds).size === policy.teamIds.length,
     'INVALID_REQUEST', 'Duplicate agent or team IDs.');

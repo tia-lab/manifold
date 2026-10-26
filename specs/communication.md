@@ -120,12 +120,14 @@ errors, shutdown prevents resurrection.
 The background pump passes only SQLite's pending-inbox revision to the Pi adapter.
 Idle sessions receive one trusted metadata-only custom follow-up with triggerTurn.
 Peer bodies are fetched through the tool, never injected as owner input. Busy
-sessions defer the follow-up until agent_settled, allowing cancellation to suppress
-it before another turn starts. Repeats/reconnects at the same revision cause no
-new turns; unacknowledged old mail cannot create a polling inference loop.
-Escape/Ctrl-C, aborted runs and `/manifold-pause` suppress attention until explicit
-`/manifold-resume` or fresh activation. Failed attention pauses instead of spinning.
-Shutdown/switch stops old callbacks before resource cleanup/rebind.
+sessions defer the follow-up until agent_settled. An aborted turn does not mark an
+undelivered revision announced: pending mail may notify at settle, and a failed
+notice is retried. Repeats/reconnects at the same revision cause no new turns;
+unacknowledged old mail cannot create a polling inference loop. Only the explicit
+`/manifold-pause` command sets operator pause; `/manifold-resume` explicitly resumes
+and replays. A notice-failure retry is a distinct bounded state, not operator pause.
+Shutdown/switch stops old
+callbacks before resource cleanup/rebind.
 
 SQLite: WAL, foreign keys, FULL sync, 5-second busy timeout, cached statements and
 database ordering. Synchronous contention may block the event loop up to 5 seconds;

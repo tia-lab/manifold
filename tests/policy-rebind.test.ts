@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { rebindPolicy } from '../src/storage/database.ts';
+import { digest, loadPolicy } from '../src/policy.ts';
+import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
+import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { TSchema } from 'typebox';
+import manifold from '../src/extension.ts';
+import { fixture } from './helpers.ts';
+
+const statePath = (root: string) => join(root, '.pi/manifold/state/manifold.sqlite');
+function mutate(root: string, sql: string, ...args: Array<string | number>): void {
+  const database = new DatabaseSync(statePath(root));
+  try { database.prepare(sql).run(...args); } finally { database.close(); }
+}
+function rows(root: string, sql: string): Array<Record<string, unknown>> {
+  const database = new DatabaseSync(statePath(root), { readOnly: true });
+  try { return database.prepare(sql).all() as Array<Record<string, unknown>>; } finally { database.close(); }
+}
+const policyOf = (root: string) => String(rows(root, 'SELECT policy FROM metadata WHERE singleton=1')[0].policy);
+function auditRows(root: string): Array<Record<string, unknown>> {
+  const database = new DatabaseSync(statePath(root), { readOnly: true });
+  try {
+    const exists = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='policy_rebinds'").get();
+    return exists ? database.prepare('SELECT * FROM policy_rebinds').all() as Array<Record<string, unknown>> : [];
+  } finally { database.close(); }
+}
+function addAgent(f: ReturnType<typeof fixture>): void {
+  f.manifest.agents.push({ id: 'added', role: 'worker', team: 'main' });
+  f.save();
+}
+function instance() {
+  const commands = new Map<string, { handler: (args: string, ctx: ExtensionContext) => unknown }>();
+  const api = {
+    registerFlag: () => {}, getFlag: () => undefined,
+    registerTool: (_definition: ToolDefinition<TSchema, unknown>) => {},
+    registerCommand: (name: string, command: { handler: (args: string, ctx: ExtensionContext) => unknown }) => {
+      commands.set(name, command);
+    },
+    on: () => () => {},
+    sendMessage: () => {}, sendUserMessage: () => {},
+  };
+  manifold(api as unknown as ExtensionAPI);
+  return { command: (name: string, args: string, ctx: ExtensionContext) => commands.get(name)!.handler(args, ctx) };
+}
+function context(root: string, notices: string[] = []): ExtensionContext {
+  const fake = {
+    cwd: root, mode: 'rpc', isIdle: () => true, isProjectTrusted: () => true,
+    sessionManager: { getSessionId: () => 'command-test' },
+    ui: { setStatus: () => {}, theme: { fg: (_color: string, text: string) => text },
+      notify: (text: string) => { notices.push(text); }, onTerminalInput: () => () => {} },
+  };
+  return fake as unknown as ExtensionContext;
+}
+
+function teamsBlueprint() {
+  return {
+    version: 1,
+    templates: {
+      pipeline: {
+        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
+    },
+    taskKinds: { implement: { template: 'pipeline' } },
+    caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
+    permissions: {
+      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'],
+        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
+      lead: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
+        mayRetireTeam: false, mayProposeTemplate: false },
+    },
+  };
+}
+function orgFixture(t: Parameters<typeof fixture>[0]) {
+  const f = fixture(t);
+  f.manifest.teams = true;
+  f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
+  f.manifest.agents.push(
+    { id: 'lead1', role: 'lead', team: 'main' },
+    { id: 'worker1', role: 'worker', team: 'main' },
+  );
+  f.save();
+  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  return f;
+}
+
+test('rebind succeeds, preserves history, audits once and then is already-current', t => {
+  const f = fixture(t), store = f.open(), sender = store.bind('human', 'sender');
+  store.execute(sender, { op: 'send', requestId: 'keep', to: 'worker', conversationId: 'c', body: 'KEEP_ME' });
+  store.release(sender); store.close();
+  addAgent(f);
+  const result = rebindPolicy(f.root, { root: f.root, reason: 'add agent' });
+  assert.equal(result.changed, true);
+  assert.equal(result.replay, false);
+  assert.equal(policyOf(f.root), digest(loadPolicy(f.root)));
+  assert.equal(auditRows(f.root).length, 1);
+
+  const reopened = f.open(), receiver = reopened.bind('worker', 'reader');
+  const inbox = reopened.execute(receiver, { op: 'inbox' });
+  assert.match(JSON.stringify(inbox), /KEEP_ME/);
+  reopened.release(receiver); reopened.close();
+
+  const again = rebindPolicy(f.root, { root: f.root, reason: 'add agent' });
+  assert.equal(again.changed, false);
+  assert.equal(again.replay, false);
+  assert.equal(auditRows(f.root).length, 1);
+});
+
+test('rebind refuses a live attempt without touching metadata', t => {
+  const f = fixture(t), store = f.open(), live = store.bind('human', 'live');
+  const old = policyOf(f.root);
+  addAgent(f);
+  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'must refuse' }), { code: 'STALE_ATTEMPT' });
+  assert.equal(policyOf(f.root), old);
+  assert.equal(auditRows(f.root).length, 0);
+  store.release(live); store.close();
+});
+
+test('rebind refuses an active assignment', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.create', requestId: 'team', template: 'pipeline',
+    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+  })).result.team!;
+  const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
+  })).result.task!;
+  store.execute(owner, { op: 'assign', requestId: 'assign', task: task.id, team: team.id, goal: 'work', acceptance: 'evidence' });
+  const old = policyOf(f.root);
+  store.release(owner); store.close();
+  addAgent(f);
+  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'must refuse' }), { code: 'CONFLICT' });
+  assert.equal(policyOf(f.root), old);
+});
+
+test('rebind refuses project and canonical-root changes', t => {
+  const project = fixture(t), pstore = project.open(), pb = pstore.bind('human', 'p');
+  pstore.release(pb); pstore.close();
+  mutate(project.root, 'UPDATE metadata SET project=?', 'foreign');
+  assert.throws(() => rebindPolicy(project.root, { root: project.root, reason: 'foreign project' }), { code: 'STORAGE_UNAVAILABLE' });
+
+  const root = fixture(t), rstore = root.open(), rb = rstore.bind('human', 'r');
+  rstore.release(rb); rstore.close();
+  mutate(root.root, 'UPDATE metadata SET root=?', '/tmp/foreign-manifold-root');
+  assert.throws(() => rebindPolicy(root.root, { root: root.root, reason: 'foreign root' }), { code: 'STORAGE_UNAVAILABLE' });
+});
+
+test('the operator command rebinds without creating a Store or binding', async t => {
+  const f = fixture(t), store = f.open(), binding = store.bind('human', 'command');
+  store.release(binding); store.close();
+  addAgent(f);
+  const notices: string[] = [], app = instance();
+  await app.command('manifold-rebind', JSON.stringify({ reason: 'command probe' }), context(f.root, notices));
+  assert.equal(policyOf(f.root), digest(loadPolicy(f.root)));
+  assert.equal(auditRows(f.root).length, 1);
+  assert.match(notices.at(-1)!, /policy rebound/);
+  const check = new DatabaseSync(statePath(f.root), { readOnly: true });
+  try { assert.equal(Number(check.prepare('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL').get()!.n), 0); }
+  finally { check.close(); }
+});
+
+test('rebind refuses a proposed creation-intent member removed by the new policy', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const proposal = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.propose', requestId: 'propose', template: 'pipeline',
+    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'proposed intent',
+  }));
+  assert.equal(proposal.result.op, 'team.propose');
+  const old = policyOf(f.root);
+  store.release(owner); store.close();
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker1');
+  f.save();
+  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'orphan proposed intent' }), { code: 'CONFLICT' });
+  assert.equal(policyOf(f.root), old);
+});
+
+test('rebind refuses retained blocked task work when no dispatcher remains', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.create', requestId: 'team', template: 'pipeline',
+    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+  })).result.team!;
+  const failedTask = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'failed-task', feature: 'f', kind: 'implement', body: 'work',
+  })).result.task!;
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'assign', requestId: 'assign', task: failedTask.id, team: team.id, goal: 'work', acceptance: 'evidence',
+  })).result.assignment!;
+  store.execute(owner, { op: 'fail', requestId: 'fail', assignment: assignment.id, reason: 'terminal' });
+  const blocked = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'blocked-task', feature: 'f2', kind: 'implement',
+    deps: [failedTask.id], body: 'blocked work',
+  })).result.task!;
+  assert.equal(blocked.state, 'pending');
+  const old = policyOf(f.root);
+  store.release(owner); store.close();
+  const human = f.manifest.agents.find(agent => agent.id === 'human')!;
+  human.role = 'worker';
+  f.save();
+  assert.throws(() => rebindPolicy(f.root, { root: f.root, reason: 'no dispatcher' }), { code: 'CONFLICT' });
+  assert.equal(policyOf(f.root), old);
+});
+
+test('rebind audit is append-only and retained', t => {
+  const f = fixture(t), store = f.open(), binding = store.bind('human', 'sender');
+  store.release(binding); store.close();
+  addAgent(f);
+  rebindPolicy(f.root, { root: f.root, reason: 'audit probe' });
+  assert.throws(() => mutate(f.root, "UPDATE policy_rebinds SET reason='changed'"), /immutable policy rebind audit/);
+  assert.throws(() => mutate(f.root, 'DELETE FROM policy_rebinds'), /retained policy rebind audit/);
+  assert.equal(rows(f.root, 'SELECT * FROM policy_rebinds').length, 1);
+});

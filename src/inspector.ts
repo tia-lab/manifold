@@ -5,6 +5,7 @@ import { LaunchPageSchema, MessagePageSchema, PeerPageSchema, ReadyTaskPageSchem
 import type { Message, Status } from './types/protocol.ts';
 import type { Binding, TransportState } from './types/storage.ts';
 import type { AttentionStatus } from './types/sessions.ts';
+import type { WatchdogState } from './watchdog.ts';
 import { Id } from './types/policy.ts';
 import { Store } from './storage/store.ts';
 
@@ -13,9 +14,15 @@ export const plainText = (text: string) => stripVTControlCharacters(text)
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '\ufffd').replace(/\t/g, '    ');
 
 export function footerStatus(status: Status, transport: TransportState, attention?: AttentionStatus,
-  theme?: Pick<ExtensionContext['ui']['theme'], 'fg'>): string {
+  theme?: Pick<ExtensionContext['ui']['theme'], 'fg'>, watchdog?: WatchdogState): string {
   const connected = transport === 'connected', dot = connected ? '●' : '○';
-  return `${theme?.fg(connected ? 'success' : 'error', dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${attention?.paused ? ' · paused' : ''}`;
+  const read = watchdog?.readError ? ' · watchdog read error' : '';
+  const retry = watchdog && (watchdog.lastError || watchdog.retryAttempt > 0 || watchdog.pendingAcks > 0)
+    ? ' · watchdog retry' : '';
+  const paused = attention?.paused
+    ? attention.pausedReason === 'notice-failure' ? ' · notice retry' : ' · paused'
+    : '';
+  return `${theme?.fg(connected ? 'success' : 'error', dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${paused}${read}${retry}`;
 }
 
 const progress = (m: Message) => `accepted | published:${m.publishedAt !== null ? 'yes' : 'no'} | observed:${m.observedAt !== null ? 'yes' : 'no'} | ACKed:${m.processedAt !== null ? 'yes' : 'no'}`;

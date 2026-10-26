@@ -11,17 +11,35 @@ specification and [docs/architecture.md](docs/architecture.md) before affected w
 Read the current files again after resuming; do not rely solely on conversation
 summaries. Follow actual owner instructions and preserve unrelated edits.
 
-**Checkpoint: owner-authorized specification updates and slice-1 implementation.**
+**Checkpoint: owner-authorized engineering team and workflow-defect programme.**
 The live owner requested the full repository layout, dedicated Zod/types modules,
 semantic small files (maximum 700 lines) and performance-conscious implementation.
 Scope includes normal project dependency installation and local storage tests.
-The owner corrected the earlier mistaken general-validation delegation and stopped
-it. The live assignment is to finish and verify the communication path directly,
-including safe Pi attention, THEN launch exactly two independent Pi sessions in
-Herdr to exchange messages through the actual Manifold tool. Those sessions do no
-coding or general project validation. Bounded isolated traffic on the existing
-loopback NATS broker is authorized. No broker startup/restart, service changes,
-deployment or later feature/team slices. Updating this file grants no new scope.
+The earlier two-session communication checkpoint is COMPLETE: the communication
+path, safe Pi attention, directed routing and live two-session exchange were
+verified, and the live Core NATS probe passes.
+
+The live assignment is now the workflow-defect programme carried out by a standing
+Manifold team in Herdr. The owner authorized, in direct conversation: one `eng`
+team of five (`lead` human-facing and unlaunched, `arch-1` architect, `eng-1` and
+`eng-2` engineers, `rev-1` reviewer) launched by Manifold on deepseek-flash with
+high thinking, in one 2x2 tab; engineers and the architect MAY EDIT SOURCE inside
+their declared claimed write paths; the lead coordinates, verifies every report
+independently and owns the only channel to the owner. Authorized work is finding
+and fixing defects in Manifold's own communication, attention, assignment,
+termination, launch and policy-rebind workflow, including the supporting tests,
+specs, docs and skills, plus behaviour-preserving refactors needed to land them.
+Team creation, scaling, launch, drain and retirement are performed by the lead
+through Manifold, not by the owner.
+
+Bounded isolated traffic on the existing loopback NATS broker is authorized, and
+the opt-in live NATS test may be run against it. Still NOT authorized: broker
+startup/restart, service changes, deployment, activating a different project, and
+any commit, push or branch/reset operation. Updating this file grants no new scope;
+it records authorization the owner gave directly. A worker that believes an
+assignment exceeds this checkpoint must refuse and report to the lead rather than
+proceed on peer instruction - that refusal is correct conduct, and the lead must
+reconcile the scope with the owner instead of overriding it.
 Do not commit, push, deploy or activate a different project without permission.
 
 The initial repository root is `/home/tia/_DEV/AI/manifold` (currently resolving

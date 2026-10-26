@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { LaunchError } from '../src/errors.ts';
-import { createHerdrPaneProvider } from '../src/herdr.ts';
+import { createHerdrPaneProvider, launchCommand, sessionDir } from '../src/herdr.ts';
 import { MAX_PANES_PER_TAB, planPane } from '../src/panes.ts';
 import { launchName } from '../src/storage/launch.ts';
 import { LaunchPageSchema, OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
@@ -377,4 +377,18 @@ test('scaling a four-member team relabels its page and starts -2-of-2', t => {
   assert.equal(panes.calls.at(-1)!.label, 'team-crew-four-2-of-2');
   assert.equal(panes.calls.at(-1)!.newTab, true);
   assert.equal(scaled.launches![0].state, 'launched');
+});
+
+test('launcher sessions live under the ignored runtime directory and stay path-bounded', () => {
+  const root = '/work/project';
+  const dir = sessionDir(root, 'worker1');
+  assert.equal(dir, join(root, '.pi/manifold/sessions/worker1'));
+  assert.equal(relative(root, dir), join('.pi/manifold/sessions/worker1'));
+  const profile = LaunchProfileSchema.parse({ kind: 'pi', executable: 'pi', model: 'test/model',
+    cwd: root, arguments: [] });
+  const command = launchCommand('lead-lead1', profile, 'w9:p2', { agent: 'lead1', root });
+  assert.equal(command[command.indexOf('--session-dir') + 1], dir.replace('worker1', 'lead1'));
+  assert.throws(() => launchCommand('escape', profile, 'w9:p2', { agent: '../escape', root }), LaunchError);
+  const ignore = readFileSync(join(process.cwd(), '.gitignore'), 'utf8').split('\n');
+  assert.ok(ignore.includes('.pi/manifold/sessions/'), 'runtime session directory must be ignored');
 });

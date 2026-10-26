@@ -1,0 +1,220 @@
+import { posix } from 'node:path'
+import type { SQLInputValue } from 'node:sqlite'
+import type { ZodType } from 'zod'
+import { Database } from '../database.ts'
+import { digest, findAgent, safePath } from '../../policy.ts'
+import { loadTeamsBlueprint, teamsBlueprintDigest } from '../../teams-blueprint.ts'
+import { ManifoldError, requireThat } from '../../errors.ts'
+import type { Manifest } from '../../types/policy.ts'
+import type {
+  Assignment, BlockedDependency, TeamsBlueprint, ClaimInput, CoordinationSignal, Expectation, Launcher, PaneProvider,
+  Permission, SessionTerminator, Task, TaskState, Team, TeamMember} from '../../types/org.ts'
+import { TaskSchema, TeamSchema } from '../../types/org.ts'
+import { activeMembers } from '../../teams.ts'
+import { coordinationSignal, dependenciesDone, resolveDeadlines } from '../../coordination.ts'
+import type { OrgMutationResult } from '../../types/protocol.ts'
+import { OrgMutationResultSchema } from '../../types/protocol.ts'
+import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER } from '../launch.ts'
+import { ExpectationStore } from '../expectations.ts'
+import { readAssignment } from './assignment-reads.ts'
+import { NO_TERMINATOR, TerminationService } from '../terminate.ts'
+
+export const ACTIVE = "('assigned','reported','finalized','completion_sent')"
+const SHARED_RESOURCES = ['db-schema', 'generated-output', 'api-surface']
+export type StoredJson = Record<string, unknown> | unknown[]
+export type NotifyAssignment = (actor: string, assignee: string, assignment: string, now: number, rationale?: string) => void
+export function parseStoredJson(text: string): StoredJson {
+  try { return JSON.parse(text) as StoredJson } catch {
+    throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.') }}
+
+export class OrgCore {
+  readonly database: Database
+  readonly root: string
+  readonly policy: Manifest
+  readonly teamsBlueprint: TeamsBlueprint | undefined
+  readonly hash: string
+  readonly launchService: LaunchService
+  readonly expectations: ExpectationStore
+  readonly terminations: TerminationService
+  readonly notifyAssignment: NotifyAssignment
+  constructor(database: Database, root: string, policy: Manifest,
+    teamsBlueprint: TeamsBlueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER,
+    paneProvider: PaneProvider = NO_PANE_PROVIDER, terminator: SessionTerminator = NO_TERMINATOR, launchEnv?: Readonly<Record<string, string>>,
+    notifyAssignment: NotifyAssignment = () => {}) {
+    this.database = database
+    this.root = root
+    this.policy = policy
+    this.teamsBlueprint = teamsBlueprint
+    this.hash = hash
+    this.launchService = new LaunchService({
+      database, root, teamsBlueprint, launcher, paneProvider, launchEnv, parse: (schema, value) => this.parse(schema, value),
+      team: (id) => this.team(id), requireCreate: (actor, template) => this.requireCreate(actor, template),
+      requireScale: (actor) => this.requireScale(actor), isOwner: (actor) => this.isOwner(actor),
+      history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),
+      liveAttempt: (agent) => this.liveAttempt(agent),
+      mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})
+    this.terminations = new TerminationService({ database, terminator,
+      liveAttempt: (agent) => this.liveAttempt(agent)})
+    this.expectations = new ExpectationStore({ database, deadlines: () => resolveDeadlines(teamsBlueprint),
+      parse: (schema, value) => this.parse(schema, value)})
+    this.notifyAssignment = notifyAssignment}
+  watchdog(owner: string, now: number): Expectation[] { return this.expectations.watchdog(owner, now) }
+  liveAttempt(agent: string): boolean {
+    return Boolean(this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent))}
+  finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
+    return this.launchService.finish(envelope)}
+  assertCurrent(): void {
+    requireThat(teamsBlueprintDigest(loadTeamsBlueprint(this.root, this.policy.teams)) === this.hash,
+      'STALE_POLICY', 'Blueprint changed; stop and reconcile before organization work.')}
+  private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
+    requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
+    const permission = this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]
+    requireThat(permission && check(permission), 'DENIED', message)}
+  requireCreate(actor: string, template: string): void {
+    this.require(actor, (permission) => permission.mayCreateTeam.includes(template), 'Role cannot create this template.')}
+  requireAssign(actor: string): void {
+    this.require(actor, (p) => p.mayAssign, 'Role cannot assign work.')}
+  requireDispatch(actor: string): void {
+    this.require(actor, (p) => p.mayDispatch, 'Role cannot dispatch tasks.')}
+  requireScale(actor: string): void {
+    this.require(actor, (p) => p.mayScaleTeam, 'Role cannot scale teams.')}
+  requireRetire(actor: string): void {
+    this.require(actor, (p) => p.mayRetireTeam, 'Role cannot drain or retire teams.')}
+  isOwner(actor: string): boolean {
+    return findAgent(this.policy, actor).role === this.policy.humanFacingRole}
+  parse<T>(schema: ZodType<T>, value: unknown): T {
+    const parsed = schema.safeParse(value)
+    requireThat(parsed.success, 'STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.')
+    return parsed.data}
+  team(id: string): Team {
+    const row = this.database.get('SELECT * FROM teams WHERE id=?', id) as | Record<string, SQLInputValue> | undefined
+    requireThat(row, 'INVALID_REQUEST', 'Unknown team.')
+    const members = this.database.all('SELECT * FROM team_members WHERE team=? ORDER BY rowid', id).map((m) => this.member(m))
+    return this.parse(TeamSchema, {
+      id: row.id, template: row.template, name: row.name, topology: parseStoredJson(String(row.topology_json)),
+      state: row.state, blueprintDigest: row.blueprint_digest, createdAt: row.created_at, drainedAt: row.drained_at,
+      retiredAt: row.retired_at, archivedAt: row.archived_at, members, memberCount: activeMembers(members).length})}
+  private member(row: Record<string, SQLInputValue>): TeamMember {
+    return this.parse(TeamSchema.shape.members.element, {
+      team: row.team, agent: row.agent, role: row.role, profile: row.profile, joinedAt: row.joined_at, leftAt: row.left_at})}
+  task(id: string): Task {
+    const row = this.database.get('SELECT * FROM tasks WHERE id=?', id) as | Record<string, SQLInputValue> | undefined
+    requireThat(row, 'INVALID_REQUEST', 'Unknown task.')
+    const deps = parseStoredJson(String(row.deps_json))
+    return this.parse(TaskSchema, {
+      id: row.id, feature: row.feature, kind: row.kind, deps,
+      body: row.body, state: row.state, createdAt: row.created_at,
+      blockedBy: Array.isArray(deps) ? this.blockedDependencies(deps.filter((dep): dep is string => typeof dep === 'string')) : []})}
+  // A pending task is visibly blocked only by a DIRECT dependency that is already
+  // terminal-failed or cancelled. Unfinished dependencies are not blocking evidence.
+  private blockedDependencies(deps: string[]): BlockedDependency[] {
+    return deps.flatMap((dep) => {
+        const row = this.database.get('SELECT state FROM tasks WHERE id=?', dep) as
+          | { state?: TaskState } | undefined
+        return row?.state === 'failed' || row?.state === 'cancelled' ? [{ task: dep, state: row.state }] : []
+      }).sort((a, b) => a.task < b.task ? -1 : a.task > b.task ? 1 : 0)}
+  allTeams(): Team[] {
+    return this.database.all('SELECT id FROM teams ORDER BY id').map((row) => this.team(String(row.id)))}
+  depsDone(task: Task): boolean {
+    return dependenciesDone(task.deps, (dep) => (
+          this.database.get('SELECT state FROM tasks WHERE id=?', dep) as | { state?: TaskState } | undefined)?.state)}
+  signal(team?: Team): CoordinationSignal {
+    const count = (sql: string) => Number((this.database.get(sql) as { n: number }).n)
+    return coordinationSignal(count("SELECT COUNT(*) AS n FROM tasks WHERE state='ready'"),
+      count('SELECT COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE), team
+        ? count('SELECT COUNT(*) AS n FROM assignments WHERE team=? AND state IN ' + ACTIVE)
+        : 0, team ? activeMembers(team.members).length : 0)}
+  freeAssignee(team: Team, requested?: string): string | undefined {
+    const busy = (agent: string) => Boolean(this.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent))
+    const members = activeMembers(team.members)
+    if (requested)
+      return members.some((member) => member.agent === requested) && !busy(requested) ? requested : undefined
+    return members.find((member) => !busy(member.agent))?.agent}
+  promoteReadyTasks(): void {
+    for (const row of this.database.all("SELECT id FROM tasks WHERE state='pending'")) {
+      const task = this.task(String(row.id))
+      if (this.depsDone(task))
+        this.database.run("UPDATE tasks SET state='ready' WHERE id=?", task.id)}}
+  assignment(id: string): Assignment { return readAssignment(this.database, id) }
+  private replay(actor: string, request: { requestId: string }): OrgMutationResult | undefined {
+    const row = this.database.get('SELECT digest,result FROM org_operations WHERE actor=? AND request_id=?', actor, request.requestId
+    ) as { digest?: string; result?: string } | undefined
+    if (!row) return undefined
+    requireThat(typeof row.digest === 'string' && typeof row.result === 'string',
+      'STORAGE_UNAVAILABLE', 'Invalid organization receipt; preserve history.')
+    requireThat(row.digest === digest(request), 'CONFLICT', 'Request ID already has different canonical input.')
+    try {
+      return this.parse(OrgMutationResultSchema, JSON.parse(row.result))} catch {
+      throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt organization result; preserve history.')}}
+  private record(actor: string, request: { requestId: string }, result: unknown): void {
+    this.database.run('INSERT INTO org_operations VALUES(?,?,?,?,?)', actor, request.requestId,
+      digest(request), JSON.stringify(result), Date.now())}
+  mutate(actor: string, request: { requestId: string }, guard: () => void, work: () => OrgMutationResult): OrgMutationResult {
+    return this.database.transaction(() => {
+      guard()
+      const replay = this.replay(actor, request)
+      if (replay) return replay
+      const result = work()
+      this.record(actor, request, result)
+      return result})}
+  history(team: string, event: string, detail: string, actor: string, request: { requestId: string }): void {
+    const seq = Number((this.database.get('SELECT COALESCE(MAX(seq),0)+1 AS n FROM teams_history WHERE team=?', team) as { n: number }).n)
+    this.database.run('INSERT INTO teams_history(team,seq,event,detail,actor,request_id,digest,at) VALUES(?,?,?,?,?,?,?,?)', team, seq,
+      event, detail, actor, request.requestId, digest(request), Date.now())}
+  phase(assignment: string, phase: string, detail: string, actor: string, request: { requestId: string }): void {
+    this.database.run('INSERT INTO assignment_phases(assignment,phase,detail,actor,request_id,digest,at) VALUES(?,?,?,?,?,?,?)',
+      assignment, phase, detail, actor, request.requestId, digest(request), Date.now())}
+  reportRound(assignment: string): number {
+    const boundary = this.database.get("SELECT MAX(rowid) AS row FROM assignment_phases WHERE assignment=? AND phase='rework'", assignment) as { row?: number } | undefined; return Number((this.database.get('SELECT COUNT(*) AS n FROM assignment_phases WHERE assignment=? AND phase=? AND rowid>?',
+          assignment, 'reported', Number(boundary?.row ?? 0)) as { n: number }).n)}
+  private scope(kind: 'path' | 'shared-resource', scope: string): string {
+    if (kind === 'shared-resource') {
+      requireThat(SHARED_RESOURCES.includes(scope), 'INVALID_REQUEST', 'Unknown shared resource scope.')
+      return scope}
+    const value = scope.replaceAll('\\', '/')
+    requireThat(!value.startsWith('/') && !/^[A-Za-z]:/.test(value), 'INVALID_REQUEST', 'Claim paths must be project-relative.')
+    const normalized = posix.normalize(value).replace(/\/+$/, '')
+    requireThat(normalized && normalized !== '.' && normalized !== '..' &&
+        !normalized.startsWith('../'), 'INVALID_REQUEST', 'Claim path is outside the canonical project.')
+    safePath(this.root, normalized)
+    return normalized}
+  claimScopes(input: ClaimInput[]): ClaimInput[] {
+    const scopes = new Map<string, ClaimInput>()
+    for (const claim of input) {
+      const normalized = {
+        kind: claim.kind, scope: this.scope(claim.kind, claim.scope)}
+      requireThat(!scopes.has(normalized.kind + ':' + normalized.scope), 'INVALID_REQUEST', 'Duplicate claim scope.')
+      scopes.set(normalized.kind + ':' + normalized.scope, normalized)}
+    return [...scopes.values()]}
+  private conflict(a: { kind: string; scope: string }, b: { kind: string; scope: string }): boolean {
+    if (a.kind !== b.kind) return false
+    if (a.kind === 'shared-resource') return a.scope === b.scope
+    return (a.scope === b.scope || a.scope.startsWith(b.scope + '/') || b.scope.startsWith(a.scope + '/'))}
+  assertClaims(claims: ClaimInput[], ignore?: string): void {
+    const active = this.database.all('SELECT * FROM claims WHERE released_at IS NULL') as Array<Record<string, SQLInputValue>>
+    for (const claim of claims)
+      for (const row of active) {
+        if (row.assignment === ignore) continue
+        requireThat(!this.conflict(claim, {
+            kind: String(row.kind), scope: String(row.scope)}), 'CONFLICT', 'Claim conflicts with an active assignment.')}}
+  release(assignment: string): void {
+    this.database.run('UPDATE claims SET released_at=? WHERE assignment=? AND released_at IS NULL', Date.now(), assignment)}
+  deps(task: Task, deps: string[]): void {
+    requireThat(new Set(deps).size === deps.length, 'INVALID_REQUEST', 'Duplicate task dependency.')
+    for (const dep of deps) {
+      requireThat(dep !== task.id, 'INVALID_REQUEST', 'A task cannot depend on itself.')
+      requireThat(this.database.get('SELECT id FROM tasks WHERE id=?', dep), 'INVALID_REQUEST', 'Unknown task dependency.')}
+    const reaches = (from: string, target: string, seen = new Set<string>()): boolean => {
+      if (from === target) return true
+      if (seen.has(from)) return false
+      seen.add(from)
+      const row = this.database.get('SELECT deps_json FROM tasks WHERE id=?', from) as { deps_json: string } | undefined
+      if (!row) return false
+      let stored: string[]
+      try {
+        stored = JSON.parse(row.deps_json) as string[]} catch {
+        throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt task dependency record; preserve history.')}
+      return stored.some((next) => reaches(next, target, seen))}
+    for (const dep of deps)
+      requireThat(!reaches(dep, task.id), 'CONFLICT', 'Task dependency cycle.')}
+}

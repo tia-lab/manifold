@@ -21,7 +21,7 @@ test('busy notices defer until settled, cancellation wins and explicit resume dr
   a.stop(); a.observe(4); a.resume(); a.flush();
   assert.deepEqual(notices, [3]);
 });
-test('failed attention pauses, persists pending revision and requires explicit resume', () => {
+test('failed attention keeps the pending revision and redelivers after the failure clears', () => {
   let fail = true, attempts = 0;
   const a = new Attention({ isIdle: () => true, notice: () => { attempts++; if (fail) throw new Error('test UI failure'); }, status: () => {} });
   a.observe(1); for (let i = 0; i < 20; i++) a.observe(1);

@@ -66,6 +66,26 @@ test('teams:true with a missing teams file fails closed', (t) => {
   assert.throws(f.open, { code: 'INVALID_REQUEST' });
 });
 
+
+test('the reserved control identity cannot be declared as an agent or role', (t) => {
+  const example = JSON.parse(readFileSync(new URL('../examples/communication.config.json', import.meta.url), 'utf8'));
+  const controlAgent = JSON.parse(JSON.stringify(example));
+  controlAgent.agents[0].id = 'control';
+  assert.throws(() => validatePolicy(controlAgent),
+    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as an agent/ });
+  const controlRole = JSON.parse(JSON.stringify(example));
+  controlRole.roles.control = { sendTo: [] };
+  assert.throws(() => validatePolicy(controlRole),
+    { code: 'INVALID_REQUEST', message: /Reserved control identity cannot be declared as a role/ });
+  const normal = JSON.parse(JSON.stringify(example));
+  normal.agents.push({ id: 'normal-agent', role: 'worker', team: 'main' });
+  assert.doesNotThrow(() => validatePolicy(normal));
+  const f = fixture(t);
+  f.manifest.agents[0].id = 'control';
+  f.save();
+  assert.throws(f.open, { code: 'INVALID_REQUEST' });
+});
+
 test('an in-root teams path loads that file and enables organization work', (t) => {
   const f = orgFixture(t);
   f.manifest.teams = '.pi/manifold/custom-teams.json';

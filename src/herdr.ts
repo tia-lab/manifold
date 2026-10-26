@@ -41,7 +41,7 @@ const TAB_ID = /^[A-Za-z0-9]+:t[A-Za-z0-9]+$/;
 // and one session directory per agent. Identity never comes from peer text and a
 // profile argument can never override it (enforced in LaunchProfileSchema).
 export function sessionDir(root: string, agent: string): string {
-  return join(root, 'sessions', agent);
+  return join(root, '.pi', 'manifold', 'sessions', agent);
 }
 function assertIdentity(identity: LaunchIdentity): void {
   if (!AGENT_ID.test(identity.agent) || !identity.root.startsWith('/') || /\s/.test(identity.root))

@@ -12,6 +12,7 @@ export const ErrorCodeSchema = z.enum([
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+export const PHASE_EVIDENCE_LIMIT = 4096;
 const page = { after: sequence.default(0), limit: z.number().int().min(1).max(50).default(20) };
 const orgPage = { after: Id.optional(), limit: z.number().int().min(1).max(50).default(20) };
 const reason = z.string().min(1).max(2048);
@@ -88,6 +89,8 @@ export const TeamProposeChangeSchema = z.strictObject({
 export const ReportSchema = z.strictObject({ op: z.literal('report'), requestId: Id, assignment: Id, evidence });
 export const FinalizeSchema = z.strictObject({
   op: z.literal('finalize'), requestId: Id, assignment: Id, decision: z.enum(['accept', 'rework']),
+  rationale: z.string().min(1).max(2048).optional()
+    .describe('Required when decision is rework; must be absent for accept.'),
 });
 export const CompleteSchema = z.strictObject({ op: z.literal('complete'), requestId: Id, assignment: Id, evidence });
 export const FailSchema = z.strictObject({
@@ -104,6 +107,11 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.teams'), ...orgPage }),
   z.strictObject({ op: z.literal('org.tasks'), ...orgPage }),
   z.strictObject({ op: z.literal('org.assignments'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.phases'), assignment: Id, ...page,
+    phase: sequence.optional().describe('Phase cursor from PhaseView.cursor; selects bounded content mode.'),
+    contentAfter: sequence.default(0).describe('Character offset for content mode.'),
+    chunk: z.number().int().min(1).max(PHASE_EVIDENCE_LIMIT).default(PHASE_EVIDENCE_LIMIT)
+      .describe('Maximum characters returned in content mode.') }),
   z.strictObject({ op: z.literal('org.ready'), ...orgPage }),
   z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
@@ -160,6 +168,14 @@ export const AssignmentViewSchema = AssignmentSchema.extend({
   nextAction: z.enum(['report', 'finalize', 'complete', 'wait', 'none']),
 });
 export const AssignmentPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(AssignmentViewSchema), next: Id.nullable() });
+export const PhaseViewSchema = z.strictObject({
+  phase: z.string().min(1).max(64), actor: Id, detail: z.string().max(PHASE_EVIDENCE_LIMIT),
+  at: sequence, truncated: z.boolean(), cursor: sequence, detailLength: sequence,
+});
+export const PhasePageSchema = z.strictObject({ ok: z.literal(true), items: z.array(PhaseViewSchema), next: sequence.nullable() });
+export const PhaseContentSchema = z.strictObject({
+  ok: z.literal(true), text: z.string().max(PHASE_EVIDENCE_LIMIT), next: sequence.nullable(), total: sequence,
+});
 export const ReadyTaskSchema = TaskSchema.extend({ template: Id });
 export const ReadyTaskPageSchema = z.strictObject({
   ok: z.literal(true), items: z.array(ReadyTaskSchema), next: Id.nullable(),

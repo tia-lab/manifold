@@ -1,0 +1,39 @@
+import type { Request } from '../../types/protocol.ts'
+import { ManifoldError } from '../../errors.ts'
+import { OrgCore } from './core.ts'
+import { assignmentPage, phasePage } from './assignment-reads.ts'
+import * as reads from './reads.ts'
+import * as teams from './teams.ts'
+import * as tasks from './tasks.ts'
+import * as assignments from './assignments.ts'
+
+
+export class OrgStorage extends OrgCore {
+  execute(actor: string, request: Request) {
+    this.assertCurrent()
+    switch (request.op) {
+      case 'org.status': return { ok: true, ...reads.status(this) }
+      case 'org.blueprint': return { ok: true, ...reads.blueprintSummary(this) }
+      case 'org.teams': return { ok: true, ...reads.teamPage(this, request) }
+      case 'org.tasks': return { ok: true, ...reads.taskPage(this, request) }
+      case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request) }
+      case 'org.phases': return { ok: true, ...phasePage(this.database, actor, this.isOwner(actor), request) }
+      case 'org.ready': return { ok: true, ...reads.readyTaskPage(this, request) }
+      case 'org.launches': return { ok: true, ...this.launchService.page(request) }
+      case 'team.create': return { ok: true, result: teams.createTeam(this, actor, request) }
+      case 'team.scale': return { ok: true, result: teams.scaleTeam(this, actor, request) }
+      case 'team.drain': case 'team.retire': return { ok: true, result: teams.simpleTeam(this, actor, request) }
+      case 'team.propose': return { ok: true, result: teams.proposeTeam(this, actor, request) }
+      case 'team.propose-change': return { ok: true, result: teams.proposeChange(this, actor, request) }
+      case 'team.launch': return { ok: true, result: this.launchService.launch(actor, request) }
+      case 'team.reconcile': return { ok: true, result: this.launchService.reconcile(actor, request) }
+      case 'task.create': return { ok: true, result: tasks.createTask(this, actor, request) }
+      case 'task.deps': return { ok: true, result: tasks.taskDeps(this, actor, request) }
+      case 'feature.plan': return { ok: true, result: tasks.featurePlan(this, actor, request) }
+      case 'dispatch': return { ok: true, result: assignments.dispatch(this, actor, request) }
+      case 'assign': return { ok: true, result: assignments.assign(this, actor, request) }
+      case 'report': return { ok: true, result: assignments.report(this, actor, request) }
+      case 'finalize': return { ok: true, result: assignments.finalize(this, actor, request) }
+      case 'complete': return { ok: true, result: assignments.complete(this, actor, request) }
+      case 'fail': return { ok: true, result: assignments.fail(this, actor, request) }
+      default: throw new ManifoldError('INVALID_REQUEST', 'Not an organization operation.')}}}

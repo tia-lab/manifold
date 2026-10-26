@@ -2,12 +2,13 @@ import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-a
 import { ActivationSchema } from './types/policy.ts';
 import type { TSchema } from 'typebox';
 import { matchesKey } from '@earendil-works/pi-tui';
-import { ReleaseRequestSchema } from './types/storage.ts';
+import { PolicyRebindRequestSchema, ReleaseRequestSchema } from './types/storage.ts';
 import { digest } from './policy.ts';
 import { createHerdrLauncher, createHerdrPaneProvider, createHerdrTerminator } from './herdr.ts';
 import type { Binding } from './types/storage.ts';
 import { RequestSchema, StatusSchema, toolParameters } from './types/protocol.ts';
 import { Store } from './storage/store.ts';
+import { rebindPolicy } from './storage/database.ts';
 import { NotificationPump } from './transport.ts';
 import { Attention } from './sessions.ts';
 import { WatchdogPump, watchdogContent } from './watchdog.ts';
@@ -27,8 +28,8 @@ export default function manifold(pi: ExtensionAPI): void {
     let text: string | undefined;
     let errorCode = activationError?.code;
     try {
-      text = store && binding ? footerStatus(StatusSchema.parse(store.execute(binding, { op: 'status' })), pump?.state ?? 'pending', attention?.state, ui.theme)
-        : undefined;
+      text = store && binding ? footerStatus(StatusSchema.parse(store.execute(binding, { op: 'status' })), pump?.state ?? 'pending',
+        attention?.state, ui.theme, watchdog?.state) : undefined;
     } catch (error) { errorCode = safeError(error).code; }
     try {
       if (errorCode) text = `${ui.theme?.fg('error', '○') ?? '○'} Manifold · ${errorCode}`;
@@ -79,7 +80,8 @@ export default function manifold(pi: ExtensionAPI): void {
           if (request.op === 'status') return { content: [{ type: 'text', text: 'Manifold inactive; no explicit agent binding.' }], details: { active: false } };
           throw new ManifoldError('INACTIVE', 'Activate with --manifold-agent and a trusted manifest.');
         }
-        const result = { ...currentStore.execute(currentBinding, request), transport: pump?.state ?? 'stopped', attention: attention?.state };
+        const result = { ...currentStore.execute(currentBinding, request), transport: pump?.state ?? 'stopped',
+          attention: attention?.state, ...(request.op === 'status' ? { watchdog: watchdog?.state ?? null } : {}) };
         refreshStatus();
         return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
       } catch (error) {
@@ -98,7 +100,7 @@ export default function manifold(pi: ExtensionAPI): void {
     try {
       requireThat(ctx.isProjectTrusted(), 'DENIED', 'Project trust is required before activation.');
       store = new Store(typeof root === 'string' ? root : ctx.cwd, { launcher: createHerdrLauncher(),
-        paneProvider: createHerdrPaneProvider(), terminator: createHerdrTerminator() });
+        paneProvider: createHerdrPaneProvider(), terminator: createHerdrTerminator(), servers });
       binding = store.bind(agent, ctx.sessionManager.getSessionId());
       const sessionAttention = new Attention({
         isIdle: () => ctx.isIdle() && !inspecting,
@@ -111,13 +113,16 @@ export default function manifold(pi: ExtensionAPI): void {
       attention = sessionAttention;
       if (ctx.mode === 'tui') unsubscribeInput = ctx.ui.onTerminalInput(data => {
         if (inspecting && matchesKey(data, 'ctrl+c')) { inspectorAbort?.abort(); return { consume: true }; }
-        if (!inspecting && (data === '\u001b' || data === '\u0003')) { sessionAttention.pause(); watchdog?.pause(); }
+        // Turn cancellation is not an attention decision. Escape/Ctrl-C must never pause
+        // mail or the watchdog: an undelivered revision still notifies at settle, and a
+        // failed notice is retried. Only `/manifold-pause` sets operator pause; a notice
+        // retry is a distinct transient state.
         return undefined; // Only inspector Ctrl-C is consumed; normal Pi cancellation stays untouched.
       });
       pump = new NotificationPump(store, binding, revision => sessionAttention.observe(revision), servers, refreshStatus);
       const activeStore = store, activeBinding = binding;
       watchdog = new WatchdogPump({ watch: now => activeStore.watchdog(activeBinding, now) }, watchdogNotice,
-        { isIdle: () => ctx.isIdle() && !inspecting });
+        { isIdle: () => ctx.isIdle() && !inspecting, onStateChange: refreshStatus });
       refreshStatus(); pump.start(); watchdog.start();
     } catch (error) { activationError = safeError(error); await stop(); ui = ctx.ui; refreshStatus(); }
   };
@@ -158,6 +163,26 @@ export default function manifold(pi: ExtensionAPI): void {
       } catch (error) { throw safeError(error); }
     },
   });
+  pi.registerCommand('manifold-rebind', {
+    description: 'Operator-only: rebind metadata.policy to the current config at a reconciled boundary',
+    handler: async (args, ctx) => {
+      try {
+        requireThat(ctx.isProjectTrusted(), 'DENIED', 'Project trust is required before rebinding policy.');
+        let input: unknown;
+        try { input = JSON.parse(args); }
+        catch { throw new ManifoldError('INVALID_REQUEST', 'Rebind requires JSON with a reason and optional root.'); }
+        requireThat(input && typeof input === 'object' && !Array.isArray(input), 'INVALID_REQUEST',
+          'Rebind requires a JSON object.');
+        const raw = input as Record<string, unknown>;
+        const flagRoot = pi.getFlag('manifold-root');
+        const root = raw.root === undefined ? (typeof flagRoot === 'string' ? flagRoot : ctx.cwd) : raw.root;
+        const request = PolicyRebindRequestSchema.parse({ root, reason: raw.reason });
+        const result = rebindPolicy(request.root, request);
+        ctx.ui.notify('Manifold policy rebound ' + result.fromPolicy.slice(0, 12) + ' -> ' + result.toPolicy.slice(0, 12) +
+          (result.changed ? '.' : ' (already current).'), 'info');
+      } catch (error) { throw safeError(error); }
+    },
+  });
   pi.registerCommand('manifold-reconcile', {
     description: 'Operator-only: reconcile a launch intent with an observed Herdr identity (JSON intent/outcome/observedName/observedPane/agent/evidence)',
     handler: async (args, ctx) => {
@@ -189,15 +214,16 @@ export default function manifold(pi: ExtensionAPI): void {
       finally { inspectorAbort = undefined; inspecting = false; attention?.flush(); refreshStatus(); }
     },
   });
+  // Cancellation is not an attention decision and never swallows an undelivered revision.
   pi.on('agent_end', event => {
     const last = event.messages.findLast(message => message.role === 'assistant');
-    if (last?.role === 'assistant' && last.stopReason === 'aborted') { attention?.pause(); watchdog?.pause(); }
+    if (last?.role === 'assistant' && last.stopReason === 'aborted') attention?.cancelTurn();
   });
   pi.on('agent_settled', () => { attention?.flush(); watchdog?.tick(); });
   pi.registerCommand('manifold-pause', { description: 'Pause automatic inbox and watchdog attention without losing mail',
     handler: async () => { attention?.pause(); watchdog?.pause(); },
   });
-  pi.registerCommand('manifold-resume', { description: 'Explicitly resume inbox and watchdog attention after cancellation/pause',
+  pi.registerCommand('manifold-resume', { description: 'Explicitly resume inbox and watchdog attention after `/manifold-pause`',
     handler: async () => {
       try {
         if (store && binding && attention) { attention.observe(store.observe(binding)); attention.resume(); }

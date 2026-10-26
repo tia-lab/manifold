@@ -184,10 +184,10 @@ test('a launch binds the agent identity, project root and session directory', t 
   const valid = teamsBlueprint(f.root), root = realpathSync(f.root);
   const command = launchCommand('lead-lead1', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root });
   assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
-    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, 'sessions/lead1'),
+    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, '.pi/manifold/sessions/lead1'),
     '--thinking', 'low']);
   const worker = launchCommand('team-x-worker1', valid.launchProfiles.pi, 'w9:p2', { agent: 'worker1', root });
-  assert.equal(worker[worker.indexOf('--session-dir') + 1], join(root, 'sessions/worker1'));
+  assert.equal(worker[worker.indexOf('--session-dir') + 1], join(root, '.pi/manifold/sessions/worker1'));
   assert.equal(worker[worker.indexOf('--manifold-agent') + 1], 'worker1');
   const identity = worker.indexOf('--manifold-agent');
   assert.ok(identity > worker.indexOf('--'), 'identity flags are Pi arguments');
@@ -220,7 +220,7 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
   const command = launchCommand('mf-example', valid.launchProfiles.pi, 'w9:p2', { agent: 'lead1', root });
   assert.deepEqual(command.slice(0, 9), ['agent', 'start', 'mf-example', '--kind', 'pi', '--pane', 'w9:p2', '--timeout', '30000']);
   assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
-    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, 'sessions/lead1'),
+    '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, '.pi/manifold/sessions/lead1'),
     '--thinking', 'low']);
   store.execute(owner, { op: 'team.create', requestId: 'no-launch', template: 'pipeline',
     members: roster, reason: 'no launch requested', launch: false });
