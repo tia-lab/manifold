@@ -13,7 +13,7 @@ export class OrgStorage extends OrgCore {
     this.assertCurrent()
     switch (request.op) {
       case 'org.status': return { ok: true, ...reads.status(this) }
-      case 'org.blueprint': return { ok: true, ...reads.blueprintSummary(this) }
+      case 'org.teams.config': return { ok: true, ...reads.blueprintSummary(this) }
       case 'org.teams': return { ok: true, ...reads.teamPage(this, request) }
       case 'org.tasks': return { ok: true, ...reads.taskPage(this, request) }
       case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request) }

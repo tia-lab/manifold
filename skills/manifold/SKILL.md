@@ -82,7 +82,7 @@ evidence remains valid when the assignment does not require a JSON object.
 - send: `{ op: "send", requestId, to, conversationId, body, correlationId? }`
 - ack: `{ op: "ack", requestId, messageId }`
 - org.status: `{ op: "org.status" }`
-- org.blueprint: `{ op: "org.blueprint" }`
+- org.teams.config: `{ op: "org.teams.config" }`
 - org.teams / org.tasks: `{ op: "org.teams"|'org.tasks', after?: Id, limit?: 1..50 }` - no other fields
 - org.assignments: `{ op: "org.assignments", after?: Id, limit?: 1..50 }` - own assigned/received work; owner sees all; exact IDs, current state and nextAction
 - org.ready: `{ op: "org.ready", after?: Id, limit?: 1..50 }` - read-only ready queue

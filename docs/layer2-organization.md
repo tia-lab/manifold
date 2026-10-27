@@ -161,7 +161,7 @@ replayable, never emergent-only.
 ## 10. New operations (strict, discriminated, idempotent)
 
 ```
-org.status / org.teams / org.blueprint / org.tasks
+org.status / org.teams / org.teams.config / org.tasks
 team.create / team.scale / team.drain / team.retire
 task.create / task.deps
 assign / report / finalize / complete / fail

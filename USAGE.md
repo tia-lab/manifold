@@ -6,8 +6,8 @@ Practical configuration and operation guide. The normative contracts are in
 ## One entry point
 
 `.pi/manifold/project.json` is the only runtime configuration file. Manifold
-never reads `.pi/manifold/config.json` or `.pi/manifold/teams.json`, and there is
-no legacy fallback. If `project.json` is absent, activation fails closed:
+does not ship or read `.pi/manifold/config.json` or `.pi/manifold/teams.json`; they were
+removed and there is no fallback. If `project.json` is absent, activation fails closed:
 
 ```text
 STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.
@@ -25,7 +25,7 @@ Do not mix fields from the two shapes; unknown or mixed fields are refused with
 
 ### Upgrading from the old files
 
-`.pi/manifold/config.json` and `.pi/manifold/teams.json` are not read. For an
+`.pi/manifold/config.json` and `.pi/manifold/teams.json` were removed and are never read. For an
 existing **v2** database, stop live work, write `project.json`, and run
 `/manifold-rebind {"reason":"project.json cutover"}` at a safe boundary. The
 manifest shape changed (there is no separate `teams` selector), so database
@@ -300,7 +300,7 @@ must be identical. They differ in `teamIds`, agents and their primary-global
 }
 ```
 
-`.pi/manifold/profiles/research.json`:
+`.pi/manifold/profiles/pm-managed.json`:
 
 ```json
 {
@@ -364,7 +364,6 @@ input reports `compositionError` and no healthy policy/blueprint digests.
 | `.pi/manifold/operator.lock`                          | Manifold    | No — transient command lock; do not delete while a command runs.     |
 | `.pi/manifold/state/`                                 | Manifold    | No — SQLite database, WAL and SHM; authoritative history.            |
 | `.pi/manifold/sessions/<agent>/`                      | Pi launcher | No — ignored session transcripts.                                    |
-| `.pi/manifold/config.json`, `.pi/manifold/teams.json` | legacy      | Not read. Remove them after moving the settings into `project.json`. |
 
 `project.json`, clone files, `lock.json`, cache and runtime state have separate
 jobs. Do not copy, rename or hand-edit generated files to change policy.

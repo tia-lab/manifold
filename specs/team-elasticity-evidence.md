@@ -117,3 +117,29 @@ Deliberate deviations from the contract draft (recorded, not hidden):
 2. Per-owner quota is not implemented in this stage; it belongs with the compose
    preflight so the ceiling and quota are evaluated once.
 
+
+## Stage B3 — removal sweep (executed 2026-10-27)
+
+Scope: delete what the new model superseded. No behaviour change beyond the op
+rename; the creation-op swap moves to Stage C because `team.compose` must exist
+before `team.create` can be deleted.
+
+Executed:
+
+- Deleted tracked `.pi/manifold/config.json`, `.pi/manifold/teams.json`,
+  `.pi/manifold/profiles/manifold.json`, `.pi/manifold/profiles/research.json`,
+  `.pi/manifold/profiles/research/SKILL.md` and `tests/research-profile.test.ts`.
+- `.pi/manifold/project.json` catalog now contains only `pm-managed`.
+- Protocol op `org.blueprint` renamed to `org.teams.config` with no alias
+  (protocol, dispatch, skill, tests, README, organization spec, layer-2 doc).
+- Documentation no longer describes the deleted files as readable configuration.
+- New `tests/repo-hygiene.test.ts` scans src, skills, tests, examples and the
+  shipped profile directory for: deleted files, `org.blueprint`, legacy
+  permission fields, and any profile-level `maxActiveAttempts`.
+
+Executed evidence:
+
+- `npm run check` — passed.
+- `npm test` — **324 passed, 1 opt-in NATS skip, 0 failed** (325).
+- Live database still v2 and stale at the zero-work boundary.
+

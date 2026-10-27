@@ -17,8 +17,8 @@ assigned. Optionally Manifold launches the worker Pi sessions into panes.
 - Template "squad": memberSlots lead x1 + engineer x2 + reviewer x1; hub topology
   with the lead as converger (workers report to the hub, the hub finalizes).
 - Task kinds feature, fix, review, all dispatched through the squad template.
-- Permissions: only lead mayAssign/mayDispatch/mayCreateTeam/mayScaleTeam/
-  mayRetireTeam; engineer and reviewer are read/report only.
+- Permissions: only lead holds full scope (mayAssign, mayDispatch, compose, scale,
+  retireOwn); engineer and reviewer are read/report only.
 - Launch profiles: engineer (newTab: true) and reviewer (tab "review") - both
   launch Pi with model deepseek-flash and relative cwd ".".
 - Deadlines: each phase (reported, finalized, completion_sent) is 10 minutes.

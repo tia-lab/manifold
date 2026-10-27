@@ -103,7 +103,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('inbox'), ...page }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional() }), SendSchema, AckSchema,
   z.strictObject({ op: z.literal('org.status') }),
-  z.strictObject({ op: z.literal('org.blueprint') }),
+  z.strictObject({ op: z.literal('org.teams.config') }),
   z.strictObject({ op: z.literal('org.teams'), ...orgPage }),
   z.strictObject({ op: z.literal('org.tasks'), ...orgPage }),
   z.strictObject({ op: z.literal('org.assignments'), ...orgPage }),

@@ -101,7 +101,7 @@ docs/project/
 `.pi/manifold/project.json` is the only runtime configuration entry. Its inline
 form holds the compact profile fields plus `projectId`; its catalog form holds
 `projectId`, `active` and named `profiles`. `.pi/manifold/config.json` and
-`.pi/manifold/teams.json` are not read and have no fallback role. See
+`.pi/manifold/teams.json` were removed and are never read; there is no fallback. See
 [USAGE.md](../USAGE.md) for examples and command boundaries.
 
 The common extension and shared Manifold skill should be distributable as one Pi

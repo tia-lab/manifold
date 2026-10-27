@@ -100,7 +100,7 @@ test('teamsBlueprint digest is stored, checked on reads and never silently adopt
   const store = f.open(), binding = store.bind('human', 'h');
   const before = OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' }));
   assert.equal(before.blueprintDigest, teamsBlueprintDigest(validateTeamsBlueprint(teamsBlueprint())));
-  assert.equal(store.execute(binding, { op: 'org.blueprint' }).ok, true);
+  assert.equal(store.execute(binding, { op: 'org.teams.config' }).ok, true);
   const changed = teamsBlueprint();
   changed.taskKinds.implement = { template: 'pipeline', plannerHint: 'changed' };
   f.setTeams(changed);
@@ -113,7 +113,7 @@ test('an absent teamsBlueprint keeps communication usable and organization mutat
   const f = fixture(t), store = f.open(), binding = store.bind('human', 'h');
   const status = OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' }));
   assert.equal(status.blueprintDigest, null);
-  assert.throws(() => store.execute(binding, { op: 'org.blueprint' }), { code: 'DENIED' });
+  assert.throws(() => store.execute(binding, { op: 'org.teams.config' }), { code: 'DENIED' });
   assert.throws(() => store.execute(binding, { op: 'task.create', requestId: 'no-teamsBlueprint',
     feature: 'f', kind: 'implement', body: 'x' }), { code: 'DENIED' });
   assert.throws(() => store.execute(binding, { op: 'org.teams', limit: 0 }));

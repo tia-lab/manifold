@@ -99,7 +99,7 @@ creation_intents(id, team, template, members_json, proposed_by,
 | op | Fields | Permission | Effect |
 | --- | --- | --- | --- |
 | org.status | - | bound | project + blueprint digest + team/task/assignment counts |
-| org.blueprint | - | bound | blueprint summary (templates, caps) |
+| org.teams.config | - | bound | blueprint summary (templates, caps) |
 | org.teams | after?, limit | bound | paged teams with state + member count |
 | org.tasks / org.assignments | after?, limit | bound | paged tasks; assignment reads scoped to assigner/assignee (owner sees all), exact IDs/current state/derived nextAction, no mutation or authority grant |
 | team.create | requestId, template, members, reason | mayCreateTeam(template) | create intent -> forming; member slots validated against template |
