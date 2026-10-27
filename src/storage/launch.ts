@@ -224,7 +224,10 @@ export class LaunchService {
     const rows = this.rows(intent.id);
     const purpose: LaunchPurpose = rows[0]?.purpose ?? 'create';
     this.permissionFor(actor, intent, purpose);
-    requireThat(intent.state !== 'reconciled', 'CONFLICT', 'Creation intent is already reconciled.');
+    requireThat(intent.state !== 'reconciled', 'CONFLICT',
+      'Creation intent is already reconciled: this team is already created. Launch applies to a proposed ' +
+      'intent or to team.compose with launch:true; to start this team now, drain -> retire -> archive it ' +
+      'and compose again.');
     requireThat(!rows.some(row => row.state === 'launching' || row.state === 'uncertain'),
       'CONFLICT', 'Uncertain launch must be reconciled before any retry.');
     const team = this.env.team(intent.team);

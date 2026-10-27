@@ -67,9 +67,9 @@ test('a scoped scale or retire refuses a team the actor did not create', t => {
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, create('own-2'))).result.team!;
   const pm = store.bind('pm1', 'pm-session');
   assert.throws(() => store.execute(pm, { op: 'team.scale', requestId: 'own-3', team: team.id, remove: 'worker1', reason: 'stranger' }),
-    { code: 'DENIED', message: /Only the team creator may scale this team/ });
+    { code: 'DENIED', message: /may only scale its own teams .*created by human/ });
   assert.throws(() => store.execute(pm, { op: 'team.drain', requestId: 'own-4', team: team.id }),
-    { code: 'DENIED', message: /Only the team creator may retire this team/ });
+    { code: 'DENIED', message: /may only retire its own teams .*created by human/ });
   const own = OrgMutationEnvelopeSchema.parse(store.execute(pm, create('own-5'))).result.team!;
   assert.equal(own.createdBy, 'pm1');
 });

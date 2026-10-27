@@ -90,8 +90,10 @@ export class Database {
       'Incompatible database (' + identity.join('; ') +
       (limitsDiffer ? '; stored limits also differ' : '') + '); do not reset history.');
     // A stale limits digest is a policy-level mismatch: a rebind reconciles it.
-    requireThat(!limitsDiffer, 'STALE_POLICY', 'Stored limits differ; rebind at a release boundary.');
-    requireThat(row!.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile all attempts before policy changes.');
+    requireThat(!limitsDiffer, 'STALE_POLICY',
+      'Stored limits differ; run /manifold-rebind {"reason":"..."} at a release boundary, then activate.');
+    requireThat(row!.policy === policy, 'STALE_POLICY',
+      'Stored policy differs; run /manifold-rebind {"reason":"..."} at zero work to reconcile, then activate.');
   }
   statement(sql: string): StatementSync {
     requireThat(!this.closed, 'STORAGE_UNAVAILABLE', 'Database is closed.');

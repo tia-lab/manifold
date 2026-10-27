@@ -258,7 +258,18 @@ the compose name check ignores archived holders and, for any other holder, names
 and state with the remedy (`archive it or pick another name` for a retired holder, `pick
 another name` otherwise). Archived teams count toward no quota and never return to service.
 
-## 18. Removal (exact, high level)
+## 18. Actionable refusals
+
+Permission refusals name the acting role, the target, the governing field and its current value
+(`teams.permissions.<role>.compose.templates`, `.mayAssign`, `.mayDispatch`,
+`.scale.templates`/`.scale.scope`, `.retireOwn`), plus the creator when scope decides. A
+stale policy or limits digest tells the operator to run `/manifold-rebind` before activating.
+An already-created/unlaunched team's `team.launch` refusal names the only valid launch paths
+(proposed intent, or compose with `launch:true`) and the drain → retire → archive → compose
+recovery. Name conflicts name the holder id and state and offer archive only for a retired
+holder.
+
+## 19. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

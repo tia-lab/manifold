@@ -342,3 +342,13 @@ other state, with the archive remedy only when the holder is retired. Tests:
 `tests/team-archive.test.ts` (name reuse, refusals, idempotency, replay, `org.teams`), plus
 `provision-3e` updated to the new message. Contract §17; skill op list updated.
 
+
+### Item 4 (I3/I4) — actionable refusals, committed
+
+Compose/assign/dispatch/scale/drain/retire denials now name the role, the target, the governing
+permission field and its current value (plus the creator when scope decides). Stale policy and
+limits digests point at `/manifold-rebind`. An already-created team's `team.launch` refusal
+names the only launch paths and the drain → retire → archive → compose recovery. The name
+conflict (shipped with archive) names the holder and offers archive only for retired holders.
+Tests: `tests/actionable-refusals.test.ts` (four cases). Contract §18.
+

@@ -77,26 +77,38 @@ export class OrgCore {
   private permissionOf(actor: string): Permission | undefined {
     requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
     return this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]}
-  private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
-    const permission = this.permissionOf(actor)
-    requireThat(permission && check(permission), 'DENIED', message)}
   requireCompose(actor: string, template: string): void {
-    this.require(actor, (permission) => Boolean(permission.compose?.templates.includes(template)),
-      'Role cannot compose this template.')}
+    const role = this.agentRole(actor)
+    const permission = this.permissionOf(actor)
+    requireThat(permission?.compose?.templates.includes(template), 'DENIED',
+      "role '" + role + "' may not compose template '" + template + "'; teams.permissions." + role +
+      '.compose.templates = ' + JSON.stringify(permission?.compose?.templates ?? []) + ' in the active teams blueprint.')}
   requireAssign(actor: string): void {
-    this.require(actor, (p) => p.mayAssign, 'Role cannot assign work.')}
+    const role = this.agentRole(actor)
+    requireThat(this.permissionOf(actor)?.mayAssign, 'DENIED',
+      "role '" + role + "' may not assign work; teams.permissions." + role + '.mayAssign is false.')}
   requireDispatch(actor: string): void {
-    this.require(actor, (p) => p.mayDispatch, 'Role cannot dispatch tasks.')}
+    const role = this.agentRole(actor)
+    requireThat(this.permissionOf(actor)?.mayDispatch, 'DENIED',
+      "role '" + role + "' may not dispatch tasks; teams.permissions." + role + '.mayDispatch is false.')}
   requireScale(actor: string, team: Team): void {
-    const scale = this.permissionOf(actor)?.scale
-    requireThat(scale && scale.templates.includes(team.template), 'DENIED', 'Role cannot scale teams.')
+    const role = this.agentRole(actor)
+    const permission = this.permissionOf(actor)
+    const scale = permission?.scale
+    requireThat(scale && scale.templates.includes(team.template), 'DENIED',
+      "role '" + role + "' may not scale template '" + team.template + "'; teams.permissions." + role +
+      '.scale.templates = ' + JSON.stringify(scale?.templates ?? []) + '.')
     requireThat(scale!.scope === 'all' || team.createdBy === actor, 'DENIED',
-      'Only the team creator may scale this team.')}
+      "role '" + role + "' may only scale its own teams (teams.permissions." + role + ".scale.scope = '" +
+      scale!.scope + "'); team " + team.id + ' was created by ' + team.createdBy + '.')}
   requireRetire(actor: string, team: Team): void {
+    const role = this.agentRole(actor)
     const scope = this.permissionOf(actor)?.retireOwn ?? 'none'
-    requireThat(scope !== 'none', 'DENIED', 'Role cannot drain or retire teams.')
+    requireThat(scope !== 'none', 'DENIED',
+      "role '" + role + "' may not drain or retire teams; teams.permissions." + role + ".retireOwn = '" + scope + "'.'")
     requireThat(scope === 'all' || team.createdBy === actor, 'DENIED',
-      'Only the team creator may retire this team.')}
+      "role '" + role + "' may only retire its own teams (teams.permissions." + role + ".retireOwn = '" + scope +
+      "'); team " + team.id + ' was created by ' + team.createdBy + '.')}
   agentRole(actor: string): string { return findAgent(this.policy, actor).role }
   retireScope(actor: string): 'none' | 'own' | 'all' {
     return this.permissionOf(actor)?.retireOwn ?? 'none' }
