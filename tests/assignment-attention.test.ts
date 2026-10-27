@@ -30,6 +30,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [] };
   f.manifest.roles.worker = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -44,7 +45,8 @@ const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'wo
 
 function team(store: ReturnType<ReturnType<typeof orgFixture>['open']>, owner: Binding, requestId = 'team') {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId, template: 'pipeline', members, reason: 'attention probe',
+    op: 'team.compose', requestId, template: 'pipeline', size: members.length,
+    reason: 'attention probe', launch: false,
   })).result.team!;
 }
 

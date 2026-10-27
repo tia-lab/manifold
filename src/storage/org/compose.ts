@@ -63,8 +63,10 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     const occupied = new Set(host.database.all(
       'SELECT agent FROM team_members WHERE left_at IS NULL AND team IN ' +
       "(SELECT id FROM teams WHERE state IN " + ACTIVE_STATES + ')').map((row: any) => String(row.agent)))
-    const live = new Set(host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL')
-      .map((row: any) => String(row.agent)))
+    // A bound agent may still join a membership-only team; launching needs a free seat.
+    const live = new Set<string>(request.launch
+      ? host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map((row: any) => String(row.agent))
+      : [])
     const reserved = new Set<string>()
     for (const row of host.database.all("SELECT members_json FROM creation_intents WHERE state IN ('proposed','launch_requested')")) {
       try {

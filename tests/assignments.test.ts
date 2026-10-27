@@ -25,6 +25,7 @@ function teamsBlueprint(): any {
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -38,7 +39,8 @@ type Store = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Store['bind']>;
 function setup(store: Store, owner: Binding) {
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'team', template: 'pipeline', members, reason: 'assignment probe',
+    op: 'team.compose', requestId: 'team', template: 'pipeline', size: members.length,
+    reason: 'assignment probe', launch: false,
   })).result.team!;
   return team;
 }
