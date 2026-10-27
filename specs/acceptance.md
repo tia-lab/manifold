@@ -5,7 +5,7 @@ Status: **bounded live Main + two-Pi relay/offline/busy experiment passed**, and
 Full S1-S5 acceptance remains incomplete; the current runs cover the
 communication, idle/busy attention and bounded launch portions detailed below.
 Every implementation claim must name its scenario, command, inputs, observed result
-and limitations. Historical NATS experiments do not satisfy Manifold acceptance.
+and limitations. Historical NATS experiments do not satisfy Manifold acceptance. See [research-profile preparation](acceptance-research-profile.md) for the separate preset checks.
 
 ## Requirement ledger
 

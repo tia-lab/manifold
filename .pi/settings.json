@@ -1,0 +1,6 @@
+{
+  "packages": [
+    "npm:pi-fovea@0.31.7",
+    "npm:pi-contour@0.4.9"
+  ]
+}

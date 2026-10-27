@@ -1,4 +1,5 @@
 .pi/fabric
+.pi/npm/
 node_modules/
 *.sqlite
 *.sqlite-wal

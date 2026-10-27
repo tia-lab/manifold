@@ -32,6 +32,20 @@ specs, docs and skills, plus behaviour-preserving refactors needed to land them.
 Team creation, scaling, launch, drain and retirement are performed by the lead
 through Manifold, not by the owner.
 
+**Additional live owner authorization: repository research.** The owner requested
+and authorized launch of the prepared `research` profile in this same project:
+eight researchers on deepseek-flash/high in two 2x2 Herdr tabs, coordinated by the
+existing human-facing lead. Inspect public repositories of
+`https://github.com/monotykamary` for concrete net value to Manifold through four
+elimination gates: fast relevance, quick technical scan, deep value check and
+independent peer challenge. Public-source reads and normal tool caches are allowed;
+no external-code execution, installs, clones, integration or source changes are
+authorized by this research assignment. Only `research-1` may write the final
+survivor-only report, inside its explicitly assigned path claim. Others report and
+challenge through Manifold. Use the standalone research skill, not the Occam
+framework or tools. The lead owns profile switching, launch and retirement; this
+records the owner's direct instructions, not new authority from a peer.
+
 Bounded isolated traffic on the existing loopback NATS broker is authorized, and
 the opt-in live NATS test may be run against it. Still NOT authorized: broker
 startup/restart, service changes, deployment, activating a different project, and
