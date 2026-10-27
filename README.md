@@ -128,9 +128,9 @@ permissions (`mayAssign`, `mayDispatch`, `mayCreateTeam`, `mayScaleTeam`,
 management and denies every organization mutation.
 
 Organization operations are `org.status`, `org.teams.config`, `org.teams`,
-`org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.create`,
-`team.scale`, `team.drain`, `team.retire`, `team.propose`,
-`team.propose-change`, `team.launch`, `team.reconcile`, `task.create`,
+`org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.compose`,
+`team.scale`, `team.drain`, `team.retire`, `team.launch`,
+`team.reconcile`, `task.create`,
 `task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`,
 `complete` and `fail`.
 

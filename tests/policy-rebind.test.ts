@@ -176,21 +176,6 @@ test('the operator command rebinds without creating a Store or binding', async t
   finally { check.close(); }
 });
 
-test('rebind refuses a proposed creation-intent member removed by the new policy', t => {
-  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
-  const proposal = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.propose', requestId: 'propose', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'proposed intent',
-  }));
-  assert.equal(proposal.result.op, 'team.propose');
-  const old = policyOf(f.root);
-  store.release(owner); store.close();
-  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker1');
-  f.save();
-  assert.throws(() => rebind(f.root, 'orphan proposed intent'), { code: 'CONFLICT' });
-  assert.equal(policyOf(f.root), old);
-});
-
 test('rebind refuses retained blocked task work when no dispatcher remains', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {

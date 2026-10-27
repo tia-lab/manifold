@@ -36,6 +36,8 @@ test('obsolete configuration, profiles and op names are gone', () => {
   assert.deepEqual(Object.keys(catalog.profiles), ['pm-managed']);
   assert.deepEqual(catalog.limits, { maxActiveAttempts: 20, reservedAttempts: 1 });
   assert.deepEqual(matching(/org\.blueprint/), [], 'the legacy op name must not remain');
+  assert.deepEqual(matching(/team\.(?:create|propose)\b/), [],
+    'the superseded creation and proposal ops must not remain');
   assert.deepEqual(matching(/mayCreateTeam|mayScaleTeam|mayRetireTeam|mayProposeTemplate/), [],
     'legacy permission fields must not remain');
   assert.deepEqual(matching(/maxActiveAttempts/).filter(file => file.startsWith('.pi/manifold/profiles')), [],

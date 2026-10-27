@@ -207,18 +207,11 @@ export const PlanTaskSchema = z.strictObject({
   ref: Id, kind: Id, deps: z.array(Id).max(64).default([]),
   body: z.string().min(1).max(65536),
 });
-export const ProposalKindSchema = z.enum(['creation', 'scale', 'drain', 'retire']);
 export const CoordinationSignalSchema = z.strictObject({
   readyTasks: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   activeAssignments: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   teamActiveAssignments: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   teamMembers: z.number().int().min(0).max(16),
-});
-export const TeamProposalSchema = z.strictObject({
-  kind: ProposalKindSchema, team: Id.nullable(), template: Id, intent: Id.optional(),
-  evidence: z.string().min(1).max(8192),
-  members: z.array(MemberInputSchema).max(16).default([]),
-  signal: CoordinationSignalSchema, createdAt: Milliseconds,
 });
 export const AssignmentSchema = z.strictObject({
   id: Id, parent: Id.nullable(), task: Id, featureRevision: z.string(),
@@ -242,9 +235,7 @@ export type Task = z.infer<typeof TaskSchema>;
 export type BlockedDependency = z.infer<typeof BlockedDependencySchema>;
 export type Assignment = z.infer<typeof AssignmentSchema>;
 export type PlanTask = z.infer<typeof PlanTaskSchema>;
-export type ProposalKind = z.infer<typeof ProposalKindSchema>;
 export type CoordinationSignal = z.infer<typeof CoordinationSignalSchema>;
-export type TeamProposal = z.infer<typeof TeamProposalSchema>;
 export type LaunchProfile = z.infer<typeof LaunchProfileSchema>;
 export type Launch = z.infer<typeof LaunchSchema>;
 export type Deadlines = z.infer<typeof DeadlinesSchema>;

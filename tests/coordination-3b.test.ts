@@ -137,83 +137,25 @@ test('dispatch reuses an active team and acquires claims atomically', t => {
     goal: 'changed', acceptance: 'evidence' }), { code: 'CONFLICT' });
 });
 
-test('no reusable team yields one deterministic creation intent', t => {
+test('dispatch without a reusable team denies and creates nothing', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const planner = store.bind('planner', 'planner'), coordinator = store.bind('coordinator', 'coordinator');
-  const [first, second] = plan(store, planner, 'plan', 'feature-c', [
-    { ref: 'first', body: 'first' }, { ref: 'second', body: 'second' },
-  ]);
-  const proposed = dispatch(store, coordinator, 'dispatch-first', first.id);
-  assert.equal(proposed.assignment, undefined);
-  assert.equal(proposed.proposal!.kind, 'creation');
-  assert.equal(proposed.proposal!.template, 'pipeline');
-  assert.deepEqual(proposed.proposal!.members.map(member => member.agent), ['lead1', 'worker1', 'worker2']);
-  const again = dispatch(store, coordinator, 'dispatch-second', second.id);
-  assert.equal(again.proposal!.team, proposed.proposal!.team);
-  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items.length, 1);
-  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].state, 'proposed');
-  assert.equal(store.database.get('SELECT COUNT(*) AS n FROM creation_intents')!.n, 1);
-  assert.throws(() => store.execute(coordinator, { op: 'team.propose', requestId: 'duplicate-proposal',
-    template: 'pipeline', members, reason: 'duplicate' }), { code: 'LIMIT' });
+  const [first] = plan(store, planner, 'plan', 'feature-c', [{ ref: 'first', body: 'first' }]);
+  assert.throws(() => dispatch(store, coordinator, 'dispatch-first', first.id), { code: 'CONFLICT' });
+  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items.length, 0);
+  assert.equal(store.database.get('SELECT COUNT(*) AS n FROM creation_intents')!.n, 0);
   assert.throws(() => store.execute(planner, { op: 'dispatch', requestId: 'planner-dispatch',
     task: first.id, goal: 'x', acceptance: 'y' }), { code: 'DENIED' });
 });
-
-test('explicit creation intent is logical, replay-safe and unique per template', t => {
-  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
-  const coordinator = store.bind('coordinator', 'coordinator'), worker = store.bind('worker1', 'worker');
-  const request = { op: 'team.propose', requestId: 'propose', template: 'pipeline', members, reason: 'queue depth 3' } as const;
-  const first = OrgMutationEnvelopeSchema.parse(store.execute(coordinator, request)).result;
-  assert.equal(first.team!.state, 'proposed');
-  assert.equal(first.team!.memberCount, 0);
-  assert.equal(first.proposal!.kind, 'creation');
-  assert.equal(first.proposal!.evidence, 'queue depth 3');
-  assert.equal(store.database.get('SELECT COUNT(*) AS n FROM team_members')!.n, 0);
-  assert.equal(store.database.get("SELECT state FROM creation_intents WHERE team=?", first.id)!.state, 'proposed');
-  assert.equal(OrgMutationEnvelopeSchema.parse(store.execute(coordinator, request)).result.id, first.id);
-  assert.throws(() => store.execute(owner, { op: 'team.propose', requestId: 'propose-2',
-    template: 'pipeline', members, reason: 'duplicate' }), { code: 'LIMIT' });
-  assert.throws(() => store.execute(worker, { op: 'team.propose', requestId: 'worker-propose',
-    template: 'pipeline', members, reason: 'not permitted' }), { code: 'DENIED' });
-});
-
 test('draining matches are retained but never receive new work', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const planner = store.bind('planner', 'planner'), coordinator = store.bind('coordinator', 'coordinator');
   const teamValue = team(store, owner, members.slice(0, 2));
   store.execute(owner, { op: 'team.drain', requestId: 'drain', team: teamValue.id });
   const [task] = plan(store, planner, 'plan', 'feature-d', [{ ref: 'task', body: 'after drain' }]);
-  const result = dispatch(store, coordinator, 'dispatch', task.id);
-  assert.equal(result.assignment, undefined);
-  assert.equal(result.proposal!.kind, 'creation');
+  assert.throws(() => dispatch(store, coordinator, 'dispatch', task.id), { code: 'CONFLICT' });
   assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items
     .find(team => team.id === teamValue.id)!.state, 'draining');
-});
-
-test('scale and retire proposals record evidence without changing lifecycle', t => {
-  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
-  const worker = store.bind('worker1', 'worker'), coordinator = store.bind('coordinator', 'coordinator');
-  const teamValue = team(store, owner, members.slice(0, 2));
-  const scale = OrgMutationEnvelopeSchema.parse(store.execute(coordinator, {
-    op: 'team.propose-change', requestId: 'scale-proposal', team: teamValue.id,
-    action: 'scale', evidence: 'ready queue is 3 with two busy members',
-  })).result;
-  assert.equal(scale.proposal!.kind, 'scale');
-  assert.equal(scale.proposal!.signal.teamMembers, 2);
-  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].memberCount, 2);
-  assert.throws(() => store.execute(worker, { op: 'team.propose-change', requestId: 'worker-scale',
-    team: teamValue.id, action: 'scale', evidence: 'peer says so' }), { code: 'DENIED' });
-  assert.throws(() => store.execute(coordinator, { op: 'team.propose-change', requestId: 'retire-active',
-    team: teamValue.id, action: 'retire', evidence: 'not draining' }), { code: 'CONFLICT' });
-  store.execute(owner, { op: 'team.drain', requestId: 'drain', team: teamValue.id });
-  const retire = OrgMutationEnvelopeSchema.parse(store.execute(coordinator, {
-    op: 'team.propose-change', requestId: 'retire-proposal', team: teamValue.id,
-    action: 'retire', evidence: 'zero active assignments after drain',
-  })).result;
-  assert.equal(retire.proposal!.kind, 'retire');
-  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].state, 'draining');
-  assert.equal(store.database.get("SELECT COUNT(*) AS n FROM teams_history WHERE event='scale_proposed'")!.n, 1);
-  assert.equal(store.database.get("SELECT COUNT(*) AS n FROM teams_history WHERE event='retire_proposed'")!.n, 1);
 });
 
 test('planner limits, dependency cycles and read-only ready pages fail closed', t => {

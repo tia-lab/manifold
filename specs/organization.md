@@ -102,7 +102,7 @@ creation_intents(id, team, template, members_json, proposed_by,
 | org.teams.config | - | bound | blueprint summary (templates, caps) |
 | org.teams | after?, limit | bound | paged teams with state + member count |
 | org.tasks / org.assignments | after?, limit | bound | paged tasks; assignment reads scoped to assigner/assignee (owner sees all), exact IDs/current state/derived nextAction, no mutation or authority grant |
-| team.create | requestId, template, members, reason | mayCreateTeam(template) | create intent -> forming; member slots validated against template |
+| team.compose | requestId, template, size?, topology?, name?, reason, launch? | compose(template) | the only creation path: members allocated from the declared pool, converger slot filled from the pool, size within template capacity |
 | team.scale | requestId, team, add/remove member, reason | mayScaleTeam | within caps; remove only when member has no active assignment |
 | team.drain | requestId, team | mayRetireTeam | active -> draining; no new assignments |
 | team.retire | requestId, team | mayRetireTeam + retirePolicy | draining -> retired only with zero active assignments |

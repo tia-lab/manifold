@@ -44,14 +44,17 @@ function writeJson(root: string, path: string, value: unknown): void {
   writeFileSync(target, JSON.stringify(value));
 }
 
-function teamRoot(t: TestContext): ReturnType<typeof fixture> {
+function teamRoot(t: TestContext, slotProfile?: string): ReturnType<typeof fixture> {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
   );
-  f.setTeams(teamsBlueprint());
+  const blueprint = teamsBlueprint();
+  if (slotProfile) blueprint.templates.pipeline.memberSlots =
+    blueprint.templates.pipeline.memberSlots.map((slot: any) => ({ ...slot, profile: slotProfile }));
+  f.setTeams(blueprint);
   const store = f.open();
   store.close();
   return f;
@@ -157,11 +160,8 @@ function withTeam(f: ReturnType<typeof fixture>, memberProfile?: string) {
   const binding = store.bind('human', 'team-fixture');
   try {
     return OrgMutationEnvelopeSchema.parse(store.execute(binding, {
-      op: 'team.create', requestId: 'team-' + (memberProfile ?? 'plain'), template: 'pipeline',
-      members: [
-        { agent: 'lead1', role: 'lead' },
-        { agent: 'worker1', role: 'worker', ...(memberProfile ? { profile: memberProfile } : {}) },
-      ], reason: 'guard fixture',
+      op: 'team.compose', requestId: 'team-' + (memberProfile ?? 'plain'), template: 'pipeline',
+      size: 2, reason: 'guard fixture', launch: false,
     })).result.team!;
   } finally { store.release(binding); store.close(); }
 }
@@ -173,20 +173,6 @@ function withTask(f: ReturnType<typeof fixture>) {
     return OrgMutationEnvelopeSchema.parse(store.execute(binding, {
       op: 'task.create', requestId: 'task-guard', feature: 'guard', kind: 'implement', body: 'retained work',
     })).result.task!;
-  } finally { store.release(binding); store.close(); }
-}
-
-function withIntent(f: ReturnType<typeof fixture>, memberProfile: string) {
-  const store = f.open();
-  const binding = store.bind('human', 'intent-fixture');
-  try {
-    OrgMutationEnvelopeSchema.parse(store.execute(binding, {
-      op: 'team.propose', requestId: 'intent-guard', template: 'pipeline',
-      members: [
-        { agent: 'lead1', role: 'lead' },
-        { agent: 'worker1', role: 'worker', profile: memberProfile },
-      ], reason: 'intent guard fixture',
-    }));
   } finally { store.release(binding); store.close(); }
 }
 
@@ -394,20 +380,11 @@ test('an owner-mode team needs a human-facing agent able to retire it', t => {
 });
 
 test('an active member launch profile must exist in the target blueprint', t => {
-  const f = teamRoot(t);
-  withTeam(f, 'workerProfile');
+  const f = teamRoot(t, 'workerProfile');
+  withTeam(f);
   const target = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsBlueprint()));
   assert.throws(() => rebindPolicyTo(f.root, target, 'member profile'), { code: 'CONFLICT' });
-  assert.equal(auditRows(f.root).length, 0);
-});
-
-test('a proposed intent launch profile must exist in the target blueprint', t => {
-  const f = teamRoot(t);
-  withIntent(f, 'intentProfile');
-  const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint()));
-  assert.throws(() => rebindPolicyTo(f.root, target, 'intent profile'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);
 });
 

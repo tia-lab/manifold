@@ -23,7 +23,7 @@ sessions. No teams, no tasks, no launches, no permission checks beyond routing.
 ## What is denied
 
 Because no teams object is present, every organization mutation is refused:
-team.create, team.scale, team.drain, team.retire, feature.plan, feature.dispatch,
+team.compose, team.scale, team.drain, team.retire, feature.plan, feature.dispatch,
 org.assignments writes - all return DENIED "No owner blueprint is active for
 organization operations."
 

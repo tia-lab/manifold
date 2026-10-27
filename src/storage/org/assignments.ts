@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
+import { ManifoldError } from '../../errors.ts'
 import { digest } from '../../policy.ts'
 import { requireThat } from '../../errors.ts'
 import { effectiveTopology, resolveTemplate, taskTemplate } from '../../teams-blueprint.ts'
-import type { Assignment, Task, Team, TeamProposal } from '../../types/org.ts'
-import { TeamProposalSchema } from '../../types/org.ts'
+import type { Assignment, Team } from '../../types/org.ts'
 import { activeMembers, assertFinalizeAllowed, assertReportAllowed, leadMember } from '../../teams.ts'
 import {
-  dispatchTemplate, matchTeams, selectDispatchTeam, suggestMembers, teamOccupants,
-  TERMINAL_ASSIGNMENT_STATES, validateTeamMembers} from '../../coordination.ts'
+  dispatchTemplate, matchTeams, selectDispatchTeam,
+  TERMINAL_ASSIGNMENT_STATES } from '../../coordination.ts'
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
-import { ACTIVE, parseStoredJson } from './core.ts'
+import { ACTIVE } from './core.ts'
 
 type Dispatch = Extract<Request, { op: 'dispatch' }>
 
@@ -58,41 +58,6 @@ export function assign(host: OrgCore, actor: string, request: Extract<Request, {
       return { accepted: true, op: 'assign', id: assignment.id, assignment }}
   ) as { accepted: true; op: 'assign'; id: string; assignment: Assignment }}
 
-function proposeCreation(host: OrgCore, actor: string, request: Dispatch, task: Task, selection: ReturnType<typeof selectDispatchTeam>): TeamProposal {
-  const template = taskTemplate(host.teamsBlueprint!, task.kind)
-  host.requireCompose(actor, template.id)
-  const existing = host.database.get(`SELECT t.id,t.template,t.created_at,ci.id AS intent_id,ci.members_json FROM teams t
-    JOIN creation_intents ci ON ci.team=t.id WHERE t.state='proposed' AND t.template=? ORDER BY t.created_at,t.id LIMIT 1`, template.id
-  ) as | {
-        id: string
-        template: string
-        created_at: number
-        intent_id: string
-        members_json: string} | undefined
-  const signal = host.signal()
-  if (existing)
-    return {
-      kind: 'creation', team: existing.id, template: existing.template, intent: existing.intent_id,
-      evidence: 'existing creation intent for template ' + existing.template, signal, createdAt: existing.created_at, members: host.parse(
-        TeamProposalSchema.shape.members, parseStoredJson(existing.members_json))}
-  const members = suggestMembers(template, host.policy, teamOccupants(host.allTeams()))
-  validateTeamMembers(template, members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-  const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
-  requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
-  const id = randomUUID(), now = Date.now()
-  const evidence = 'dispatch task ' + task.id + ' kind ' +
-    task.kind + ' matched template ' + template.id + '; no active capacity; draining=' +
-    selection.draining.length + '; at-capacity=' + selection.atCapacity.length
-  host.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-    id, template.id, template.id + '-' + id.slice(0, 8), JSON.stringify(template.topology), 'proposed', host.hash, actor, now)
-  const intent = randomUUID()
-  host.database.run(
-    'INSERT INTO creation_intents(id,team,template,members_json,proposed_by,state,reconciled_outcome) VALUES(?,?,?,?,?,?,?)', intent,
-    id, template.id, JSON.stringify(members), actor, 'proposed', null)
-  host.history(id, 'proposed', evidence, actor, request)
-  return {
-    kind: 'creation', team: id, template: template.id, intent, evidence, members, signal, createdAt: now}}
-
 export function dispatch(host: OrgCore, actor: string, request: Dispatch) {
   return host.mutate(actor, request, () => {
       host.requireDispatch(actor)
@@ -111,15 +76,12 @@ export function dispatch(host: OrgCore, actor: string, request: Dispatch) {
         const assignment = createAssignment(host, actor, request, candidate.team, assignee)
         return { accepted: true, op: 'dispatch', id: assignment.id, assignment }}
       requireThat(!request.assignee, 'DENIED', 'Assignee is not free on an active matching team.')
-      const proposal = proposeCreation(host, actor, request, task, selection)
-      return {
-        accepted: true, op: 'dispatch', id: proposal.team!, proposal, intent: proposal.intent}}) as {
+      throw new ManifoldError('CONFLICT',
+        'No active matching team has capacity; compose a team and assign the task directly.')}) as {
     accepted: true
     op: 'dispatch'
     id: string
-    assignment?: Assignment
-    proposal?: TeamProposal
-    intent?: string}}
+    assignment?: Assignment}}
 
 export function report(host: OrgCore, actor: string, request: Extract<Request, { op: 'report' }>) {
   const initial = host.assignment(request.assignment)

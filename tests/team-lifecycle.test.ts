@@ -160,7 +160,7 @@ test('drain blocks dispatch and retire requires zero active assignments and owne
 });
 
 for (const terminal of ['retired', 'archived'] as const) {
-  for (const operation of ['team.create', 'team.propose', 'dispatch'] as const) {
+  for (const operation of ['team.compose'] as const) {
     test(`${operation}: ${terminal} teams release capacity and retain history`, t => {
       const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
       const previous = ['first', 'second'].map(name => {
@@ -176,18 +176,10 @@ for (const terminal of ['retired', 'archived'] as const) {
         return { id: created.id, history: store.database.all('SELECT * FROM teams_history WHERE team=? ORDER BY seq', created.id),
           members: store.database.all('SELECT * FROM team_members WHERE team=? ORDER BY agent', created.id) };
       });
-      let request;
-      if (operation === 'dispatch') {
-        const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-          op: 'task.create', requestId: 'capacity-task', feature: 'capacity', kind: 'implement', body: 'new work',
-        })).result.task!;
-        request = { op: operation, requestId: 'replacement', task: task.id, goal: 'work', acceptance: 'tests' };
-      } else {
-        request = { op: operation, requestId: 'replacement', template: 'pipeline', members, reason: 'replace retired team' };
-      }
+      const request = { op: operation, requestId: 'replacement', template: 'pipeline',
+        size: members.length, reason: 'replace retired team', launch: false };
       const replacement = OrgMutationEnvelopeSchema.parse(store.execute(owner, request)).result;
-      assert.equal(store.database.get('SELECT state FROM teams WHERE id=?', replacement.id)!.state,
-        operation === 'team.create' ? 'active' : 'proposed');
+      assert.equal(store.database.get('SELECT state FROM teams WHERE id=?', replacement.id)!.state, 'active');
       for (const old of previous) {
         assert.equal(store.database.get('SELECT state FROM teams WHERE id=?', old.id)!.state, terminal);
         assert.deepEqual(store.database.all('SELECT * FROM teams_history WHERE team=? ORDER BY seq', old.id), old.history);
@@ -214,9 +206,8 @@ for (const state of ['proposed', 'forming', 'active', 'draining'] as const) {
       })).result.team!;
       store.database.run('UPDATE teams SET state=? WHERE id=?', state, created.id);
     }
-    for (const op of ['team.create', 'team.propose'] as const) assert.throws(() => store.execute(owner, {
-      op, requestId: 'blocked-' + op.replace('.', '-'), template: 'idle', members, reason: 'still bounded',
-    }), { code: 'LIMIT' });
+    assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'blocked',
+      template: 'idle', size: members.length, reason: 'still bounded', launch: false }), { code: 'LIMIT' });
   });
 }
 

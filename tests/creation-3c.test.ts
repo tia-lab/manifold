@@ -76,7 +76,7 @@ const reconcile = (requestId: string, intent: string, launchRow: { name: string;
   observedName: launchRow.name, observedPane: launchRow.pane, evidence: 'observed in Herdr',
 });
 
-test('team.create launches unbound approved members through the injected launcher', t => {
+test('team.compose launches unbound approved members through the injected launcher', t => {
   const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
   const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, create())).result;
   assert.equal(result.team!.state, 'active');
@@ -144,47 +144,6 @@ test('definite launch failure reconciles the intent as failed without retrying',
   assert.throws(() => store.execute(owner, { op: 'team.launch', requestId: 'retry-failed', intent: result.intent! }),
     { code: 'CONFLICT' });
   assert.equal(fake.calls.length, 2);
-});
-
-test('a proposed 3b intent launches into an active team and pending launches block retirement', t => {
-  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
-  const proposed = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.propose', requestId: 'propose', template: 'pipeline', members: roster, reason: 'queue depth',
-  })).result;
-  assert.equal(proposed.team!.state, 'proposed');
-  const launched = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.launch', requestId: 'launch-proposed', intent: proposed.intent!,
-  })).result;
-  assert.equal(launched.team!.state, 'active');
-  assert.ok(launched.launches!.every(launch => launch.state === 'launched'));
-  fake.mode = 'uncertain';
-  const pending = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.scale', requestId: 'scale-pending', team: launched.team!.id,
-    add: { agent: 'worker2', role: 'worker', profile: 'pi' }, reason: 'pending launch', launch: true,
-  })).result;
-  assert.equal(pending.launches![0].state, 'uncertain');
-  store.execute(owner, { op: 'team.drain', requestId: 'drain', team: launched.team!.id });
-  assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items[0].state, 'draining');
-  assert.throws(() => store.execute(owner, { op: 'team.retire', requestId: 'retire', team: pending.team!.id }),
-    { code: 'CONFLICT' });
-});
-
-test('already-bound members are skipped and need no launch profile', t => {
-  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake), owner = store.bind('human', 'owner');
-  store.bind('lead1', 'lead');
-  store.bind('worker1', 'worker');
-  const proposed = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.propose', requestId: 'propose-bound', template: 'pipeline',
-    members: roster.map(member => ({ agent: member.agent, role: member.role })), reason: 'already running',
-  })).result;
-  const launched = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.launch', requestId: 'launch-bound', intent: proposed.intent!,
-  })).result;
-  assert.equal(fake.calls.length, 0);
-  assert.equal(launched.launches!.length, 0);
-  assert.equal(launched.team!.state, 'active');
-  assert.equal(launched.team!.memberCount, 2);
-  assert.equal(store.database.get('SELECT state FROM creation_intents WHERE id=?', proposed.intent!)!.state, 'reconciled');
 });
 
 test('a launch binds the agent identity, project root and session directory', t => {

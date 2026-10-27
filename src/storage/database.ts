@@ -38,21 +38,6 @@ BEGIN SELECT RAISE(ABORT,'retained policy rebind audit'); END;
 interface RebindMetadata {
   version?: number; project?: string; root?: string; policy?: string; blueprint?: string; limits?: string;
 }
-interface IntentMember { agent: string; role: string; profile?: string }
-function parseIntentMembers(value: string): IntentMember[] {
-  let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch {
-    throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt creation intent members; preserve history.');
-  }
-  requireThat(Array.isArray(parsed) && parsed.every(member => {
-    if (!member || typeof member !== 'object' || Array.isArray(member)) return false;
-    const candidate = member as { agent?: unknown; role?: unknown; profile?: unknown };
-    return typeof candidate.agent === 'string' && typeof candidate.role === 'string' &&
-      (candidate.profile === undefined ||
-        (typeof candidate.profile === 'string' && candidate.profile.length >= 1 && candidate.profile.length <= 128));
-  }), 'STORAGE_UNAVAILABLE', 'Corrupt creation intent members; preserve history.');
-  return parsed as IntentMember[];
-}
 
 interface RebindAuditRow {
   project: string; root: string; from_policy: string; to_policy: string;
@@ -246,18 +231,6 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         if (template.retirePolicy.mode === 'owner') {
           requireThat(ownerMayRetire, 'CONFLICT',
             'Policy rebind would leave owner-mode team ' + team.id + ' without a human-facing agent able to retire it.');
-        }
-      }
-      const intents = database.prepare("SELECT id,members_json FROM creation_intents WHERE state='proposed' ORDER BY id").all() as Array<{ id: string; members_json: string }>;
-      for (const intent of intents) {
-        for (const member of parseIntentMembers(intent.members_json)) {
-          const agent = manifest.agents.find(candidate => candidate.id === member.agent);
-          requireThat(agent && agent.role === member.role, 'CONFLICT',
-            'Policy rebind would orphan proposed creation intent member ' + member.agent + ' in intent ' + intent.id + '.');
-          if (member.profile !== undefined) {
-            requireThat(teams?.launchProfiles && Object.hasOwn(teams.launchProfiles, member.profile), 'CONFLICT',
-              'Policy rebind would remove launch profile ' + member.profile + ' used by proposed creation intent ' + intent.id + '.');
-          }
         }
       }
       const retainedTasks = database.prepare("SELECT state,kind FROM tasks WHERE state IN ('pending','ready') ORDER BY id").all() as Array<{ state: string; kind: string }>;

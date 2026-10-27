@@ -30,7 +30,7 @@ reserve capacity for hypothetical futures.
 ## Evidence-backed staffing
 
 Team create, scale and retire mutations carry a reason in the durable team history.
-Use `team.propose-change` with concrete evidence and the returned signal when
+Use the returned coordination signal and concrete evidence when
 recommending scale, drain or retire; the proposal does not change lifecycle. Use
 concrete observations, not status theater.
 

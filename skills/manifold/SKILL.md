@@ -87,9 +87,7 @@ evidence remains valid when the assignment does not require a JSON object.
 - org.assignments: `{ op: "org.assignments", after?: Id, limit?: 1..50 }` - own assigned/received work; owner sees all; exact IDs, current state and nextAction
 - org.ready: `{ op: "org.ready", after?: Id, limit?: 1..50 }` - read-only ready queue
 - org.launches: `{ op: "org.launches", after?: Id, limit?: 1..50, intent?: Id }` - read-only launch rows
-- team.create: `{ op: "team.create", requestId, template, members: [{ agent, role, profile? }], reason, launch?: boolean }`
-- team.propose: `{ op: "team.propose", requestId, template, members: [{ agent, role, profile? }], reason }` - logical intent only
-- team.propose-change: `{ op: "team.propose-change", requestId, team, action: "scale"|'drain'|'retire', evidence }`
+- team.compose: `{ op: "team.compose", requestId, template, size?, topology?, name?, reason, launch?: boolean }` - the only creation path; members are allocated from the declared pool and the actor needs the compose permission for that template
 - team.scale: `{ op: "team.scale", requestId, team, add?: { agent, role, profile? }, remove?: Id, reason, launch?: boolean }`
 - team.drain / team.retire: `{ op: "team.drain"|'team.retire', requestId, team }`
 - team.launch: `{ op: "team.launch", requestId, intent }`

@@ -1,51 +1,21 @@
-import { randomUUID } from 'node:crypto'
 import { resolveTemplate } from '../../teams-blueprint.ts'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import { digest } from '../../policy.ts'
-import type { Launch, Team, TeamProposal } from '../../types/org.ts'
-import { activeMembers, assertTeamTransition } from '../../teams.ts'
-import { validateScale, validateTeamMembers } from '../../coordination.ts'
+import type { Launch, Team } from '../../types/org.ts'
+import { assertTeamTransition } from '../../teams.ts'
+import { validateScale } from '../../coordination.ts'
 import type { OrgMutationResult, Request } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
 import type { TerminationPlan } from '../terminate.ts'
 import type { OrgCore } from './core.ts'
 import { ACTIVE } from './core.ts'
 
-type CreateTeam = Extract<Request, { op: 'team.create' }>
 type ScaleTeam = Extract<Request, { op: 'team.scale' }>
 type AnyTeam = {
   accepted: true
   op: 'team.drain' | 'team.retire'
   id: string
   team: Team}
-
-export function createTeam(host: OrgCore, actor: string, request: CreateTeam) {
-  return host.mutate(actor, request, () => host.requireCompose(actor, request.template), () => {
-      const template = resolveTemplate(host.teamsBlueprint!, request.template)
-      validateTeamMembers(template, request.members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-      const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
-      requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
-      const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
-      requireThat(!host.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
-      host.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-        id, request.template, name, JSON.stringify(template.topology), 'forming', host.hash, actor, now)
-      for (const member of request.members)
-        host.database.run('INSERT INTO team_members(team,agent,role,profile,joined_at) VALUES(?,?,?,?,?)', id, member.agent,
-          member.role, member.profile ?? null, now)
-      assertTeamTransition('forming', 'active')
-      host.database.run('UPDATE teams SET state=? WHERE id=?', 'active', id)
-      const team = host.team(id)
-      const recorded = host.launchService.recordCreate(actor, team, request.template, request.members, request.launch)
-      host.history(id, 'created', request.reason, actor, request)
-      return {
-        accepted: true, op: 'team.create', id, team,
-        intent: recorded.intent,...(recorded.launches.length ? { launches: recorded.launches } : {})}}) as {
-    accepted: true
-    op: 'team.create'
-    id: string
-    team: Team
-    intent: string
-    launches?: Launch[]}}
 
 export function scaleTeam(host: OrgCore, actor: string, request: ScaleTeam) {
   return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
@@ -178,52 +148,3 @@ export function simpleTeam(host: OrgCore, actor: string, request: Extract<Reques
         accepted: true, op: 'team.retire', id: current.team.id, team: host.team(current.team.id)}}) as AnyTeam
 }
 
-export function proposeTeam(host: OrgCore, actor: string, request: Extract<Request, { op: 'team.propose' }>) {
-  return host.mutate(actor, request, () => host.requireCompose(actor, request.template), () => {
-      const template = resolveTemplate(host.teamsBlueprint!, request.template)
-      validateTeamMembers(template, request.members, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-      const count = Number((host.database.get("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')") as { n: number }).n)
-      requireThat(count < host.teamsBlueprint!.caps.maxTeams, 'LIMIT', 'Team cap reached.')
-      requireThat(!host.database.get("SELECT id FROM teams WHERE state='proposed' AND template=?", request.template
-        ), 'LIMIT', 'A creation intent is already proposed for this template.')
-      const id = randomUUID(), now = Date.now(), name = request.name ?? request.template + '-' + id.slice(0, 8)
-      requireThat(!host.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT', 'Team name is already used.')
-      host.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-        id, request.template, name, JSON.stringify(template.topology), 'proposed', host.hash, actor, now)
-      const intent = randomUUID()
-      host.database.run(
-        'INSERT INTO creation_intents(id,team,template,members_json,proposed_by,state,reconciled_outcome) VALUES(?,?,?,?,?,?,?)', intent,
-        id, request.template, JSON.stringify(request.members), actor, 'proposed', null)
-      host.history(id, 'proposed', request.reason, actor, request)
-      const proposal: TeamProposal = {
-        kind: 'creation', team: id, template: request.template, intent,
-        evidence: request.reason, members: request.members, signal: host.signal(), createdAt: now}
-      return {
-        accepted: true, op: 'team.propose', id, team: host.team(id), intent, proposal}}) as {
-    accepted: true
-    op: 'team.propose'
-    id: string
-    team: Team
-    intent: string
-    proposal: TeamProposal}}
-
-export function proposeChange(host: OrgCore, actor: string, request: Extract<Request, { op: 'team.propose-change' }>) {
-  return host.mutate(actor, request, () => request.action === 'scale' ? host.requireScale(actor, host.team(request.team)) : host.requireRetire(actor, host.team(request.team)), () => {
-      const team = host.team(request.team)
-      const template = resolveTemplate(host.teamsBlueprint!, team.template)
-      if (request.action === 'scale') {
-        requireThat(team.state === 'active', 'CONFLICT', 'Only an active team can propose scale.')
-        requireThat(activeMembers(team.members).length <
-            Math.min(template.bounds.maxMembers, host.teamsBlueprint!.caps.maxMembersPerTeam),
-          'LIMIT', 'Template member cap already reached.')} else if (request.action === 'drain') {
-        requireThat(team.state === 'active', 'CONFLICT', 'Only an active team can propose drain.')} else
-        requireThat(team.state === 'draining', 'CONFLICT', 'Only a draining team can propose retire.')
-      host.history(team.id, request.action + '_proposed', request.evidence, actor, request)
-      const proposal: TeamProposal = {
-        kind: request.action, team: team.id, template: team.template, evidence: request.evidence,
-        members: [], signal: host.signal(team), createdAt: Date.now()}
-      return { accepted: true, op: 'team.propose-change', id: team.id, proposal }}) as {
-    accepted: true
-    op: 'team.propose-change'
-    id: string
-    proposal: TeamProposal}}

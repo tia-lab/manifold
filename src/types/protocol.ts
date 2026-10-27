@@ -3,7 +3,7 @@ import { AgentSchema, Id } from './policy.ts';
 import { BindingSchema } from './storage.ts';
 import {
   AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
-  PlanTaskSchema, RetirePolicySchema, TaskSchema, TeamProposalSchema, TeamSchema, TopologySchema,
+  PlanTaskSchema, RetirePolicySchema, TaskSchema, TeamSchema, TopologySchema,
 } from './org.ts';
 
 export const ErrorCodeSchema = z.enum([
@@ -27,11 +27,6 @@ export const SendSchema = z.strictObject({
 });
 export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,
-});
-export const TeamCreateSchema = z.strictObject({
-  op: z.literal('team.create'), requestId: Id, template: Id, name: Id.optional(),
-  members: z.array(MemberInputSchema).min(1).max(16), reason,
-  launch: z.boolean().default(false),
 });
 export const TeamComposeSchema = z.strictObject({
   op: z.literal('team.compose'), requestId: Id, template: Id, name: Id.optional(),
@@ -83,16 +78,6 @@ export const DispatchSchema = z.strictObject({
   claims: z.array(ClaimRequestSchema).max(8).default([]),
   assignee: Id.optional(), parent: Id.optional(),
 });
-export const TeamProposeSchema = z.strictObject({
-  op: z.literal('team.propose'), requestId: Id, template: Id, name: Id.optional(),
-  members: z.array(MemberInputSchema).min(1).max(16),
-  reason: z.string().min(1).max(2048),
-});
-export const TeamProposeChangeSchema = z.strictObject({
-  op: z.literal('team.propose-change'), requestId: Id, team: Id,
-  action: z.enum(['scale', 'drain', 'retire']),
-  evidence: z.string().min(1).max(8192),
-});
 export const ReportSchema = z.strictObject({ op: z.literal('report'), requestId: Id, assignment: Id, evidence });
 export const FinalizeSchema = z.strictObject({
   op: z.literal('finalize'), requestId: Id, assignment: Id, decision: z.enum(['accept', 'rework']),
@@ -122,8 +107,8 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.ready'), ...orgPage }),
   z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
-  TeamCreateSchema, TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema,
-  TeamProposeSchema, TeamProposeChangeSchema, TeamLaunchSchema, TeamReconcileSchema,
+  TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema,
+  TeamLaunchSchema, TeamReconcileSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
   AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);
@@ -131,7 +116,7 @@ export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
 });
 export const OrgMutationOpSchema = z.enum([
-  'team.create', 'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.propose', 'team.propose-change',
+  'team.compose', 'team.scale', 'team.drain', 'team.retire',
   'team.launch', 'team.reconcile',
   'task.create', 'task.deps', 'feature.plan', 'dispatch',
   'assign', 'report', 'finalize', 'complete', 'fail',
@@ -141,7 +126,7 @@ export const OrgMutationResultSchema = z.strictObject({
   team: TeamSchema.optional(), task: TaskSchema.optional(),
   tasks: z.array(TaskSchema).min(1).max(64).optional(),
   assignment: AssignmentSchema.optional(), claims: z.array(ClaimSchema).optional(),
-  proposal: TeamProposalSchema.optional(), intent: Id.optional(),
+  intent: Id.optional(),
   launches: z.array(LaunchSchema).max(64).optional(),
 });
 export const MessageSchema = z.strictObject({
