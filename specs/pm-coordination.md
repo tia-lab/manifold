@@ -290,3 +290,67 @@ instance `profile-compose` are active in `org.teams`; the instance named `eng` i
 retired; `tests/pm-coordination.test.ts` passes 4/4. PM session launch, exact
 model argument observation, live routing, real watchdog timing and owner
 acceptance remain not independently verified here. P12 still applies.
+
+## Executed evidence: workstream close-out (2026-10-27, eng-2)
+
+Independent inspection covered `specs/pm-coordination.md`,
+`src/storage/launch.ts`, `src/storage/org/core.ts`,
+`tests/provision-3e.test.ts`, the active `pm-managed` profile/skill and
+`tests/pm-coordination.test.ts`. The launch change replaces literal
+`role === 'lead'` naming/tab decisions with the policy `humanFacingRole`;
+`core.ts` injects that role and `provision-3e.test.ts` covers both a
+non-`lead` human-facing role and the existing `lead` fixture. File hashes
+before and after the runs were unchanged; only this spec was edited by this
+child.
+
+Actual commands and outcomes on that tree:
+
+- `npm run check` — passed: "Strict TypeScript and repository 700-line checks
+  passed (host SDK peers linked locally)."
+- `node --test tests/provision-3e.test.ts` — 18 tests, 18 pass, 0 fail, 0 skip.
+- `node --test tests/pm-coordination.test.ts` — 4 tests, 4 pass, 0 fail, 0 skip.
+- `npm test` — 322 tests, 320 pass, 1 fail, 1 opt-in Core NATS skip; 3971 ms.
+  Failure: `tests/termination-3f.test.ts:147` "a shared tab stays open while
+  another team still owns a pane in it", assertion at line 164 "the last owner
+  reclaims the shared tab". A focused rerun of that file reproduced 16/17 with
+  the same failure.
+
+Source-witnessed cause: the unchanged termination fixture inherits
+`humanFacingRole: owner` from `examples/communication.project.json`, while its
+shared-tab fake keys on the literal label `lead`. Before this change launch
+layout used role `lead`; it now uses the policy human-facing role, so those
+tabs are no longer named `lead`. `provision-3e.test.ts` was updated to set
+`humanFacingRole: lead`; `tests/termination-3f.test.ts` was not. This is a
+test-fixture coverage gap (or regression) in the launch-layout change, not a
+PM-profile defect. It is recorded, not repaired, here because this child owns
+only this spec path.
+
+Verified changed paths for the acceptance: `specs/pm-coordination.md`,
+`src/storage/launch.ts`, `src/storage/org/core.ts`,
+`tests/provision-3e.test.ts`. Non-effects: no profile/project/lock/cache/
+journal/database edit, no broker/service/session launch, no Git mutation; live
+PM launch, routing, watchdog timing, real model flags and owner acceptance
+remain unverified. The full suite snapshot did not pass; the focused counts
+above supersede the earlier "full npm test not run" limit only for that
+snapshot.
+
+## Final close-out evidence: termination fixture fix (2026-10-27, eng-2)
+
+Superseding the 1-failure snapshot above, which is retained unchanged: the
+termination fixture now sets `humanFacingRole: lead` and maps its fixture
+`human` agent to role `lead` (`tests/termination-3f.test.ts`). Independent
+rerun on the current tree:
+
+- `npm run check` — passed: "Strict TypeScript and repository 700-line checks
+  passed (host SDK peers linked locally)."
+- `npm test` — 322 tests, 321 pass, 0 fail, 1 opt-in Core NATS skip; 4019 ms.
+
+The fix's changed path is `tests/termination-3f.test.ts`; `specs/pm-coordination.md`
+is the only file changed by this child. Hashes of `launch.ts`, `core.ts`,
+`provision-3e.test.ts` and `termination-3f.test.ts` were unchanged across the
+runs. The profile remains aligned with this spec: PMs `pm-1`/`pm-2`,
+`pm-managed.json`, `deepseek/deepseek-flash` with `--thinking high`.
+
+Limits/non-effects: no live PM/worker launch, broker, database, profile switch,
+session launch or Git mutation; no owner acceptance. Live routing, real watchdog
+timing and model-argument observation remain unverified.
