@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { requireThat } from '../../errors.ts'
 import { assertTeamTransition } from '../../teams.ts'
 import { resolveTemplate } from '../../teams-blueprint.ts'
-import type { MemberInput, Team } from '../../types/org.ts'
+import type { MemberInput } from '../../types/org.ts'
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
 
@@ -61,12 +61,10 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
         'Template has no slot for the converger role.')
     }
 
-    // Pool: declared agents only. Occupied teams, live attempts and agents reserved by
-    // an open creation intent are unavailable.
-    const occupied = new Set(host.database.all(
-      'SELECT agent FROM team_members WHERE left_at IS NULL AND team IN ' +
-      "(SELECT id FROM teams WHERE state IN " + ACTIVE_STATES + ')').map((row: any) => String(row.agent)))
-    // A bound agent may still join a membership-only team; launching needs a free seat.
+    // Pool: declared agents only. Membership does not exhaust a seat: an agent may
+    // belong to several teams (the PM layout relies on it). Only agents reserved by an
+    // open creation intent, and — when launching — agents already running, are excluded.
+    // One live session per agent is enforced by the unique index on attempts.
     const live = new Set<string>(request.launch
       ? host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map((row: any) => String(row.agent))
       : [])
@@ -77,10 +75,18 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
       } catch { throw new Error('STORAGE_UNAVAILABLE: corrupt creation intent') }
     }
     const chosen: MemberInput[] = []
+    // Prefer an agent that is in no team yet; share an already-committed agent only when
+    // the pool has no free seat. Distribution stays predictable, and layouts that
+    // deliberately share specialists (PM teams) still work.
+    const membership = new Map<string, number>()
+    for (const row of host.database.all('SELECT agent, COUNT(*) AS n FROM team_members WHERE left_at IS NULL AND team IN ' +
+      "(SELECT id FROM teams WHERE state IN " + ACTIVE_STATES + ') GROUP BY agent'))
+      membership.set(String(row.agent), Number(row.n))
     const take = (role: string): MemberInput => {
-      const candidate = host.policy.agents.find(agent => agent.role === role
-        && !occupied.has(agent.id) && !live.has(agent.id) && !reserved.has(agent.id)
+      const candidate = host.policy.agents.filter(agent => agent.role === role
+        && !live.has(agent.id) && !reserved.has(agent.id)
         && !chosen.some(entry => entry.agent === agent.id))
+        .sort((a, b) => (membership.get(a.id) ?? 0) - (membership.get(b.id) ?? 0))[0]
       requireThat(candidate, 'LIMIT', 'No available agent fills template role ' + role + '.')
       const profile = template.memberSlots.find(slot => slot.role === role)?.profile
       return { agent: candidate!.id, role, ...(profile ? { profile } : {}) }
@@ -122,5 +128,5 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     return {
       accepted: true as const, op: 'team.compose' as const, id, team,
       intent: recorded.intent, ...(recorded.launches.length ? { launches: recorded.launches } : {})}
-  }) as unknown as { accepted: true; op: 'team.compose'; id: string; team: Team; intent: string; launches?: unknown[] }
+  })
 }

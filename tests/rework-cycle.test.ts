@@ -179,14 +179,23 @@ test('a reworked non-first sequential or relay assignee can report with rational
     { template: 'pipeline', kind: 'implement', label: 'seq' },
     { template: 'relay', kind: 'relay-work', label: 'relay' },
   ] as const;
+  // Both composed teams share the same pool, so bind each agent once and reuse it.
+  const bound = new Map<string, Binding>();
+  const bindingFor = (agent: string, session: string): Binding => {
+    const existing = bound.get(agent);
+    if (existing) return existing;
+    const binding = store.bind(agent, session);
+    bound.set(agent, binding);
+    return binding;
+  };
   for (const item of cases) {
     // Allocation decides the members; assertions follow the team, never a fixed id.
     const teamValue = team(store, human, item.template, 'team-' + item.label);
     const leadAgent = teamValue.members.find(member => member.role === 'lead')!.agent;
     const workers = teamValue.members.filter(member => member.role === 'worker').map(member => member.agent);
-    const lead = store.bind(leadAgent, 'lead-' + item.label);
+    const lead = bindingFor(leadAgent, 'lead-' + item.label);
     const otherAgent = workers[0]!;
-    const otherBinding = store.bind(otherAgent, 'w-' + item.label);
+    const otherBinding = bindingFor(otherAgent, 'w-' + item.label);
     const work = task(store, human, 'task-' + item.label, item.kind);
     const assignment = OrgMutationEnvelopeSchema.parse(store.execute(human, {
       op: 'assign', requestId: 'assign-' + item.label, task: work.id, team: teamValue.id,
@@ -212,6 +221,8 @@ test('a reworked non-first sequential or relay assignee can report with rational
     assert.throws(() => store.execute(otherBinding, {
       op: 'report', requestId: 'report-other-' + item.label, assignment: other.id, evidence: 'too early',
     }), { code: 'DENIED' }, 'first report ordering remains enforced');
+    store.execute(human, { op: 'fail', requestId: 'fail-other-' + item.label, assignment: other.id,
+      reason: 'probe closes the parallel assignment', outcome: 'cancelled' });
 
     // Simulate a roster order change that leaves the same assignee non-first.
     const maxRow = Number(store.database.get('SELECT MAX(rowid) AS row FROM team_members')!.row);
