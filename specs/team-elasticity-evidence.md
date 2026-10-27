@@ -269,3 +269,57 @@ Not executed in this stage: starting the live `lead` session, composing the `pm`
 and `pm-work` teams, and the first real elastic cycle (compose → work → dismantle
 → compose). Those are F4–F5 and need a bound lead session.
 
+
+## Independent review — first pass, fixes applied (2026-10-27)
+
+An independent reviewer (separate Pi session, deepseek-flash, max thinking) audited the
+whole implementation against the contract with its own probes. Report:
+`/tmp/review-report.md`. Seventeen findings; fixes applied in this commit.
+
+Fixed in code:
+
+1. **Compose now seats the composer.** The composing actor is exempt from the live-seat
+   exclusion and is preferred for the topology converger slot; every other slot still
+   prefers a different free agent. A PM can therefore compose its own squad while running.
+2. **Topology overrides are fully gated and validated.** Any explicit override needs
+   `compose.topologies`; `validateTopology` is now exported and called on the effective
+   topology (converger must be a slot, mesh rounds within the blueprint cap).
+3. **Owner-mode templates cannot be composed by a delegate** that could not retire the
+   result: allowed only for the human-facing role or a role with `retireOwn: 'all'`.
+4. **Scale-remove revalidates before recording.** The record transaction refuses if an
+   assignment or an in-flight launch appeared for the member during the external close.
+5. **Scale-remove refuses to end the caller's own live attempt.**
+6. **Scale-remove refuses a member with an unresolved launch.**
+7. **Scale-remove refuses a live attempt Manifold did not provision** instead of silently
+   orphaning it.
+8. **Scale-add uses `maxCount` headroom** and the effective team ceiling, so elastic teams
+   can grow past their declared slot counts.
+9. **The human-facing role is stored and immutable across rebinds.** `metadata.human_role`
+   is added idempotently for existing databases; a rebind that would change it is
+   `CONFLICT`.
+10. **Creation intents are immutable** (`immutable_intent_content` trigger, so reconcile
+    authority cannot be rewritten).
+12. **`OrgCore.assertCurrent` compares the limits digest** as well as policy and blueprint.
+13. **Blueprint slot validation matches the contract**: `maxCount >= count`, and the slot
+    ceiling (not the declared sum) must reach `minMembers`.
+15. **Operator-facing docs realigned**: README permission model, USAGE example, layer-2
+    doc and the skill's reconcile line.
+16 (partial). **`team.drain` refuses while a member release is planned.**
+17 (partial). Raw `throw new Error` replaced with `ManifoldError`; dead coordination
+    exports removed. The plan's five named test files remain absent; equivalent coverage
+    lives in `tests/team-elasticity-contract.test.ts` (composer seat, topology gate,
+    owner-mode refusal) and `tests/team-elasticity-hardening.test.ts` (headroom growth,
+    self-removal, pending launch, drain guard, rebind role, intent immutability).
+
+Deferred, requiring an owner decision or a later increment:
+
+11. **Policy-level human-facing uniqueness** (contract §3) is still enforced only in
+    composition. Enforcing it in `validatePolicy` breaks 20 fixtures that legitimately
+    declare several `lead` agents, so it needs a fixture migration plus contract review.
+14. **Pool size and lead scope** remain 15 identities and three templates; the contract's
+    25-identity/17-attempt arithmetic is not reachable from the shipped profile.
+16 (rest). Lease-based adoption of an orphaned release intent is still unimplemented.
+
+Executed evidence: `npm run check` passed; `npm test` **333 passed, 1 opt-in NATS skip,
+0 failed** (334). Live database remains v3 and activated; no live op was run for this batch.
+

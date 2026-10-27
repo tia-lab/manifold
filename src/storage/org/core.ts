@@ -69,7 +69,8 @@ export class OrgCore {
     return this.launchService.finish(envelope)}
   assertCurrent(): void {
     const current = loadActiveConfiguration(this.root)
-    requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash,
+    requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash
+      && current.limitsDigest === digest(this.limits),
       'STALE_POLICY', 'Configuration changed; stop and reconcile before organization work.')}
   private permissionOf(actor: string): Permission | undefined {
     requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')

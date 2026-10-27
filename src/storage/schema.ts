@@ -6,6 +6,7 @@ export const OBSERVATION_QUERY = 'SELECT id FROM messages INDEXED BY observation
 export const REVISION_QUERY = 'SELECT MAX(seq) AS revision FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL';
 export const COUNT_QUERY = 'SELECT COUNT(*) AS n FROM messages INDEXED BY pending_count WHERE processed_at IS NULL';
 export const TEAMS_BLUEPRINT_COLUMN = "ALTER TABLE metadata ADD COLUMN blueprint TEXT NOT NULL DEFAULT ''";
+export const HUMAN_ROLE_COLUMN = "ALTER TABLE metadata ADD COLUMN human_role TEXT NOT NULL DEFAULT ''";
 
 export const ORG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS teams (
@@ -145,6 +146,8 @@ CREATE TRIGGER IF NOT EXISTS immutable_expectation_content BEFORE UPDATE OF id,o
 BEGIN SELECT RAISE(ABORT,'immutable expectation content'); END;
 CREATE TRIGGER IF NOT EXISTS retain_expectations BEFORE DELETE ON expectations
 BEGIN SELECT RAISE(ABORT,'retained expectation history'); END;
+CREATE TRIGGER IF NOT EXISTS immutable_intent_content BEFORE UPDATE OF id,team,template,members_json,proposed_by ON creation_intents
+BEGIN SELECT RAISE(ABORT,'immutable creation intent'); END;
 CREATE TRIGGER IF NOT EXISTS retain_intents BEFORE DELETE ON creation_intents
 BEGIN SELECT RAISE(ABORT,'retained creation intent'); END;
 CREATE TRIGGER IF NOT EXISTS immutable_launch_content BEFORE UPDATE OF id,intent,team,agent,purpose,profile,name,requested_at ON launches
@@ -164,7 +167,7 @@ export const BASE_SCHEMA = `
 CREATE TABLE metadata (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
   version INTEGER NOT NULL, project TEXT NOT NULL, root TEXT NOT NULL, policy TEXT NOT NULL,
-  limits TEXT NOT NULL DEFAULT ''
+  limits TEXT NOT NULL DEFAULT '', human_role TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE TABLE attempts (
   id TEXT PRIMARY KEY, agent TEXT NOT NULL, session TEXT NOT NULL,

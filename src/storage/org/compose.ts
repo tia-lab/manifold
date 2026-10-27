@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { requireThat } from '../../errors.ts'
+import { ManifoldError, requireThat } from '../../errors.ts'
 import { assertTeamTransition } from '../../teams.ts'
-import { resolveTemplate } from '../../teams-blueprint.ts'
+import { resolveTemplate, validateTopology } from '../../teams-blueprint.ts'
 import type { MemberInput } from '../../types/org.ts'
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
@@ -43,13 +43,21 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     requireThat(size >= template.bounds.minMembers && size <= effectiveMax, 'INVALID_REQUEST',
       'Compose size is outside the template capacity.')
 
-    // Topology: an explicit override needs declared compose.topologies; otherwise the
-    // template topology applies unchanged.
+    // You may only compose what you can dismantle: an owner-retire template needs the
+    // human-facing authority or a role with full retire scope. A delegate with 'own' scope
+    // would otherwise create a team it can never retire.
+    const retireScope = host.teamsBlueprint!.permissions[host.agentRole(actor)]?.retireOwn ?? 'none'
+    requireThat(template.retirePolicy.mode !== 'owner' || host.isOwner(actor) || retireScope === 'all',
+      'DENIED', 'Non-owner cannot compose an owner-mode template.')
+
+    // Topology: ANY explicit override needs declared compose.topologies, and the result
+    // must satisfy the same invariants as a template topology (converger slot, rounds cap).
     const permission = host.teamsBlueprint!.permissions[host.agentRole(actor)]
     const topology = request.topology ?? template.topology
-    if (request.topology && topology.mode !== template.topology.mode)
+    if (request.topology)
       requireThat(Boolean(permission?.compose?.topologies?.includes(topology.mode)), 'DENIED',
         'Role cannot compose with topology ' + topology.mode + '.')
+    validateTopology(topology, template.memberSlots, caps.meshMaxRounds)
 
     // Authoritative topology rules are identical to the template path.
     const demand = slotDemand(template.memberSlots, size)
@@ -68,13 +76,20 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     const live = new Set<string>(request.launch
       ? host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map((row: any) => String(row.agent))
       : [])
+    // The composer may sit in its own team: it is already running, so placing it starts no
+    // second process. Without this a PM could never fill a converger slot itself.
+    live.delete(actor)
     const reserved = new Set<string>()
     for (const row of host.database.all("SELECT members_json FROM creation_intents WHERE state IN ('proposed','launch_requested')")) {
       try {
         for (const member of JSON.parse(String(row.members_json)) as MemberInput[]) reserved.add(member.agent)
-      } catch { throw new Error('STORAGE_UNAVAILABLE: corrupt creation intent') }
+      } catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt creation intent; preserve history.') }
     }
     const chosen: MemberInput[] = []
+    // The composer is eligible despite being live, but it is preferred only for the slot it
+    // must hold: the topology converger. Every other slot prefers a different free agent, so
+    // composing never silently substitutes the caller for the intended member.
+    const actorRole = host.agentRole(actor)
     // Prefer an agent that is in no team yet; share an already-committed agent only when
     // the pool has no free seat. Distribution stays predictable, and layouts that
     // deliberately share specialists (PM teams) still work.
@@ -82,11 +97,19 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     for (const row of host.database.all('SELECT agent, COUNT(*) AS n FROM team_members WHERE left_at IS NULL AND team IN ' +
       "(SELECT id FROM teams WHERE state IN " + ACTIVE_STATES + ') GROUP BY agent'))
       membership.set(String(row.agent), Number(row.n))
+    const actorFirst = convergerRole !== undefined && actorRole === convergerRole
     const take = (role: string): MemberInput => {
+      // Outside the converger slot the composer is the last choice, so composing never
+      // substitutes the caller for the member the pool would otherwise supply.
+      const rank = (agent: { id: string }) => {
+        const isActor = agent.id === actor
+        const penalty = actorFirst && role === convergerRole ? (isActor ? 0 : 1) : (isActor ? 1 : 0)
+        return penalty * 1_000 + (membership.get(agent.id) ?? 0)
+      }
       const candidate = host.policy.agents.filter(agent => agent.role === role
         && !live.has(agent.id) && !reserved.has(agent.id)
         && !chosen.some(entry => entry.agent === agent.id))
-        .sort((a, b) => (membership.get(a.id) ?? 0) - (membership.get(b.id) ?? 0))[0]
+        .sort((a, b) => rank(a) - rank(b))[0]
       requireThat(candidate, 'LIMIT', 'No available agent fills template role ' + role + '.')
       const profile = template.memberSlots.find(slot => slot.role === role)?.profile
       return { agent: candidate!.id, role, ...(profile ? { profile } : {}) }

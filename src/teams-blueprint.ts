@@ -39,7 +39,7 @@ function baseRetire(retire: Partial<RetirePolicy> | undefined): RetirePolicy {
 		? { mode: retire.mode }
 		: { mode: retire.mode, idleAfterMs: retire.idleAfterMs }
 }
-function validateTopology(
+export function validateTopology(
 	topology: Topology,
 	slots: MemberSlot[],
 	capRounds: number
@@ -145,12 +145,14 @@ function mergeTemplate(
 		resolvedRetire.idleAfterMs = definition.retirePolicy.idleAfterMs
 	const acceptedTaskKinds =
 		definition.acceptedTaskKinds ?? parent?.acceptedTaskKinds ?? []
-	const slotCount = slots.reduce((sum, slot) => sum + slot.count, 0)
-	requireThat(
-		slotCount >= bounds.minMembers && slotCount <= bounds.maxMembers,
-		'INVALID_REQUEST',
-		'Template member slots must fit its member bounds.'
-	)
+	// maxCount is the per-role expansion ceiling: it may exceed the declared count but
+	// never fall below it. The template only has to be able to reach its own minimum.
+	for (const slot of slots)
+		requireThat(slot.maxCount === undefined || slot.maxCount >= slot.count, 'INVALID_REQUEST',
+			'Role maxCount cannot be below its declared count.')
+	const slotCeiling = slots.reduce((sum, slot) => sum + (slot.maxCount ?? slot.count), 0)
+	requireThat(slotCeiling >= bounds.minMembers, 'INVALID_REQUEST',
+		'Template member slots cannot reach its minimum size.')
 	validateTopology(topology, slots, teamsBlueprint.caps.meshMaxRounds)
 	return {
 		id,

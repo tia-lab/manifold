@@ -67,13 +67,15 @@ export function validateTeamMembers(
 		'INVALID_REQUEST',
 		'Too few team members for the template.'
 	)
+	// Headroom: a role may grow to maxCount and the team to the template ceiling.
+	const slotCeiling = template.memberSlots.reduce((sum, slot) => sum + (slot.maxCount ?? slot.count), 0)
 	requireThat(
-		members.length <= Math.min(template.bounds.maxMembers, maxMembers),
+		members.length <= Math.min(template.bounds.maxMembers, maxMembers, slotCeiling),
 		'LIMIT',
 		'Too many team members.'
 	)
 	const slots = new Map(
-		template.memberSlots.map((slot) => [slot.role, slot.count])
+		template.memberSlots.map((slot) => [slot.role, slot.maxCount ?? slot.count])
 	)
 	const counts = new Map<string, number>()
 	const seen = new Set<string>()
@@ -190,21 +192,6 @@ export type ScaleSignal = {
 	utilization: number
 	waitMs: number
 }
-export function scalingProposal(
-	signal: ScaleSignal,
-	cap: number,
-	memberCount: number
-): 'scale-up' | 'scale-down' | 'hold' {
-	if (signal.queueDepth > 0 && memberCount >= cap) return 'hold'
-	if (signal.queueDepth > 0 && signal.utilization >= 0.8) return 'scale-up'
-	if (
-		signal.queueDepth === 0 &&
-		signal.utilization <= 0.2 &&
-		signal.waitMs > 60000
-	)
-		return 'scale-down'
-	return 'hold'
-}
 export function allowedTeamStates(): TeamState[] {
 	return ['active', 'draining']
 }
@@ -270,43 +257,6 @@ export function coordinationSignal(
 ): CoordinationSignal {
 	return { readyTasks, activeAssignments, teamActiveAssignments, teamMembers }
 }
-export function suggestMembers(
-	template: ResolvedTemplate,
-	policy: Manifest,
-	occupied: ReadonlySet<string>
-): MemberInput[] {
-	const agents = [...policy.agents].sort((a, b) => (a.id < b.id ? -1 : 1))
-	const chosen: MemberInput[] = []
-	for (const slot of template.memberSlots) {
-		const candidates = agents.filter(
-			(agent) => agent.role === slot.role && !occupied.has(agent.id)
-		)
-		for (let index = 0; index < slot.count; index++) {
-			const agent = candidates[index]
-			requireThat(
-				agent,
-				'LIMIT',
-				'No available agent fills template role ' + slot.role + '.'
-			)
-			chosen.push({
-				agent: agent.id,
-				role: slot.role,
-				...(slot.profile ? { profile: slot.profile } : {})
-			})
-		}
-	}
-	return chosen
-}
-export function teamOccupants(teams: Team[]): Set<string> {
-	return new Set(
-		teams
-			.filter((team) =>
-				['forming', 'active', 'draining'].includes(team.state)
-			)
-			.flatMap((team) => activeMembers(team.members).map((member) => member.agent))
-	)
-}
-
 export function resolveDeadlines(teamsBlueprint?: TeamsBlueprint): Deadlines {
 	return teamsBlueprint?.deadlines ?? DEFAULT_DEADLINES
 }

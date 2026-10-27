@@ -102,19 +102,32 @@ export class TerminationService {
   // --- Member release (scale-down) -------------------------------------------------
   // Guarded candidate set for one member. Runs inside the caller's decision
   // transaction and performs no external process calls.
-  planMember(team: string, agent: string): MemberReleasePlan {
+  planMember(team: string, agent: string, actor: string): MemberReleasePlan {
+    requireThat(!this.env.database.get(
+      "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team, agent),
+      'CONFLICT', 'Member has an unresolved launch; reconcile it before scaling down.')
     const row = this.env.database.get(
       'SELECT pane,tab FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL', team, agent,
     ) as { pane?: string; tab?: string } | undefined;
-    if (!row?.pane) return { target: { panes: [], tabs: [] } };
+    const live = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
+      | { id?: string } | undefined;
+    // A live member with no Manifold pane would be silently orphaned by a release.
+    if (!row?.pane) {
+      requireThat(!live?.id, 'CONFLICT',
+        'Member has a live attempt not provisioned by Manifold; stop it before scaling down.')
+      return { target: { panes: [], tabs: [] } }
+    }
     const pane = String(row.pane), tab = String(row.tab ?? '');
     requireThat(!this.env.database.get(
       'SELECT team FROM provisioned_panes WHERE pane=? AND team<>? AND closed_at IS NULL LIMIT 1', pane, team),
       'CONFLICT', 'A provisioned pane is also open for another team; refusing to close it or record a false closure.');
     const sharedTab = Boolean(this.env.database.get(
       'SELECT team FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
-    const live = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
-      | { id?: string } | undefined;
+    // Never end the caller's own session from inside its own request.
+    const caller = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', actor) as
+      | { id?: string } | undefined
+    requireThat(!(caller?.id && live?.id && String(caller.id) === String(live.id)), 'CONFLICT',
+      "Refusing to end the caller's own live attempt during scale-down; hand off and stop this session instead.")
     return { target: { panes: [pane], tabs: sharedTab || !tab ? [] : [tab] },
       ...(live?.id ? { attempt: String(live.id) } : {}) };
   }

@@ -37,6 +37,7 @@ BEGIN SELECT RAISE(ABORT,'retained policy rebind audit'); END;
 
 interface RebindMetadata {
   version?: number; project?: string; root?: string; policy?: string; blueprint?: string; limits?: string;
+  human_role?: string;
 }
 
 interface RebindAuditRow {
@@ -165,6 +166,10 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       const fromPolicy = String(metadata.policy ?? '');
       const fromBlueprint = String(metadata.blueprint ?? '');
       const fromLimits = String(metadata.limits ?? '');
+      const fromHumanRole = String(metadata.human_role ?? '');
+      // One owner channel: the stored role may be adopted on the first rebind, never replaced.
+      requireThat(fromHumanRole === '' || fromHumanRole === manifest.humanFacingRole, 'CONFLICT',
+        'Policy rebind cannot change the human-facing role (' + fromHumanRole + ' to ' + manifest.humanFacingRole + ').')
       requireThat(fromPolicy.length > 0, 'STORAGE_UNAVAILABLE', 'Stored policy digest is missing; preserve history.');
       const count = (sql: string, ...args: SQLInputValue[]) =>
         Number((database.prepare(sql).get(...args) as { n: number }).n);
@@ -274,8 +279,8 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         requireThat(manifest.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
           'Policy rebind would strand unprocessed mail for removed agent ' + endpoint.agent + '.');
       const pendingMessages = count('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL');
-      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=?, limits=? WHERE singleton=1 AND policy=? AND blueprint=? AND limits=?')
-        .run(toPolicy, toBlueprint, toLimits, fromPolicy, fromBlueprint, fromLimits);
+      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=?, limits=?, human_role=? WHERE singleton=1 AND policy=? AND blueprint=? AND limits=? AND human_role=?')
+        .run(toPolicy, toBlueprint, toLimits, manifest.humanFacingRole, fromPolicy, fromBlueprint, fromLimits, fromHumanRole);
       requireThat(Number(updated.changes) === 1, 'STALE_POLICY', 'Policy or blueprint changed concurrently; retry.');
       const at = Date.now();
       database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,from_limits,to_limits,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)

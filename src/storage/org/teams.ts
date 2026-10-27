@@ -76,7 +76,7 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       host.teamsBlueprint!.caps.maxMembersPerTeam)
     const active = host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent)
     requireThat(!active, 'CONFLICT', 'Cannot remove a member with an active assignment.')
-    const plan = host.terminations.planMember(team.id, agent)
+    const plan = host.terminations.planMember(team.id, agent, actor)
     const now = Date.now()
     host.database.run(
       "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
@@ -90,6 +90,13 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
   return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
       const team = host.team(request.team)
       requireThat(team.id === decision.team, 'CONFLICT', 'Member release target changed; nothing recorded.')
+      // Revalidate between decision and record: the external close is a window in which
+      // new work or a new launch can appear for the same member.
+      requireThat(!host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent),
+        'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
+      requireThat(!host.database.get(
+        "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team.id, agent),
+        'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
       const closed = host.terminations.recordMemberClosed(actor, request, team.id, agent, decision.plan)
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
@@ -139,6 +146,9 @@ export function simpleTeam(host: OrgCore, actor: string, request: Extract<Reques
     return host.mutate(actor, request, () => host.requireRetire(actor, host.team(request.team)), () => {
         const team = host.team(request.team)
         assertTeamTransition(team.state, 'draining')
+        requireThat(!host.database.get(
+          "SELECT pane FROM provisioned_panes WHERE team=? AND release_state='planned' AND closed_at IS NULL LIMIT 1", team.id),
+          'CONFLICT', 'A member release is in progress; finish or adopt it before draining.')
         host.database.run('UPDATE teams SET state=?,drained_at=? WHERE id=?', 'draining', Date.now(), team.id)
         host.history(team.id, 'drained', 'explicit drain', actor, request)
         return {

@@ -128,8 +128,9 @@ diffuse ownership.
 ## 7. Leaders, planner, coordinator
 
 Blueprint grants org-mutation permissions per role: mayAssign, mayDispatch,
-mayCreateTeam (allowed templates), mayScaleTeam (caps), mayRetireTeam,
-mayProposeTemplate.
+`mayAssign`, `mayDispatch`, `compose` (templates and allowed topologies),
+`scale` (templates plus `own`/`all` scope) and `retireOwn` (`none`/`own`/`all`).
+Ownership binds `own` scope to the team creator; there is no global boolean.
 
 - **Planner**: decomposes a feature into a task graph (tasks table).
 - **Coordinator**: picks ready authorized tasks from the SQLite-owned queue,

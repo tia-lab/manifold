@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Database } from '../database.ts'
-import { ORG_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
+import { HUMAN_ROLE_COLUMN, ORG_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
 import { reconcileBoundary } from '../../coordination.ts'
 import { ManifoldError, requireThat, safeError } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
@@ -16,6 +16,15 @@ function addTeamsBlueprintColumn(database: DatabaseSync | Database): void {
   if (hasTeamsBlueprintColumn(database)) return
   if (database instanceof Database) database.db.exec(TEAMS_BLUEPRINT_COLUMN)
   else database.exec(TEAMS_BLUEPRINT_COLUMN)}
+function hasHumanRoleColumn(database: DatabaseSync | Database): boolean {
+  const columns = database instanceof Database
+      ? database.all('PRAGMA table_info(metadata)') : database.prepare('PRAGMA table_info(metadata)').all()
+  return columns.some((column: { name?: string }) => column.name === 'human_role')}
+// The stored human-facing role makes "one owner channel" a rebind-guarded fact.
+function addHumanRoleColumn(database: DatabaseSync | Database): void {
+  if (hasHumanRoleColumn(database)) return
+  if (database instanceof Database) database.db.exec(HUMAN_ROLE_COLUMN)
+  else database.exec(HUMAN_ROLE_COLUMN)}
 function tableExists(database: DatabaseSync, table: string): boolean {
   return Boolean(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table))}
 function hasColumn(database: DatabaseSync, table: string, column: string): boolean {
@@ -28,6 +37,7 @@ function addColumn(database: DatabaseSync, table: string, column: string, ddl: s
 function addV3Columns(database: DatabaseSync): void {
   addColumn(database, 'teams', 'created_by', "ALTER TABLE teams ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
   addColumn(database, 'metadata', 'limits', "ALTER TABLE metadata ADD COLUMN limits TEXT NOT NULL DEFAULT ''")
+  addColumn(database, 'metadata', 'human_role', HUMAN_ROLE_COLUMN)
   addColumn(database, 'provisioned_panes', 'release_requested_at', 'ALTER TABLE provisioned_panes ADD COLUMN release_requested_at INTEGER')
   addColumn(database, 'provisioned_panes', 'release_actor', 'ALTER TABLE provisioned_panes ADD COLUMN release_actor TEXT')
   addColumn(database, 'provisioned_panes', 'release_request', 'ALTER TABLE provisioned_panes ADD COLUMN release_request TEXT')
@@ -100,6 +110,7 @@ export function prepareOrgSchema(root: string, project: string, policy: string, 
   prepare(root, project, policy, teamsBlueprintDigest, limitsDigest)}
 export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
   addTeamsBlueprintColumn(database)
+  addHumanRoleColumn(database)
   database.db.exec(ORG_SCHEMA)
   const row = database.get('SELECT blueprint FROM metadata WHERE singleton=1') as { blueprint?: string } | undefined
   const stored = String(row?.blueprint ?? '')

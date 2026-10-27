@@ -148,9 +148,9 @@ profile team shape: `templates`, optional `taskKinds`, `caps`, `permissions`,
 			"lead": {
 				"mayAssign": true,
 				"mayDispatch": true,
-				"mayCreateTeam": ["main"],
-				"mayScaleTeam": true,
-				"mayRetireTeam": true
+				"compose": { "templates": ["main"] },
+				"scale": { "templates": ["main"], "scope": "all" },
+				"retireOwn": "all"
 			},
 			"worker": {}
 		}

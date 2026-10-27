@@ -91,7 +91,7 @@ evidence remains valid when the assignment does not require a JSON object.
 - team.scale: `{ op: "team.scale", requestId, team, add?: { agent, role, profile? }, remove?: Id, reason, launch?: boolean }`
 - team.drain / team.retire: `{ op: "team.drain"|'team.retire', requestId, team }`
 - team.launch: `{ op: "team.launch", requestId, intent }`
-- team.reconcile: `{ op: "team.reconcile", requestId, intent, outcome: "success"|'failed', observedName?, observedPane?, agent?, evidence? }` - owner/operator only
+- team.reconcile: `{ op: "team.reconcile", requestId, intent, outcome: "success"|'failed', observedName?, observedPane?, agent?, evidence? }` - owner/operator, or the intent creator with current compose/scale authority
 - task.create: `{ op: "task.create", requestId, feature, kind, deps?: Id[], body }`
 - task.deps: `{ op: "task.deps", requestId, task, deps: Id[] }`
 - feature.plan: `{ op: "feature.plan", requestId, feature, tasks: [{ ref, kind, deps?: Id[], body }] }` - local refs, 1..64 tasks

@@ -123,9 +123,11 @@ through the tool, never injected as human instructions.
 
 When `teams` is present in `project.json`, it owns team templates (member
 slots, topology, bounds, retire policy), task kinds, caps and per-role
-permissions (`mayAssign`, `mayDispatch`, `mayCreateTeam`, `mayScaleTeam`,
-`mayRetireTeam`, `mayProposeTemplate`). Omitting `teams` disables team
-management and denies every organization mutation.
+permissions (`mayAssign`, `mayDispatch`, `compose`, `scale`, `retireOwn`).
+`compose` lists the templates a role may instantiate (and optionally the
+topologies it may shape); `scale` lists the templates it may grow or shrink and
+whether its scope is `own` or `all`; `retireOwn` is `none`, `own` or `all`.
+Omitting `teams` disables team management and denies every organization mutation.
 
 Organization operations are `org.status`, `org.teams.config`, `org.teams`,
 `org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.compose`,
