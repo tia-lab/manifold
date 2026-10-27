@@ -30,32 +30,35 @@ function tableExists(database: DatabaseSync, table: string): boolean {
 function hasColumn(database: DatabaseSync, table: string, column: string): boolean {
   return (database.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name?: string }>)
     .some((entry) => entry.name === column)}
-function addColumn(database: DatabaseSync, table: string, column: string, ddl: string): void {
+export function ensureColumn(database: DatabaseSync, table: string, column: string, ddl: string): void {
   if (!tableExists(database, table) || hasColumn(database, table, column)) return
   try {
     database.exec(ddl)
   } catch (error) {
     // Two sessions opening an older database race on this check-then-ALTER; the loser sees
-    // "duplicate column name" and must treat it as success, not fail activation.
-    if (hasColumn(database, table, column)) return
+    // "duplicate column name" and must treat it as success, not fail activation. The
+    // re-check itself can hit a busy database, so it is guarded too.
+    let present = false
+    try { present = hasColumn(database, table, column) } catch { present = false }
+    if (present) return
     throw new ManifoldError('STORAGE_UNAVAILABLE',
       'Could not add column ' + table + '.' + column + ': ' + String((error as Error)?.message ?? error))
   }}
 // v3 columns are additive: existing values and history are never rewritten.
 function addV3Columns(database: DatabaseSync): void {
-  addColumn(database, 'teams', 'created_by', "ALTER TABLE teams ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
-  addColumn(database, 'metadata', 'limits', "ALTER TABLE metadata ADD COLUMN limits TEXT NOT NULL DEFAULT ''")
-  addColumn(database, 'metadata', 'human_role', HUMAN_ROLE_COLUMN)
-  addColumn(database, 'provisioned_panes', 'release_requested_at', 'ALTER TABLE provisioned_panes ADD COLUMN release_requested_at INTEGER')
-  addColumn(database, 'provisioned_panes', 'release_actor', 'ALTER TABLE provisioned_panes ADD COLUMN release_actor TEXT')
-  addColumn(database, 'provisioned_panes', 'release_request', 'ALTER TABLE provisioned_panes ADD COLUMN release_request TEXT')
-  addColumn(database, 'provisioned_panes', 'release_state', "ALTER TABLE provisioned_panes ADD COLUMN release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed'))")
-  addColumn(database, 'provisioned_panes', 'release_lease_until', 'ALTER TABLE provisioned_panes ADD COLUMN release_lease_until INTEGER')
+  ensureColumn(database, 'teams', 'created_by', "ALTER TABLE teams ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+  ensureColumn(database, 'metadata', 'limits', "ALTER TABLE metadata ADD COLUMN limits TEXT NOT NULL DEFAULT ''")
+  ensureColumn(database, 'metadata', 'human_role', HUMAN_ROLE_COLUMN)
+  ensureColumn(database, 'provisioned_panes', 'release_requested_at', 'ALTER TABLE provisioned_panes ADD COLUMN release_requested_at INTEGER')
+  ensureColumn(database, 'provisioned_panes', 'release_actor', 'ALTER TABLE provisioned_panes ADD COLUMN release_actor TEXT')
+  ensureColumn(database, 'provisioned_panes', 'release_request', 'ALTER TABLE provisioned_panes ADD COLUMN release_request TEXT')
+  ensureColumn(database, 'provisioned_panes', 'release_state', "ALTER TABLE provisioned_panes ADD COLUMN release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed'))")
+  ensureColumn(database, 'provisioned_panes', 'release_lease_until', 'ALTER TABLE provisioned_panes ADD COLUMN release_lease_until INTEGER')
   // Durable planned attempt: a retry after a crash can still disclose (or end) the attempt
   // the lost request planned, instead of claiming no attempt ever existed.
-  addColumn(database, 'provisioned_panes', 'release_attempt', 'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
-  addColumn(database, 'policy_rebinds', 'from_limits', "ALTER TABLE policy_rebinds ADD COLUMN from_limits TEXT NOT NULL DEFAULT ''")
-  addColumn(database, 'policy_rebinds', 'to_limits', "ALTER TABLE policy_rebinds ADD COLUMN to_limits TEXT NOT NULL DEFAULT ''")}
+  ensureColumn(database, 'provisioned_panes', 'release_attempt', 'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
+  ensureColumn(database, 'policy_rebinds', 'from_limits', "ALTER TABLE policy_rebinds ADD COLUMN from_limits TEXT NOT NULL DEFAULT ''")
+  ensureColumn(database, 'policy_rebinds', 'to_limits', "ALTER TABLE policy_rebinds ADD COLUMN to_limits TEXT NOT NULL DEFAULT ''")}
 // The creator must be evidence, never a guess: backfill from the immutable create event and
 // refuse the whole migration when a team has no attributable actor.
 function backfillCreator(database: DatabaseSync): void {
@@ -125,7 +128,7 @@ export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string
   // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
   // durable release intent available to every open, not only to the migration path.
   if (tableExists(database.db, 'provisioned_panes'))
-    addColumn(database.db, 'provisioned_panes', 'release_attempt',
+    ensureColumn(database.db, 'provisioned_panes', 'release_attempt',
       'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
   database.db.exec(ORG_SCHEMA)
   const row = database.get('SELECT blueprint FROM metadata WHERE singleton=1') as { blueprint?: string } | undefined

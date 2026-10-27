@@ -266,3 +266,19 @@ test('rebind still refuses unprocessed peer mail addressed to a removed agent', 
     (error: any) => error.code === 'CONFLICT' && /removed agent extra/.test(error.message));
   assert.equal(policyOf(f.root), old);
 });
+
+test('a rebind cannot undeclare an active team creator', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'team', template: 'pipeline', size: 2, reason: 'probe', launch: false,
+  })).result.team!;
+  assert.ok(team.id);
+  store.release(owner); store.close();
+  // Keep one owner channel, but replace the identity that created the team.
+  f.manifest.agents = f.manifest.agents
+    .filter(agent => agent.id !== 'human')
+    .map(agent => agent.parentId === 'human' ? { ...agent, parentId: undefined } : agent);
+  f.manifest.agents.push({ id: 'human2', role: 'owner', team: 'main' });
+  f.save();
+  assert.throws(() => rebind(f.root, 'must refuse'), { code: 'CONFLICT', message: /undeclared creator/ });
+});

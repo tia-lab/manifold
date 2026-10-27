@@ -618,3 +618,35 @@ message passed; two lifecycle findings and a set of contract overclaims remained
 
 Executed: `npm run check` passed; `npm test` 355 pass, 1 opt-in NATS skip, 0 failed (356).
 
+
+## Independent review — ninth pass, findings fixed (2026-10-27)
+
+Ninth report: `/tmp/review-report-9.md`. The failed-close clear, the ALTER fix and the
+corrected contract sentences mostly passed; five remainders were fixed.
+
+- **Partial close (low-medium).** `addColumn` is now the exported `ensureColumn`, and the
+  failed-close path is documented for what it is: the caller sees the failure, the intent is
+  cleared so a retry proceeds, and an attempt ended inside that *known* failure is not
+  re-attributed (W6 covers the unreported crash window). The misleading "leaves nothing
+  closed" comment and the contract §8 now say exactly that.
+- **Deterministic column-race proof (low).** `tests/schema-ensure-column.test.ts` drives
+  `ensureColumn` with a stub: a losing ALTER that leaves the column present is success, one
+  that leaves it missing is `STORAGE_UNAVAILABLE`, and an existing column is never altered.
+  The three-process test remains as an integration smoke test; the reviewer was right that it
+  passed on the old code and proved nothing by itself.
+- **Creator validation (§9 overclaim).** Rebind now refuses a target that undeclares an active
+  team's creator (`CONFLICT: … undeclared creator …`), so §9's "creator agents" claim is true.
+  Test: compose an active team, replace the creator identity, rebind → refused.
+- **Per-owner quota wording (§6.2/§13/plan).** The implemented `maxTeamsPerOwner` (team quota,
+  shipped value 2) is now distinguished from the **not implemented** member/active-assignment
+  quotas (8/6) in all three places.
+- **§11 hygiene scope.** States precisely that old constructions are removed from code,
+  fixtures, skills and the shipped profiles, that historical plan documents under `docs/` may
+  still describe them, and that README/USAGE/docs/specs are line-capped rather than
+  content-scanned.
+- **§12 citations.** The plan's dead `src/storage/org/ownership.ts` row now points at
+  `src/storage/org/core.ts` plus the compose quota, and the stale `validateTopology (42-71)`
+  range is gone.
+
+Executed: `npm run check` passed; `npm test` 359 pass, 1 opt-in NATS skip, 0 failed (360).
+

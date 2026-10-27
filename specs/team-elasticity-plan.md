@@ -468,7 +468,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 | --- | --- |
 | `specs/team-elasticity.md` + `specs/team-elasticity-plan.md` | Normative contract + this mechanics plan; the two claimed writes. |
 | `src/types/limits.ts` | `LimitsSchema`/`Limits`: required project limits, reserve range. |
-| `src/storage/org/ownership.ts` | `requireCompose`, `requireScaleTeam`, `requireRetireTeam`, `ownedCounts`, `assertOwnerQuota`, `reservedAgents`, `attemptProjection`. |
+| `src/storage/org/core.ts` | `requireCompose`, `requireScale`, `requireRetire`, `isOwner`; per-owner team quota in `compose.ts` (`maxTeamsPerOwner`). |
 | `src/storage/org/compose.ts` | `composeTeam`: actor/converger, default size, pool+intent reservation, topology, quota, limits/reserve preflight. |
 | `tests/team-elasticity-contract.test.ts` | No-legacy permissions, actor/default, reservation, quota, topology-absent, launch-false. |
 | `tests/team-ownership.test.ts` | Mandatory created_by, attribution/backfill, unrelated/worker denial, human-role/rebind. |
@@ -488,7 +488,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 | `src/types/profile.ts` | Remove `maxActiveAttempts` (39); add required `limits` to inline project; no profile ceiling. |
 | `src/types/org.ts` | `maxCount` (24-28); owner caps (101-107); new permissions (109-116); required `createdBy` (177-183); remove unused proposal types. |
 | `src/types/protocol.ts` | `TeamComposeSchema` (31-40); remove create/propose/propose-change (31-35,79-83,84-88,127); `org.teams.config` (106); unions (100-131); remove proposal result. |
-| `src/teams-blueprint.ts` | `validateTopology` export (42-71); slotMax/effective max (148-153); compose/scale refs (186-193). |
+| `src/teams-blueprint.ts` | `validateTopology` export; slot max/effective max; compose/scale resolution. |
 | `src/coordination.ts` | `validateTeamMembers` (59-103); `validateScale` (109-158); reservation (273-308). |
 | `src/storage/org/core.ts` | Permission/ownership (71-98); `limits`/`limitsDigest`; reservedAgents/attemptProjection; receipt/history (154-165). |
 | `src/storage/org/teams.ts` | Compose-only create; scale split/adoption (50-85); retire guards (100-123); remove `proposeChange` (210-229). |

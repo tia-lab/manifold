@@ -120,8 +120,10 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
     return { plan, team: team.id }
   })
   if ('replay' in decision) return decision.replay as AnyTeam
-  // External process control runs outside every write transaction. A failed close
-  // leaves nothing closed, so the planned intent is cleared and a retry may proceed.
+  // External process control runs outside every write transaction. A failed close is
+  // reported to the caller, and clearing the intent lets a retry proceed. Anything a
+  // partially successful close ended is not re-attributed: W6 covers the unreported
+  // crash window only, not a close whose failure the operator already sees.
   try {
     host.terminations.execute(decision.plan)
   } catch (error) {

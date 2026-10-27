@@ -109,9 +109,9 @@ Ladder 20→24→40 only after live evidence and zero-work rebind; never mid-fli
 Limits are digest-covered/rebind-guarded and checked in OrgCore, Store and
 Database; a stale `limitsDigest` is `STALE_POLICY`.
 
-The only per-owner cap implemented is `maxTeamsPerOwner`, applied on compose and
-following the team creator. The proposed per-owner member/active-assignment
-quotas (2/8/6) are **not** implemented. Global caps remain first.
+The only per-owner cap implemented is `maxTeamsPerOwner` (team quota, shipped value 2),
+applied on compose and following the team creator. The proposed per-owner member and
+active-assignment quotas (8/6) are **not** implemented. Global caps remain first.
 
 ## 7. Topology and proposals
 
@@ -142,7 +142,10 @@ live attempt is refused. W6 crash-window attempt-audit undercount is closed by t
 planned attempt: the decision persists `release_attempt` on the planned pane rows, so a
 retry can still end and audit the attempt the lost request planned, and when it already
 ended the history marks the release `attempt release unverified (the planned attempt ended in
-a lost window)`. The planned intent still prevents duplicate or false closure.
+a lost window)`. The planned intent still prevents duplicate or false closure. A close that
+**fails** returns an error to the caller, its intent is cleared so a retry can proceed, and an
+attempt ended inside that known failure is not re-attributed (W6 covers the unreported crash
+window only).
 
 ## 9. Rebind, migration, human role
 
@@ -178,9 +181,10 @@ preserved. Retained durable rows/audit tables/phases/receipts are never deleted.
 The exact removal inventory, file list, tests and stages are implementation
 mechanics outside this contract. `team.propose-change` is deleted final; there
 is no replacement op or advisory authority. Old `maxActiveAttempts`
-fixture usage, `org.blueprint` docs and old permission constructions are removed;
-repo hygiene scans `src`, `skills`, `tests`, `examples` and the shipped profiles, while
-README/USAGE/docs/specs are covered by the Markdown gate.
+fixture usage, `org.blueprint` docs and old permission constructions are removed from
+code, fixtures, skills and the shipped profiles; historical plan documents under `docs/`
+may still describe them. Repo hygiene scans `src`, `skills`, `tests`, `examples` and the
+shipped profiles; README/USAGE/docs/specs are line-capped, not content-scanned.
 
 ## 12. Acceptance invariants
 
@@ -198,8 +202,9 @@ Decided: single model; mandatory created_by/backfill; policy uniqueness; limits
 human-only reserve; two-transaction scale release/lease; composition retained;
 hygiene gates split; no legacy.
 
-Owner-only: exact single-agent profile partition for the pool; per-owner quota 2/8/6
-(not implemented); pane-identity observation; a full W6 attempt journal beyond the durable
+Owner-only: exact single-agent profile partition for the pool; the per-owner member and
+active-assignment quotas 8/6 (not implemented; the team quota 2 `maxTeamsPerOwner` is);
+pane-identity observation; a full W6 attempt journal beyond the durable
 `release_attempt`; batch resize; separate humanFacingRole migration. Future 24/40 ladder
 values require live evidence and a zero-work rebind.
 

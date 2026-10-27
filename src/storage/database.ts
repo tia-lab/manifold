@@ -254,6 +254,11 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
               'Policy rebind would remove launch profile ' + member.profile + ' used by active member ' + member.agent + ' in team ' + team.id + '.');
           }
         }
+        // The creator is the team's durable owner of record; a rebind that undeclares it
+        // would leave retire authority unresolvable for that team.
+        requireThat(manifest.agents.some(agent => agent.id === team.created_by), 'CONFLICT',
+          'Policy rebind would leave team ' + team.id + ' with an undeclared creator ' +
+          team.created_by + '.')
         const mayRetire = mayRetireFor(team.created_by);
         const ownerMayRetire = mayRetire.some(agent => agent.role === manifest.humanFacingRole);
         requireThat(mayRetire.length > 0, 'CONFLICT',
