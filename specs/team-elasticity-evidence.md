@@ -240,3 +240,32 @@ Executed evidence:
 Deliberately deferred: the plane identity check before closing a member (kept as the
 provisioned-id trust boundary) and the journal-level `fromHumanFacingRole` capture.
 
+
+## Stage F0–F3 — live migration and activation (executed 2026-10-27)
+
+Executed at the release boundary (0 live attempts, 0 assignments, 0 claims,
+0 waiting expectations, 0 pending launches, 0 pending mail, 0 active teams):
+
+- **F0 backup:** `state/manifold.sqlite.pre-v3` written with `VACUUM INTO`
+  (6,791,168 bytes) before any v3 code touched the database.
+- **F1 migration:** the first `Store` open ran the v2 → v3 upgrade (created_by
+  backfill from `teams_history`, limits/lease columns, trigger rebuild) and then
+  refused the open with `STALE_POLICY` — expected, because the running
+  configuration's policy digest differs from the stored one. Schema became v3.
+- **F2 rebind:** `rebindPolicyTo` at the same boundary changed policy
+  `ac1e004a…` → `63fa62e5…`, blueprint → `71d8c130…`, limits digest
+  `71d5531a…`; `changed: true`, one audit row.
+- **F3 verify:** `Store` opens cleanly; metadata version 3 with policy,
+  blueprint and limits all equal to the running configuration; 0 active teams,
+  0 live attempts, 0 teams with an empty creator.
+- **Cleanup:** retired-agent session directories `sessions/research-1..8` removed;
+  current identities kept (`arch-1`, `eng-1`, `eng-2`, `pm-1`, `pm-2`, `rev-1`).
+
+Gate after migration: `npm run check` passed; `npm test` **324 passed, 1 opt-in
+NATS skip, 0 failed** (325). A flaky shared-pane fixture was hardened by sharing
+every pane row instead of one arbitrary row.
+
+Not executed in this stage: starting the live `lead` session, composing the `pm`
+and `pm-work` teams, and the first real elastic cycle (compose → work → dismantle
+→ compose). Those are F4–F5 and need a bound lead session.
+

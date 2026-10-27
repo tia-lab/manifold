@@ -94,9 +94,12 @@ test('a pane shared with another team is never closed by a member release', t =>
   try {
     database.prepare('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
       .run('team-other', 'pipeline', 'other', '{"mode":"sequential"}', 'active', 'digest', 'human', Date.now());
-    const pane = String(database.prepare('SELECT pane FROM provisioned_panes WHERE team=? LIMIT 1').get(team.id)!.pane);
-    database.prepare('INSERT INTO provisioned_panes(team,agent,pane,tab,created_at) VALUES(?,?,?,?,?)')
-      .run('team-other', 'ghost', pane, 'w9:tForeign', Date.now());
+    // Share every pane so the guard cannot depend on which row a LIMIT 1 picks.
+    const panes = database.prepare('SELECT pane FROM provisioned_panes WHERE team=? ORDER BY pane').all(team.id)
+      .map(row => String(row.pane));
+    for (const pane of panes)
+      database.prepare('INSERT INTO provisioned_panes(team,agent,pane,tab,created_at) VALUES(?,?,?,?,?)')
+        .run('team-other', 'ghost-' + pane, pane, 'w9:tForeign', Date.now());
   } finally { database.close(); }
   const reopened = f.open(new FakeLaunch(), panes, terminator), owner2 = reopened.bind('human', 'owner-two');
   assert.throws(() => reopened.execute(owner2, { op: 'team.scale', requestId: 'shared',
