@@ -157,6 +157,9 @@ export function validateScale(
 	// since a phase-level hub/mesh decision needs its own role present.
 	const convergerRoles = new Set<string>()
 	for (const topology of [team.topology, ...Object.values(team.topology.phases ?? {})]) {
+		// Only hub/mesh decisions demand a converger; a declared role on a sequential or
+		// relay topology has no finalize authority and must not block a removal.
+		if (topology.mode !== 'hub' && topology.mode !== 'mesh') continue
 		const role = converger(topology)
 		if (role) convergerRoles.add(role)
 	}

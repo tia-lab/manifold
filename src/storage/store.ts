@@ -101,10 +101,12 @@ export class Store {
         // instead of a raw SQLite error, and the half-built store releases its handle.
         // Any other failure (an aborted trigger, a corrupt row) keeps its own diagnosis.
         this.database.close();
-        const detail = String((error as Error)?.message ?? error);
-        if (/busy|locked/i.test(detail))
+        // Classify by SQLite result code (5 = BUSY, 6 = LOCKED), never by message text.
+        const code = Number((error as { errcode?: number })?.errcode ?? 0);
+        if (code === 5 || code === 6)
           throw new ManifoldError('BUSY', 'Could not record the human-facing role; retry activation.');
-        throw error;
+        throw new ManifoldError('STORAGE_UNAVAILABLE',
+          'Could not record the human-facing role: ' + String((error as Error)?.message ?? error));
       }
     }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);

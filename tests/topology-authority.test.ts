@@ -107,3 +107,14 @@ test('a stored topology override governs finalize, not the template default', t 
   { code: 'DENIED' });
   store.close();
 });
+
+test('a nested phase topology is refused instead of stored inert', t => {
+  const f = orgFixture(t);
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  assert.throws(() => store.execute(owner, {
+    op: 'team.compose', requestId: 'nested', template: 'seq', size: 2, reason: 'nested phases', launch: false,
+    topology: { mode: 'sequential', phases: { reported: { mode: 'hub', convergerRole: 'lead',
+      phases: { finalized: { mode: 'hub', convergerRole: 'lead' } } } } },
+  }), { code: 'INVALID_REQUEST', message: /nested phases/ });
+  store.close();
+});

@@ -190,7 +190,7 @@ test('an attempt rebound during the close refuses the record', t => {
   assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
   store.close();
 });
-test('duplicate open panes are refused before a lease is taken', t => {
+test('a release closes every open pane of the member, including a duplicate', t => {
   const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
   const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
@@ -198,11 +198,12 @@ test('duplicate open panes are refused before a lease is taken', t => {
     "INSERT INTO provisioned_panes (team,agent,pane,tab,created_at)" +
     " SELECT team,agent,'w9:p0','w9:t0',created_at FROM provisioned_panes WHERE team=? AND agent=?",
     team.id, 'lead1');
-  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'duplicate',
-    team: team.id, remove: 'lead1', reason: 'duplicate panes' }),
-  { code: 'CONFLICT', message: /more than one open pane/ });
-  // No lease was written, so the team is not blocked while the duplicate is reconciled.
-  assert.equal(store.database.get("SELECT pane FROM provisioned_panes WHERE team=? AND release_state='planned'", team.id), undefined);
-  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.drain', requestId: 'drain-ok', team: team.id }));
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'duplicate',
+    team: team.id, remove: 'lead1', reason: 'duplicate panes' }));
+  const open = store.database.get(
+    'SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL', team.id, 'lead1') as { n: number };
+  assert.equal(Number(open.n), 0);
+  assert.equal(store.database.get('SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.n, 2);
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at !== null, true);
   store.close();
 });

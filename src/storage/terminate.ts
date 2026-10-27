@@ -106,30 +106,32 @@ export class TerminationService {
     requireThat(!this.env.database.get(
       "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team, agent),
       'CONFLICT', 'Member has an unresolved launch; reconcile it before scaling down.')
-    const row = this.env.database.get(
-      'SELECT pane,tab FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL', team, agent,
-    ) as { pane?: string; tab?: string } | undefined;
+    // The contract releases *this member's* panes and tabs, so a duplicate open row is
+    // planned and closed too instead of leaving an orphan behind a manual reconciliation.
+    const rows = this.env.database.all(
+      'SELECT pane,tab FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL ORDER BY pane', team, agent,
+    ) as Array<{ pane?: string; tab?: string }>;
     const live = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
       | { id?: string } | undefined;
     // A live member with no Manifold pane would be silently orphaned by a release.
-    if (!row?.pane) {
+    if (rows.length === 0) {
       requireThat(!live?.id, 'CONFLICT',
         'Member has a live attempt not provisioned by Manifold; stop it before scaling down.')
       return { target: { panes: [], tabs: [] } }
     }
-    const pane = String(row.pane), tab = String(row.tab ?? '');
-    requireThat(!this.env.database.get(
-      'SELECT team FROM provisioned_panes WHERE pane=? AND team<>? AND closed_at IS NULL LIMIT 1', pane, team),
-      'CONFLICT', 'A provisioned pane is also open for another team; refusing to close it or record a false closure.');
-    const sharedTab = Boolean(this.env.database.get(
-      'SELECT team FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
+    const panes = rows.map(row => String(row.pane));
+    for (const pane of panes)
+      requireThat(!this.env.database.get(
+        'SELECT team FROM provisioned_panes WHERE pane=? AND team<>? AND closed_at IS NULL LIMIT 1', pane, team),
+        'CONFLICT', 'A provisioned pane is also open for another team; refusing to close it or record a false closure.');
+    const tabs = [...new Set(rows.map(row => String(row.tab ?? '')).filter(Boolean))].filter(tab => !this.env.database.get(
+      'SELECT pane FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
     // Never end the caller's own session from inside its own request.
     const caller = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', actor) as
       | { id?: string } | undefined
     requireThat(!(caller?.id && live?.id && String(caller.id) === String(live.id)), 'CONFLICT',
       "Refusing to end the caller's own live attempt during scale-down; hand off and stop this session instead.")
-    return { target: { panes: [pane], tabs: sharedTab || !tab ? [] : [tab] },
-      ...(live?.id ? { attempt: String(live.id) } : {}) };
+    return { target: { panes, tabs }, ...(live?.id ? { attempt: String(live.id) } : {}) };
   }
   // Record transaction for one member: close the pane, end the attempt, audit.
   recordMemberClosed(actor: string, request: { requestId: string }, team: string, agent: string,

@@ -525,3 +525,33 @@ were a **high** seat-accounting regression of my own plus four smaller gaps.
 Executed: `npm run check` passed; `npm test` **349 passed, 1 opt-in NATS skip, 0 failed**
 (350). Live database untouched (no digest change, no rebind); its seat projection is now 0/20.
 
+
+## Independent review — sixth pass, findings fixed (2026-10-27)
+
+Sixth report: `/tmp/review-report-6.md`. S1–S4 and the W6 text passed; the remainders were
+small, except the duplicate-pane deferral the report called operationally incomplete.
+
+- **Duplicate panes (was deferred).** The member release now plans **every** open pane and tab
+  of the member (`planMember` selects the ordered set), closes them all and CASes each row, so
+  a duplicate is released instead of refused. The decision- and record-time "more than one
+  open pane" guards are gone. Test: a second open pane is closed by the same release, both
+  rows carry `closed_at`, and the member leaves.
+- **S5 (low).** The adoption failure is classified by SQLite result code (5/6 → `BUSY`), not
+  by message text, and any other failure becomes `STORAGE_UNAVAILABLE` with the original
+  detail instead of a raw `ERR_SQLITE_ERROR`.
+- **S2 residual (low).** `team.launch` (`prepare`) now runs the seat preflight before any
+  launch row, using the same projection and the actor's reserve; the launch service receives
+  the limits through the core. Normal retries are unaffected (their `requested` rows already
+  hold seats), while a legacy intent with no rows can no longer launch past the ceiling.
+- **S3a (low).** Converger protection applies only to hub/mesh topologies (and their phases);
+  a declared `convergerRole` on a sequential/relay topology no longer blocks removals.
+- **S3b (low).** `validateTopology` refuses nested `phases` (`INVALID_REQUEST`) instead of
+  storing a rule that `effectiveTopology` would never apply. Test included.
+- **W6 wording (low).** The history distinguishes three cases: `attempt ended: true`,
+  `attempt release unverified (a lost close window may have ended it)` when a live attempt was
+  planned, and `attempt ended: no live attempt at decision` when none was.
+- **Contract.** §8 states the W6 deferral explicitly, including the `attempt release
+  unverified` history text and the owner-deferred durable planned-attempt journal.
+
+Executed: `npm run check` passed; `npm test` 350 tests, 349 pass, 1 opt-in NATS skip, 0 failed.
+

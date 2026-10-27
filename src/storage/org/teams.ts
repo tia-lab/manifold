@@ -110,13 +110,6 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       ' AND closed_at IS NULL AND release_lease_until > ? LIMIT 1', team.id, agent, now)
     requireThat(!otherInFlight, 'CONFLICT',
       'Another member release is in progress on this team; wait for its lease.')
-    // Refuse before taking a lease: a member with duplicate open panes needs manual
-    // reconciliation, and refusing here keeps scale/drain available meanwhile.
-    const openPanes = host.database.get(
-      'SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL',
-      team.id, agent) as { n: number }
-    requireThat(Number(openPanes.n) <= 1, 'CONFLICT',
-      'Member has more than one open pane; reconcile the duplicate before releasing it.')
     const plan = host.terminations.planMember(team.id, agent, actor)
     host.database.run(
       "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
@@ -146,12 +139,7 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       requireThat(!host.database.get(
         "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team.id, agent),
         'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
-      // Re-plan: the whole candidate set (targets *and* attempt) must be unchanged, and a
-      // member must not have gained a second open pane the plan cannot close.
-      const open = host.database.get(
-        'SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL',
-        team.id, agent) as { n: number };
-      requireThat(Number(open.n) <= 1, 'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
+      // Re-plan: the whole candidate set (panes, tabs *and* attempt) must be unchanged.
       const current = host.terminations.planMember(team.id, agent, actor)
       requireThat(JSON.stringify(current) === JSON.stringify(decision.plan), 'CONFLICT',
         'Scale-down candidates changed; nothing is recorded as closed.')
@@ -159,8 +147,9 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
       host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
-        closed.closedTabs + ' tab(s); attempt ended: ' + (closed.ended ? 'true' :
-          'unverified (a lost close window may have ended it)'), actor, request)
+        closed.closedTabs + ' tab(s); attempt ' + (closed.ended ? 'ended: true'
+          : decision.plan.attempt ? 'release unverified (a lost close window may have ended it)'
+            : 'ended: no live attempt at decision'), actor, request)
       return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}
     }) as AnyTeam
 }

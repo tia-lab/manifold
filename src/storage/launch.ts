@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ZodType } from 'zod';
 import { digest } from '../policy.ts';
 import { LaunchError, ManifoldError, requireThat } from '../errors.ts';
+import { seatAgents } from './seats.ts';
 import { assertTeamTransition } from '../teams.ts';
 import type { Database } from './database.ts';
 import type {
@@ -25,6 +26,7 @@ export interface LaunchEnvironment {
   requireCompose(actor: string, template: string): void;
   requireScale(actor: string, team: Team): void;
   isOwner(actor: string): boolean;
+  limits: { maxActiveAttempts: number; reservedAttempts: number };
   history(team: string, event: string, detail: string, actor: string, request: { requestId: string }): void;
   liveAttempt(agent: string): boolean;
   launcher: Launcher;
@@ -228,6 +230,13 @@ export class LaunchService {
     const team = this.env.team(intent.team);
     requireThat(['proposed', 'forming', 'active'].includes(team.state), 'CONFLICT',
       'Only a proposed, forming or active team can start launches.');
+    // A launch spends a seat. Normally the intent's rows already hold them, but a legacy
+    // or hand-crafted intent with no rows must not launch past the ceiling.
+    const seats = seatAgents(this.env.database);
+    const unseated = intent.members.filter(member => !seats.has(member.agent)).length;
+    const reserve = this.env.isOwner(actor) ? this.env.limits.reservedAttempts : 0;
+    requireThat(seats.size + unseated <= this.env.limits.maxActiveAttempts + reserve, 'LIMIT',
+      'Active-attempt limit reached; ' + seats.size + ' seat(s) already committed.');
     if (team.state === 'proposed') {
       this.ensureMembers(team, intent.members);
       assertTeamTransition('proposed', 'forming');

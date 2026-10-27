@@ -54,6 +54,7 @@ export class OrgCore {
       parse: (schema, value) => this.parse(schema, value),
       team: (id) => this.team(id), requireCompose: (actor, template) => this.requireCompose(actor, template),
       requireScale: (actor, team) => this.requireScale(actor, team), isOwner: (actor) => this.isOwner(actor),
+      limits: { maxActiveAttempts: limits.maxActiveAttempts, reservedAttempts: limits.reservedAttempts },
       history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),
       liveAttempt: (agent) => this.liveAttempt(agent),
       mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})

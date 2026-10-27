@@ -54,6 +54,13 @@ export function validateTopology(
 		'INVALID_REQUEST',
 		'Hub topology requires an explicit convergerRole.'
 	)
+	// Effective topology descends exactly one level, so a nested phase would be accepted
+	// and then silently ignored; refuse it instead of storing an inert decision rule.
+	requireThat(
+		!topology.phases || Object.values(topology.phases).every((phase) => !phase.phases),
+		'INVALID_REQUEST',
+		'A phase topology cannot declare nested phases.'
+	)
 	if (topology.convergerRole) {
 		requireThat(
 			slots.some((slot) => slot.role === topology.convergerRole),

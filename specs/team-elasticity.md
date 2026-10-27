@@ -138,8 +138,10 @@ Adoption after a lost request is allowed only after the lease expires, with no
 receipt, via CAS on `(release_actor,release_request,release_lease_until)`;
 concurrent losers and old requests fail `CONFLICT`. During the lease adoption is
 `CONFLICT: Member release is in progress; wait for its lease.` The caller's own
-live attempt is refused. W6 crash-window attempt-audit undercount is deferred;
-planned intent prevents duplicate/false closure.
+live attempt is refused. W6 crash-window attempt-audit undercount is deferred: a crash
+between the external close and the record can leave an ended attempt unaudited, so the
+history marks that release `attempt release unverified`; the planned intent still prevents
+duplicate or false closure, and the durable planned-attempt journal stays owner-deferred.
 
 ## 9. Rebind, migration, human role
 
