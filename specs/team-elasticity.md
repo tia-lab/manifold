@@ -188,9 +188,11 @@ shipped profiles; README/USAGE/docs/specs are line-capped, not content-scanned.
 
 ## 12. Acceptance invariants
 
-The contract is satisfied only when both implementation files remain <=700 lines,
-all citations are real, absence/hygiene/negative tests exist, the two-file split
-has no content loss and the plan references this contract one-way. No connection,
+The contract is satisfied only when both implementation files remain <=700 lines
+(`npm run check`), every **implementation** citation resolves and the plan references this
+contract one-way (`tests/spec-citations.test.ts`; test-suite names in the plan are proposals
+until those suites exist), absence/hygiene/negative tests exist, and the two-file split has
+no content loss (review checklist). No connection,
 acknowledgment, progress or plan document is proof of runtime behavior or owner
 acceptance. Retained history/audit/phases/receipts and the shared-session guard
 remain binding.

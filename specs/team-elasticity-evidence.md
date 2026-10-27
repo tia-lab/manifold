@@ -650,3 +650,29 @@ corrected contract sentences mostly passed; five remainders were fixed.
 
 Executed: `npm run check` passed; `npm test` 359 pass, 1 opt-in NATS skip, 0 failed (360).
 
+
+## Independent review — tenth pass, findings fixed (2026-10-27)
+
+Tenth report: `/tmp/review-report-10.md`. The partial-close boundary, creator validation and
+the ensureColumn branch test passed; the plan still overclaimed and stale citations remained.
+
+- **Plan quotas.** §6.2 now states what is implemented (`maxTeamsPerOwner`, team quota,
+  shipped 2, enforced on compose) and marks `maxOwnedMembers` (8) and
+  `maxOwnedActiveAssignments` (6) as **not implemented**. The §13 line
+  no longer calls the implemented team quota "proposed".
+- **Citations.** All **92** `file.ts:line-range` citations in the plan were reduced to
+  path/symbol references, so they cannot rot silently. `tests/spec-citations.test.ts` now
+  proves that every implementation file the plan cites exists, that the contract's citations
+  exist, and that the plan references the contract one-way (the contract never names the plan).
+  Test-suite names in the plan remain proposals until the suites exist; §12 says so.
+- **Creator message.** The refusal now names the remedy: "retire the team or keep the agent
+  declared".
+- **ensureColumn proof.** The stub test now covers five branches: losing ALTER with the column
+  present (and asserts the exact DDL), ALTER leaving it missing, existing column (no ALTER),
+  missing table (no ALTER), and a busy re-check that must still return `STORAGE_UNAVAILABLE`.
+- **§12 wording.** "All citations are real" is replaced by what is machine-checked
+  (implementation citations + one-way reference + line cap) and what remains a review
+  checklist (two-file split content loss).
+
+Executed: `npm run check` passed; `npm test` 364 pass, 1 opt-in NATS skip, 0 failed (365).
+

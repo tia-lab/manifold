@@ -258,7 +258,7 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         // would leave retire authority unresolvable for that team.
         requireThat(manifest.agents.some(agent => agent.id === team.created_by), 'CONFLICT',
           'Policy rebind would leave team ' + team.id + ' with an undeclared creator ' +
-          team.created_by + '.')
+          team.created_by + '; retire the team or keep the agent declared.')
         const mayRetire = mayRetireFor(team.created_by);
         const ownerMayRetire = mayRetire.some(agent => agent.role === manifest.humanFacingRole);
         requireThat(mayRetire.length > 0, 'CONFLICT',

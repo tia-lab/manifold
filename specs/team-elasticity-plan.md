@@ -26,7 +26,7 @@ only, not an actor/converger exemption:** a lead role cannot occupy a `pm`
 converger slot. For a pm-converger template the lead must have a PM compose (or
 use a lead-converger template); lead compose of `research-elastic`/`eng-elastic`
 is `DENIED`, PM compose succeeds. A test covers this. Checks are code-first:
-actor/role (`src/policy.ts:68-71`), permission (`src/storage/org/core.ts:71-74`),
+actor/role (`src/policy.ts`), permission (`src/storage/org/core.ts`),
 ownership/state, quota, effects. Skill text never enforces authority.
 
 `team.compose` is the **only creation path**. `team.create`, `team.propose`,
@@ -34,7 +34,7 @@ ownership/state, quota, effects. Skill text never enforces authority.
 `mayProposeTemplate` are deleted (Removal §14). `dispatch` only chooses an
 existing active team; no capacity returns
 `DENIED: No active matching team; compose explicitly.` `team.scale` stays one
-add/remove per request (`src/types/protocol.ts:36-40`). There is no proposal op
+add/remove per request (`src/types/protocol.ts`). There is no proposal op
 or proposal table. **Composition stays:** `allow_multi_profile`/`active_profiles`,
 `src/loader/compose.ts`, `src/loader/selected.ts`, load call sites and composition
 tests are retained; single-agent profiles are handpicked/composed at activation
@@ -42,7 +42,7 @@ to form the pool, then runtime compose allocates from it.
 
 ## 2. Permission schema (only the new model)
 
-Replace `PermissionSchema` (`src/types/org.ts:109-116`) with:
+Replace `PermissionSchema` (`src/types/org.ts`) with:
 
 ```ts
 const TeamScope = z.enum(['own', 'all']);
@@ -70,7 +70,7 @@ export const PermissionSchema = z.strictObject({
   explicit `topology` request is `DENIED: Role cannot compose with topology
   overrides.`; no override uses the template topology.
 - `compose.templates`/`scale.templates` must resolve to known templates
-  (`src/teams-blueprint.ts:186-193`); unknown is `INVALID_REQUEST`.
+  (`src/teams-blueprint.ts`); unknown is `INVALID_REQUEST`.
 - Delete `mayProposeTemplate`; no code path remains. The active
   `.pi/manifold/profiles/pm-managed.json` is rewritten to this model in the same
   change (no byte-equivalence claim). Old profiles are deleted (§14).
@@ -105,27 +105,27 @@ UPDATE teams SET created_by = COALESCE((
 - All new teams are created by `team.compose`, which sets the server-derived
   actor. No `createdBy` request field exists.
 - **One human-facing identity.** Move composition's `<=1` human-facing check
-  from `src/loader/compose.ts:121` into `validatePolicy`
-  (`src/policy.ts:40-65`): count agents whose role equals `humanFacingRole`; more
+  from `src/loader/compose.ts` into `validatePolicy`
+  (`src/policy.ts`): count agents whose role equals `humanFacingRole`; more
   than one is `INVALID_REQUEST: More than one human-facing agent.` This is a
   policy invariant, not a permission fallback, and is required by the reserve and
   one-owner assumptions. Test both accepted one and rejected two.
 - `creation_intents` currently has only a delete-retain trigger
-  (`src/storage/schema.ts:73-77,141-142`); because reconcile authority trusts
+  (`src/storage/schema.ts`); because reconcile authority trusts
   `proposed_by`, add `immutable_intent_content` for
   `id,team,template,members_json,proposed_by` (state/outcome remain mutable).
   Test direct updates abort.
 - `requireScale(actor,team)` uses `scale.templates` and `scope`;
   `requireRetire(actor,team)` uses `retireOwn` and `createdBy`. No `isOwner`
   fallback. Owner-mode templates remain owner-only policy; delegated templates
-  use `idle` (`src/storage/org/teams.ts:109-111`).
+  use `idle` (`src/storage/org/teams.ts`).
 - Audit: `createdBy` in `TeamSchema`, `org.teams`, and retained
   `teams_history`/`creation_intents` rows.
 
 ## 4. Compose: actor, default, pool, reservation, launch, recovery
 
-`TeamComposeSchema` is the replacement creation op (`src/types/protocol.ts:31-40`,
-`src/storage/org/dispatch.ts:23-25`):
+`TeamComposeSchema` is the replacement creation op (`src/types/protocol.ts`,
+`src/storage/org/dispatch.ts`):
 
 ```ts
 { op:'team.compose', requestId, template, name?, size?, topology?, reason,
@@ -142,16 +142,16 @@ UPDATE teams SET created_by = COALESCE((
    allocation reserves that slot first. Otherwise `DENIED: Composing actor must
    occupy the topology converger role.` This applies to the lead too: full scope
    grants template permission, not a converger exemption. Explain: hub finalize
-   requires a current converger (`src/teams.ts:81-105`) and finalize requires the
-   assigner (`src/storage/org/assignments.ts:149`); a lexical PM-1 choice would
+   requires a current converger (`src/teams.ts`) and finalize requires the
+   assigner (`src/storage/org/assignments.ts`); a lexical PM-1 choice would
    make PM-2 unable to finalize (`DENIED: Hub aggregation is exclusive to the hub
    role.`). For sequential/relay the actor is optional; prefer it if its role
    fits.
-3. **Pool.** Only declared `policy.agents` (`src/types/policy.ts:6-8`); no mint.
+3. **Pool.** Only declared `policy.agents` (`src/types/policy.ts`); no mint.
    Exclude members of proposed/forming/active/draining teams and agents with live
    attempts, except the actor. Reserve members in unreconciled
-   `creation_intents.members_json` (`src/storage/org/assignments.ts:86-92`,
-   `src/coordination.ts:300-308`); add `reservedAgents()` and include it in
+   `creation_intents.members_json` (`src/storage/org/assignments.ts`,
+   `src/coordination.ts`); add `reservedAgents()` and include it in
    `suggestMembers`/dispatch allocation. Exhaustion:
    `LIMIT: No available agent fills template role <role>.`
    **Owner-mode safety:** before insert, if the template's `retirePolicy.mode`
@@ -160,11 +160,11 @@ UPDATE teams SET created_by = COALESCE((
    it cannot retire.` Owner-mode retire policy remains; no stranded team.
 4. **Topology.** Override only when `compose.topologies` explicitly lists the
    mode; validate with exported `validateTopology`
-   (`src/teams-blueprint.ts:42-71`). Store per team; after create it is immutable
-   (`src/storage/schema.ts:109-110`). No post-create topology/converger/template
+   (`src/teams-blueprint.ts`). Store per team; after create it is immutable
+   (`src/storage/schema.ts`). No post-create topology/converger/template
    change; scale changes members only; retire/recompose for a new shape.
 5. **launch true** creates the active team and launch rows; `Store.execute`
-   finishes launches (`src/storage/store.ts:209-226`). Inside the composing
+   finishes launches (`src/storage/store.ts`). Inside the composing
    transaction, preflight the shared `attemptProjection` from §6.1: distinct live
    agents + launch rows in `requested/launching/uncertain` + `launched` rows whose
    agent has no live attempt (deduped by agent; a launched+live pair counts once)
@@ -173,7 +173,7 @@ UPDATE teams SET created_by = COALESCE((
    the human-facing identity or the actor is human-facing**—not merely because
    the lead appears in the baseline projection. Over cap is
    `LIMIT: Active-attempt limit reached; retire a team or reduce compose size.`
-   Binding remains authoritative (`src/storage/store.ts:104-113`). Definite partial
+   Binding remains authoritative (`src/storage/store.ts`). Definite partial
    failure leaves the active team and failed rows; no auto-rollback/blind retry;
    recover by `drain`+`retire` (after zero work) or removing no-pane members, then
    compose again. Uncertain launch requires reconcile.
@@ -183,18 +183,18 @@ UPDATE teams SET created_by = COALESCE((
    `launch:true` or retire/recompose. This avoids a proposed/forming orphan after
    definite failure.
 7. **Scale launch plumbing.** `LaunchEnvironment.requireScale(actor)`
-   (`src/storage/launch.ts:196-203`) becomes `requireScale(actor,team)`;
+   (`src/storage/launch.ts`) becomes `requireScale(actor,team)`;
    `assertPermission` loads `intent.team`. Create launch uses
    `requireCompose(actor,template)` (no `requireCreate`). This lets a scoped
    owner scale/launch its own team; unrelated PM/worker `DENIED`.
-8. **Reconcile authority.** `team.reconcile` (`src/storage/launch.ts:208-211`)
+8. **Reconcile authority.** `team.reconcile` (`src/storage/launch.ts`)
    allows the owner/operator or `intent.proposedBy===actor` with current relevant
    scale/compose authority. Unrelated PM:
    `DENIED: Only the intent creator or owner may reconcile this launch.`
    `proposed_by` is protected by the new immutable trigger (§3).
 9. **Researcher profile.** Current PM profile has no researcher profile
    (`.pi/manifold/profiles/pm-managed.json:331-384`); `profileFor` requires it
-   for every unbound member (`src/storage/launch.ts:114-119`). The rewritten
+   for every unbound member (`src/storage/launch.ts`). The rewritten
    profile adds
    `researcher = {kind:"pi", executable:"/home/tia/.bun/bin/pi",
    model:"deepseek/deepseek-flash", cwd:".", arguments:["--thinking","high"],
@@ -205,7 +205,7 @@ UPDATE teams SET created_by = COALESCE((
 ## 5. Headroom compatible with the current slot contract
 
 Current `count` is a per-role maximum; current validation allows slot-sum in
-`[minMembers,maxMembers]` (`src/teams-blueprint.ts:148-153`), including
+`[minMembers,maxMembers]` (`src/teams-blueprint.ts`), including
 slotSum<max. Preserve that:
 
 ```ts
@@ -217,9 +217,9 @@ effectiveMax = min(bounds.maxMembers, caps.maxMembersPerTeam, slotMax)
 
 - Do not require `slotMax >= maxMembers`; slotSum<max is retained and
   slotMax>max is accepted (total bound wins). Tests cover both.
-- `validateTeamMembers` (`src/coordination.ts:59-103`) uses per-role
+- `validateTeamMembers` (`src/coordination.ts`) uses per-role
   `maxCount ?? count` and total `bounds.minMembers..effectiveMax`.
-- `validateScale` remove (`src/coordination.ts:109-158`) adds: cannot remove the
+- `validateScale` remove (`src/coordination.ts`) adds: cannot remove the
   last effective hub/mesh converger (`CONFLICT: Cannot remove the last converger
   for this topology.`).
 - Example: `research-elastic` slots pm 1, architect 1, researcher 2..3, reviewer
@@ -227,7 +227,7 @@ effectiveMax = min(bounds.maxMembers, caps.maxMembersPerTeam, slotMax)
   `max=min`.
 - `team.scale add` uses `effectiveMax` and at least one role's
   `maxCount ?? count` headroom; otherwise `LIMIT: Template member cap already
-  reached.` (`src/storage/org/teams.ts:210-229`).
+  reached.` (`src/storage/org/teams.ts`).
 
 ## 6. Limits, caps and per-owner quota
 
@@ -246,18 +246,18 @@ export type Limits = z.infer<typeof LimitsSchema>;
 ```
 
 `maxActiveAttempts` is removed from `ManifestSchema`
-(`src/types/policy.ts:26`) and `ProfileSchema` (`src/types/profile.ts:39`); no
+(`src/types/policy.ts`) and `ProfileSchema` (`src/types/profile.ts`); no
 default, derived ceiling, profile override or unbounded fallback exists. The
 loader reads `limits` from `project.json`, attaches `limits`/`limitsDigest` to
-`LoadedConfiguration` (`src/loader/load.ts:118-164`,
-`src/loader/index.ts:286`), and `Store`/`OrgCore` hold the loaded limits. The
+`LoadedConfiguration` (`src/loader/load.ts`,
+`src/loader/index.ts`), and `Store`/`OrgCore` hold the loaded limits. The
 metadata row and `policy_rebinds` audit gain `limits`/`from_limits`/`to_limits`
-(`src/storage/schema.ts:157-160`, `src/storage/database.ts:17-28,125-152`), so a
+(`src/storage/schema.ts`, `src/storage/database.ts`), so a
 limits change is digest-covered and rebind-guarded. Carry `limitsDigest` through
 `LoadedConfiguration` and compare it in `OrgCore.assertCurrent`
-(`src/storage/org/core.ts:67-70`), `Store.currentPolicy`
-(`src/storage/store.ts:92-96`) and `Database.checkMetadata`
-(`src/storage/database.ts:88-98`); a stale limits test is required. Composition
+(`src/storage/org/core.ts`), `Store.currentPolicy`
+(`src/storage/store.ts`) and `Database.checkMetadata`
+(`src/storage/database.ts`); a stale limits test is required. Composition
 remains, but limits are project-level and primary-only; no profile can override
 them.
 
@@ -287,7 +287,7 @@ Runtime growth past 20 is not expected; the ladder is **20 now, 24 then 40 only
 after live evidence** (clean compose+dismantle, zero leaked panes/attempts, no DB
 contention) and a zero-work rebind; never mid-flight.
 
-**One projection for bind and compose** (`src/storage/store.ts:104-113`):
+**One projection for bind and compose** (`src/storage/store.ts`):
 `attemptProjection` is the deduped union of live agents, launch rows in
 `requested`/`launching`/`uncertain`, `launched` rows whose agent has no live
 attempt, agents reserved by open intents, and (compose only) new unbound members.
@@ -301,26 +301,25 @@ reserve to a PM compose. Denial is atomic with no team/launch row. Two PMs
 composing concurrently must not both pass a check only one can satisfy;
 `host.mutate` serialization plus pending rows/intents enforces that.
 
-### 6.2 Per-owner quota
+### 6.2 Per-owner quota (only the team quota is implemented)
 
-Add optional `maxTeamsOwned`, `maxOwnedMembers`, `maxOwnedActiveAssignments`
-to `CapsSchema` (`src/types/org.ts:101-107`); absence = no per-owner limit.
+Implemented: `maxTeamsPerOwner` on `CapsSchema` (`src/types/org.ts`), enforced on
+compose against the team creator; the shipped value is 2. The proposed
+`maxOwnedMembers` (8) and `maxOwnedActiveAssignments` (6) quotas are **not**
+implemented; do not describe or test them as enforced.
 
 - Applies to a non-human-facing target-team creator. The lead's own teams are
   global-caps-only. When the lead scales/assigns into a PM-owned team, the PM
   creator's quota still applies; the lead may scale down/retire but not bypass.
-- Enforce on all creation paths: compose, and scale-add (target creator's member
-  quota). With `team.create`/`team.propose` removed, no other creation path
-  exists. Count one seat per active `team_members` row plus members of owned
-  proposed intents without persisted members; do not dedupe shared agents.
-  Active-assignment quota is checked in `createAssignment` for assign/dispatch
-  (`src/storage/org/assignments.ts:17-33`).
-- Refusals: `LIMIT: Per-owner team quota reached (<n>/<max>).`,
-  `LIMIT: Per-owner member quota reached (<n>/<max>).`,
+- Enforce the proposed member/assignment quotas only when they exist; today the
+  only per-owner refusal is the team quota on compose. With `team.create` and
+  `team.propose` removed there is no other creation path.
+- Refusals (implemented): `LIMIT: Per-owner team quota reached (<n>/<max>).`
+  Proposed only: `LIMIT: Per-owner member quota reached (<n>/<max>).` and
   `LIMIT: Per-owner active-assignment quota reached (<n>/<max>).`
-- Global caps first: `maxTeams` (`src/storage/org/teams.ts:26-27`),
-  `maxMembersPerTeam` (`src/coordination.ts:70-74`), `maxActiveAssignments`
-  (`src/storage/org/assignments.ts:24-25`), `maxClaimsPerAssignment`
+- Global caps first: `maxTeams` (`src/storage/org/teams.ts`),
+  `maxMembersPerTeam` (`src/coordination.ts`), `maxActiveAssignments`
+  (`src/storage/org/assignments.ts`), `maxClaimsPerAssignment`
   (`:22-23`). Attempts are separately governed by project `limits` (§6.1),
   never a profile or derived ceiling.
 - No pool quota: the finite declared pool + attempt cap bound it. Audit via
@@ -330,28 +329,28 @@ to `CapsSchema` (`src/types/org.ts:101-107`); absence = no per-owner limit.
 
 - Override only at compose; `compose.topologies` absent denies an explicit
   override. Template/topology/converger immutable after create
-  (`src/storage/schema.ts:109-110`).
+  (`src/storage/schema.ts`).
 - Report/finalize currently use `template.topology`
-  (`src/storage/org/assignments.ts:131-139`, `:165-169`); change to
+  (`src/storage/org/assignments.ts`, `:165-169`); change to
   `team.topology`. **NEW** topology validation in rebind must be inserted after
-  template resolution at `src/storage/database.ts:213-217`: current
+  template resolution at `src/storage/database.ts`: current
   `:209-232` validates template/member/profile/retire only, not stored topology.
   Tests must assert this new path.
 - **Proposal ops are removed.** `team.propose-change` and its advisory history
-  path (`src/storage/org/teams.ts:210-229`) are deleted; no proposal table, no
+  path (`src/storage/org/teams.ts`) are deleted; no proposal table, no
   capacity reservation, no rebind authority. There is no advisory proposal
   mechanism to retain.
 
 ## 8. Scale-down release, receipt and recovery
 
-Replace `team.scale remove` (`src/storage/org/teams.ts:50-71`), which only sets
+Replace `team.scale remove` (`src/storage/org/teams.ts`), which only sets
 `left_at`, with the retire-style decision/external/record split; never close
 inside a write transaction.
 
 1. **Decision transaction.** Require scale scope/ownership, replay receipt if
    any, validate active team/member/minimum/converger, no active assignment
-   (`:67-69`), no unresolved launch (`src/storage/launch.ts:382-385`), and no
-   pane open for another team (exact guard `src/storage/terminate.ts:78-83`).
+   (`:67-69`), no unresolved launch (`src/storage/launch.ts`), and no
+   pane open for another team (exact guard `src/storage/terminate.ts`).
    If this team owns a pane and the member is active elsewhere, refuse; if it owns
    no pane and the member is active elsewhere, allow membership-only removal; if
    no pane/no other team but a live attempt, fail
@@ -359,19 +358,19 @@ inside a write transaction.
    Durably mark open panes with
    `release_requested_at, release_actor, release_request, release_state='planned'`.
    **No `teams_history` write here:** PK `(actor,request_id)`
-   (`src/storage/schema.ts:25-30`) would collide with the final row.
+   (`src/storage/schema.ts`) would collide with the final row.
 2. **External close.** `planMember` returns only this member's panes/tabs and
    attempts; shared tabs stay open. `TerminationService.execute` runs outside
-   SQLite (`src/storage/terminate.ts:99-102`); named absence is accepted; other
+   SQLite (`src/storage/terminate.ts`); named absence is accepted; other
    failure is `STORAGE_UNAVAILABLE`, nothing recorded.
 3. **Record transaction.** Re-plan; require same candidates, same effective
    `release_request`, no new assignment/launch. Changed:
    `CONFLICT: Scale-down candidates changed; nothing is recorded as closed.`
    Otherwise set `left_at`, close panes (`closed_at/closed_by/close_request/
    release_state='closed'`), end the attempt
-   (`src/storage/terminate.ts:117-138`), record `coordinator_releases`, and let
+   (`src/storage/terminate.ts`), record `coordinator_releases`, and let
    `host.mutate` write one receipt and one `scale_remove` history row
-   (`src/storage/org/core.ts:154-165`).
+   (`src/storage/org/core.ts`).
 - **Lost/duplicate request: lease boundary.** The decision transaction sets
   `release_lease_until = now + RELEASE_LEASE_MS` (60 s). A new scale-remove for
   the same team/agent may adopt an orphaned planned intent only when the lease
@@ -386,7 +385,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
   caller-own-attempt cases are tested.
 - **Ordering.** `drain`, `retire` and other scale ops return
   `CONFLICT: A member release is already pending; reconcile before retrying.`
-  Retire keeps zero-work plan (`src/storage/org/teams.ts:100-123`) and refuses a
+  Retire keeps zero-work plan (`src/storage/org/teams.ts`) and refuses a
   pane whose member is **live** in another non-retired team:
   `CONFLICT: Retirement would close a live session shared with another active team.`
   At zero-live (sessions stopped normally) closure is allowed; the guard is never
@@ -394,7 +393,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 - **Own attempt:** `CONFLICT: Refusing to end the caller's own live attempt
   during scale-down; stop this session after handing off.`
 - **W6 gap deferred:** a crash after close but before record can undercount
-  attempt audit (existing note `src/storage/org/teams.ts:156-160`); planned
+  attempt audit (existing note `src/storage/org/teams.ts`); planned
   intent prevents duplicate/false closure; a durable attempt-audit table is a
   separate decision.
 - **Scale-add occupancy.** Scoped add rejects a member in another non-retired
@@ -412,14 +411,14 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
   the updated `immutable_team_content` trigger, `immutable_intent_content`, and
   the `metadata.limits`/`policy_rebinds.from_limits/to_limits` audit columns
   (`require_team_creator` is added in stage B)
-  (`src/storage/schema.ts:1,10-16,73-77,90-97,109-110,141-142,156-160`;
-  `src/storage/database.ts:17-28`).
+  (`src/storage/schema.ts`;
+  `src/storage/database.ts`).
 - Migration order: validate version/project/root/policy; require zero live
   attempts; add columns/indexes; backfill `created_by` from
   `teams_history` created actor; fail closed naming unattributable teams;
   drop/recreate `immutable_team_content` including `created_by`; create the
   immutable intent trigger; set version 3/blueprint; commit
-  (`src/storage/org/schema.ts:19-43`). The `require_team_creator` trigger is
+  (`src/storage/org/schema.ts`). The `require_team_creator` trigger is
   **stage B**, after `team.compose` replaces the old create path; stage A
   fixtures use direct SQL and exercise no runtime team creation. Tests upgrade
   v1/v2 and assert `created_by`, immutable intent/team content and the stage-B
@@ -428,36 +427,36 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
   nullable columns above. A v2 DB with live work is not migrated/activated.
 - **Limits are a separate authority.** `limits` comes from required primary
   `project.json`, not a profile; `maxActiveAttempts` is removed from
-  `ManifestSchema` (`src/types/policy.ts:26`) and `ProfileSchema`
-  (`src/types/profile.ts:39`). `LoadedConfiguration` carries `limits` and
-  `limitsDigest` (`src/loader/load.ts:118-164`; `src/loader/index.ts:286`);
-  `Store` uses them for bind and compose (`src/storage/store.ts:76-113`).
+  `ManifestSchema` (`src/types/policy.ts`) and `ProfileSchema`
+  (`src/types/profile.ts`). `LoadedConfiguration` carries `limits` and
+  `limitsDigest` (`src/loader/load.ts`; `src/loader/index.ts`);
+  `Store` uses them for bind and compose (`src/storage/store.ts`).
   `RebindTarget`/`policy_rebinds` include limits; a 20->24 change requires a
   rebind and fails while live (`STALE_ATTEMPT`). No profile override, derived
   ceiling or unbounded default is accepted.
 - Rebind requires zero live attempts/assignments/claims/pending launches/waiting
-  expectations (`src/storage/database.ts:198-208`). Add **NEW** topology
-  validation after template resolution at `src/storage/database.ts:213-217`
-  (current `src/storage/database.ts:209-232` does not validate topology); validate
+  expectations (`src/storage/database.ts`). Add **NEW** topology
+  validation after template resolution at `src/storage/database.ts`
+  (current `src/storage/database.ts` does not validate topology); validate
   `created_by` against declared agents, retire scope, quotas, proposed-intent
   creators and the new limits digest. No null-owner branch.
 - **humanFacingRole is strict.** Composition is removed, so it cannot change
   there. Normal rebind requires `RebindTarget.fromHumanFacingRole`
-  (`src/storage/database.ts:125-152`), captured from
+  (`src/storage/database.ts`), captured from
   `loadActiveConfiguration` before `applyForward`, and carried in the journal
-  (`src/loader/commands/journal.ts:32-35`,
-  `src/loader/commands/shared.ts:104-120,405-421`, call sites
-  `src/loader/commands/profiles.ts:116,194,241,288,344`). `rebindPolicyTo`
+  (`src/loader/commands/journal.ts`,
+  `src/loader/commands/shared.ts`, call sites
+  `src/loader/commands/profiles.ts`). `rebindPolicyTo`
   refuses a change with
   `CONFLICT: Policy rebind cannot change the human-facing role; use the
   owner-authorized migration path.` **No optional legacy parse:** old journals
   lacking the field are refused `CONFLICT: Legacy journal lacks the
   human-facing role; recover or discard.` `recoverJournal`
-  (`src/loader/commands/journal.ts:148-160`) refuses before forward/rollback. A separate
+  (`src/loader/commands/journal.ts`) refuses before forward/rollback. A separate
   owner-authorized role migration is an open decision.
 - `org.blueprint` is renamed to `org.teams.config` with no alias; old op is
-  `INVALID_REQUEST`. Update `src/types/protocol.ts:106`,
-  `src/storage/org/dispatch.ts:16`, `src/storage/org/reads.ts:53-55`,
+  `INVALID_REQUEST`. Update `src/types/protocol.ts`,
+  `src/storage/org/dispatch.ts`, `src/storage/org/reads.ts`,
   `skills/manifold/SKILL.md:85`, README/USAGE/specs/tests.
 
 ## 10. Exact file list
@@ -501,12 +500,12 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 | `src/storage/org/reads.ts` | `teamsConfig` summary (53-55). |
 | `src/storage/database.ts` | Rebind topology NEW at 213-217; creator/quota/journal/limits checks (198-232); `RebindTarget` (125-152); `policy_rebinds` limits columns (17-28). |
 | `src/loader/commands/journal.ts` | Required human role; old journal CONFLICT; from/to limits in rebind (32-35,148-160). |
-| `src/loader/compose.ts` | Keep composition; remove `<=1` human-facing check at 121 (moved to policy) and `maxActiveAttempts` mapping at `src/loader/compose.ts:132`; grep all src reads: compose:132, expand:66, store:111/125, policy:26, profile:39. Retain `assertCompositionSafeProfile` (150) and pool selection. |
+| `src/loader/compose.ts` | Keep composition; remove `<=1` human-facing check at 121 (moved to policy) and `maxActiveAttempts` mapping at `src/loader/compose.ts`; grep all src reads: compose:132, expand:66, store:111/125, policy:26, profile:39. Retain `assertCompositionSafeProfile` (150) and pool selection. |
 | `src/loader/commands/shared.ts` | Keep composition imports/`compositionTarget`/selected plumbing (9-10,309-336); add role/limits journal plumbing (104-120,405-421). |
 | `src/loader/commands/profiles.ts` | Keep composition import/target/guards (11,19,147,220,262,313); add role/limits at rebind sites (116,194,241,288,344); project limits writes. |
 | `src/loader/index.ts`, `src/loader/load.ts`, `src/loader/commands/status.ts` | Keep `allow_multi_profile`/`active_profiles`/composition; add required `limits` pointer/load/status (index 177,187-200; load 118-175; status 262,270/280). |
 | `src/loader/expand.ts` | Remove `profile.maxActiveAttempts` mapping at line 66; limits come from project. |
-| `src/loader/selected.ts` | Keep selected helpers (`assertUseEntry`/`readSelected`/`assertSelectedLockConsistency`); `assertCompositionSafeProfile` is in `src/loader/compose.ts:150`; add lock-mismatch test. |
+| `src/loader/selected.ts` | Keep selected helpers (`assertUseEntry`/`readSelected`/`assertSelectedLockConsistency`); `assertCompositionSafeProfile` is in `src/loader/compose.ts`; add lock-mismatch test. |
 | `examples/*` | Remove old permission keys/maxActiveAttempts; add required project `limits`; update example READMEs; `tests/profile-schema` reads these. |
 | `docs/architecture.md` | Update old permission/profile/config model and deleted files/ops. |
 | `README.md`, `USAGE.md`, `skills/manifold/SKILL.md`, `specs/*` | New permission model; `org.teams.config`; composition stays/used; removed files/ops. |
@@ -589,7 +588,7 @@ or shared tabs. No legacy files, fields, ops, shims or dual permission model.
 
 **Rollback:** do not migrate the live DB until stage F; stages A-E use temp
 fixtures. Once live DB is v3, old runtime rejects it
-(`src/storage/database.ts:84-98`); v3 is forward-only—roll forward, never reset.
+(`src/storage/database.ts`); v3 is forward-only—roll forward, never reset.
 Before live migration, code/profile rollback is allowed; after it, only a forward
 fix. Finish/adopt/reconcile planned member releases before rollback; retain
 retired teams and audit rows.
@@ -607,9 +606,10 @@ agents (current 7 + arch-2/3 + eng-3..8 + rev-2/3 + research-1..8); role/team
 reviewer 1; bounds 4..6; hub converger `pm`; idle retire); every launched slot
 carries an approved profile (`pm`, `architect`, `researcher` or `engineer`,
 `reviewer`); all five launch profiles exist, and a missing role profile is
-`INVALID_REQUEST`. Per-owner quota `2/8/6` is proposed, not implemented (only
-`maxTeamsPerOwner` exists). Shipped lead: `compose` on `pm`/`pm-work`/`eng`, `scale` every
-template scope `all`, retireOwn `all`; permission-only, so PM-1/PM-2 compose pm-converger teams. **PM-composable templates are
+`INVALID_REQUEST`. The team quota `maxTeamsPerOwner` (shipped 2) is implemented; the
+per-owner member/assignment quotas `8/6` are proposed, not implemented. Shipped lead:
+`compose` on `pm`/`pm-work`/`eng`, `scale` every template scope `all`, retireOwn `all`;
+permission-only, so PM-1/PM-2 compose pm-converger teams. **PM-composable templates are
 exactly `research-elastic` and `eng-elastic`, both idle-retire; `pm`, `pm-work`
 and `eng` are lead-only create/owner-retire; no owner-mode template is
 PM-composable.** PM: compose/scale those two, scale scope `own`, retireOwn `own`.
@@ -642,12 +642,12 @@ PM-composable.** PM: compose/scale those two, scale scope `own`, retireOwn `own`
 
 | Removed | Exact current surface | Replacement |
 | --- | --- | --- |
-| `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/`mayProposeTemplate` | `src/types/org.ts:109-116`; every profile/test fixture | `compose`/`scale`/`retireOwn` only. |
-| `team.create`, `team.propose`, `team.propose-change` + dispatch auto-proposal | `src/types/protocol.ts:31-35,79-83,84-88,127`; `src/storage/org/dispatch.ts:23-27`; `src/storage/org/teams.ts:22-48,181-229`; `src/storage/org/assignments.ts:61-94`; `tests/coordination-3b.test.ts:191-212`; now-unused `TeamProposal`/`ProposalKind`/`proposal` result | `team.compose` only; **team.propose-change is deleted final; no replacement op**; no proposal types. Capacity/scale requests travel as ordinary messages/assignments. |
-| `org.blueprint` | `src/types/protocol.ts:106`; `src/storage/org/dispatch.ts:16`; `src/storage/org/reads.ts:53-55`; `skills/manifold/SKILL.md:85`; tests/docs | `org.teams.config`; no alias. |
-| Nullable/empty-owner path | `src/types/org.ts:177-183`; `src/storage/org/core.ts:91-98`; null-owner branches | NOT NULL, backfill, creator trigger; no null fallback. |
-| Optional human-role journal parse | `src/loader/commands/journal.ts:32-35,148-160` | Required field; old journal CONFLICT; recover/discard. |
-| **Retained composition** (not removed) | `src/loader/compose.ts`, `src/loader/selected.ts`, `src/loader/load.ts:14,86,98,108,147,155-160`, `src/loader/commands/shared.ts:9-10,309-336`, composition tests/docs | Keep `allow_multi_profile`/`active_profiles`; single-agent profiles are selected/composed at activation to form the 25-agent pool. Cost: merge/conflict/digest/rebind semantics; exact profile partition is an open lead decision. |
+| `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/`mayProposeTemplate` | `src/types/org.ts`; every profile/test fixture | `compose`/`scale`/`retireOwn` only. |
+| `team.create`, `team.propose`, `team.propose-change` + dispatch auto-proposal | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/teams.ts`; `src/storage/org/assignments.ts`; `tests/coordination-3b.test.ts:191-212`; now-unused `TeamProposal`/`ProposalKind`/`proposal` result | `team.compose` only; **team.propose-change is deleted final; no replacement op**; no proposal types. Capacity/scale requests travel as ordinary messages/assignments. |
+| `org.blueprint` | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/reads.ts`; `skills/manifold/SKILL.md:85`; tests/docs | `org.teams.config`; no alias. |
+| Nullable/empty-owner path | `src/types/org.ts`; `src/storage/org/core.ts`; null-owner branches | NOT NULL, backfill, creator trigger; no null fallback. |
+| Optional human-role journal parse | `src/loader/commands/journal.ts` | Required field; old journal CONFLICT; recover/discard. |
+| **Retained composition** (not removed) | `src/loader/compose.ts`, `src/loader/selected.ts`, `src/loader/load.ts`, `src/loader/commands/shared.ts`, composition tests/docs | Keep `allow_multi_profile`/`active_profiles`; single-agent profiles are selected/composed at activation to form the 25-agent pool. Cost: merge/conflict/digest/rebind semantics; exact profile partition is an open lead decision. |
 | `.pi/manifold/config.json`, `teams.json`, `profiles/manifold.json`, `profiles/research.json`, `profiles/research/SKILL.md`; `examples/*` legacy shapes; `docs/architecture.md` old model | tracked files/docs; `project.json` catalog entries `manifold`/`research` | Delete files/entries and update active docs/examples; repo-hygiene test. |
 | Idle `profile-compose` team; stale research session dirs | live org team `profile-compose`; `.pi/manifold/sessions/research-1..8` | **Stage 0 team retirement:** zero active work/live, retire `pm-work`, `pm`, `profile-compose` in that order; profile-compose last. If live/shared pane remains, defer/report; never bypass. Research dirs are Stage F cleanup; retain history/audit. |
 
@@ -677,7 +677,7 @@ Cost: permanent merge/conflict/digest/rebind semantics and multiple profile sour
 | Owner 7 | Invariants listed in §14. |
 | allow_multi_profile | Keep/use composition to form the pool; profile partition open. |
 | CHALLENGE 1-10 | Actor/default/converger; intent reservation; scale receipt/history/adoption; pane guard; human role fail-closed; trigger order; researcher profile; headroom compatibility; quota all paths; scale-add occupancy. |
-| pm-2 6 | Topology validation is **NEW** at `src/storage/database.ts:213-217`; old `src/storage/database.ts:209-232` only template/member/profile/retire. |
+| pm-2 6 | Topology validation is **NEW** at `src/storage/database.ts`; old `src/storage/database.ts` only template/member/profile/retire. |
 | pm-2 7 | `immutable_intent_content` trigger for `proposed_by`; test/file list. |
 | pm-2 8 | §13 marked lead-limits binding / template composition PROPOSED; open ledger below. |
 | Lead 819 | `limits` block (20/1), caps 8/8/16/4/3, pool 25, bind/preflight reserve, atomicity, 20->24->40 ladder recorded in §6.1/§13. |
