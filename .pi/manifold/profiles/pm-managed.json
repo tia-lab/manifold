@@ -211,7 +211,8 @@
           },
           {
             "role": "pm",
-            "count": 2
+            "count": 2,
+            "profile": "pm"
           }
         ],
         "topology": {
@@ -239,15 +240,18 @@
           },
           {
             "role": "architect",
-            "count": 1
+            "count": 1,
+            "profile": "architect"
           },
           {
             "role": "engineer",
-            "count": 2
+            "count": 2,
+            "profile": "engineer"
           },
           {
             "role": "reviewer",
-            "count": 1
+            "count": 1,
+            "profile": "reviewer"
           }
         ],
         "topology": {
@@ -273,19 +277,23 @@
         "memberSlots": [
           {
             "role": "pm",
-            "count": 2
+            "count": 2,
+            "profile": "pm"
           },
           {
             "role": "architect",
-            "count": 1
+            "count": 1,
+            "profile": "architect"
           },
           {
             "role": "engineer",
-            "count": 2
+            "count": 2,
+            "profile": "engineer"
           },
           {
             "role": "reviewer",
-            "count": 1
+            "count": 1,
+            "profile": "reviewer"
           }
         ],
         "topology": {
@@ -311,20 +319,24 @@
         "memberSlots": [
           {
             "role": "pm",
-            "count": 1
+            "count": 1,
+            "profile": "pm"
           },
           {
             "role": "architect",
-            "count": 1
+            "count": 1,
+            "profile": "architect"
           },
           {
             "role": "researcher",
             "count": 2,
-            "maxCount": 3
+            "maxCount": 3,
+            "profile": "researcher"
           },
           {
             "role": "reviewer",
-            "count": 1
+            "count": 1,
+            "profile": "reviewer"
           }
         ],
         "topology": {
@@ -352,20 +364,24 @@
         "memberSlots": [
           {
             "role": "pm",
-            "count": 1
+            "count": 1,
+            "profile": "pm"
           },
           {
             "role": "architect",
-            "count": 1
+            "count": 1,
+            "profile": "architect"
           },
           {
             "role": "engineer",
             "count": 2,
-            "maxCount": 3
+            "maxCount": 3,
+            "profile": "engineer"
           },
           {
             "role": "reviewer",
-            "count": 1
+            "count": 1,
+            "profile": "reviewer"
           }
         ],
         "topology": {

@@ -155,6 +155,11 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       database.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;');
       database.exec('BEGIN IMMEDIATE');
       database.exec(POLICY_REBIND_SCHEMA);
+      // Older v3 databases predate the stored owner role; add it before reading or
+      // writing it, otherwise the rebind UPDATE fails on the live database.
+      const columns = database.prepare('PRAGMA table_info(metadata)').all() as Array<{ name?: string }>;
+      if (!columns.some(column => column.name === 'human_role'))
+        database.exec("ALTER TABLE metadata ADD COLUMN human_role TEXT NOT NULL DEFAULT ''");
       const metadata = database.prepare('SELECT * FROM metadata WHERE singleton=1').get() as RebindMetadata | undefined;
       requireThat(metadata, 'STORAGE_UNAVAILABLE', 'Unknown database; refusing reset/migration.');
       requireThat(metadata.version === SCHEMA_VERSION, 'STORAGE_UNAVAILABLE',

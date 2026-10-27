@@ -37,6 +37,10 @@ export function scaleTeam(host: OrgCore, actor: string, request: ScaleTeam) {
 function addMember(host: OrgCore, actor: string, request: ScaleTeam) {
   return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
       const team = host.team(request.team)
+      // Any scale mutation is refused while a member release is in flight.
+      requireThat(!host.database.get(
+        "SELECT pane FROM provisioned_panes WHERE team=? AND release_state='planned' AND closed_at IS NULL LIMIT 1", team.id),
+        'CONFLICT', 'A member release is in progress; finish or adopt it before scaling.')
       const template = resolveTemplate(host.teamsBlueprint!, team.template)
       validateScale(team, template, { kind: 'add', member: request.add! }, host.policy,
         host.teamsBlueprint!.caps.maxMembersPerTeam)
@@ -97,6 +101,10 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       requireThat(!host.database.get(
         "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team.id, agent),
         'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
+      // Re-plan: the pane/tab candidate set itself must be unchanged.
+      const current = host.terminations.planMember(team.id, agent, actor)
+      requireThat(JSON.stringify(current.target) === JSON.stringify(decision.plan.target), 'CONFLICT',
+        'Scale-down candidates changed; nothing is recorded as closed.')
       const closed = host.terminations.recordMemberClosed(actor, request, team.id, agent, decision.plan)
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
@@ -118,8 +126,11 @@ function prepareRetire(host: OrgCore, actor: string, request: Extract<Request, {
     'SELECT c.id FROM claims c JOIN assignments a ON a.id=c.assignment WHERE a.team=? AND c.released_at IS NULL LIMIT 1', team.id),
     'CONFLICT', 'Retirement requires all team claims released.')
   const template = resolveTemplate(host.teamsBlueprint!, team.template)
-  if (template.retirePolicy.mode === 'owner')
-    requireThat(host.isOwner(actor), 'DENIED', 'This template requires the owner path to retire.')
+    // Owner-mode templates are retired by the human-facing role or a full-scope delegate,
+    // which is the same rule compose applies before it lets anyone create one.
+    if (template.retirePolicy.mode === 'owner')
+      requireThat(host.isOwner(actor) || host.retireScope(actor) === 'all', 'DENIED',
+        'This template requires the owner path to retire.')
   const termination = host.terminations.plan(team.id)
   requireThat(!termination.attempts.some(entry => entry.agent === actor), 'CONFLICT',
     "Refusing to end the caller's own live attempt during retirement; stop this session after handing off.")

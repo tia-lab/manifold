@@ -46,7 +46,7 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     // You may only compose what you can dismantle: an owner-retire template needs the
     // human-facing authority or a role with full retire scope. A delegate with 'own' scope
     // would otherwise create a team it can never retire.
-    const retireScope = host.teamsBlueprint!.permissions[host.agentRole(actor)]?.retireOwn ?? 'none'
+    const retireScope = host.retireScope(actor)
     requireThat(template.retirePolicy.mode !== 'owner' || host.isOwner(actor) || retireScope === 'all',
       'DENIED', 'Non-owner cannot compose an owner-mode template.')
 

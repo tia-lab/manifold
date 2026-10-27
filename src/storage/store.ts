@@ -86,6 +86,10 @@ export class Store {
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash, this.limitsHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash, this.limitsHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
+    // Adopt the running human-facing role only while it is still unknown, so a later
+    // rebind can never move the owner channel silently.
+    this.database.run("UPDATE metadata SET human_role=? WHERE singleton=1 AND human_role=''",
+      this.policy.humanFacingRole);
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = options?.servers ?? process.env[serverKey];

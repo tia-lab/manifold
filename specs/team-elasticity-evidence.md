@@ -323,3 +323,45 @@ Deferred, requiring an owner decision or a later increment:
 Executed evidence: `npm run check` passed; `npm test` **333 passed, 1 opt-in NATS skip,
 0 failed** (334). Live database remains v3 and activated; no live op was run for this batch.
 
+
+## Independent review — second pass, fixes applied (2026-10-27)
+
+Second review report: `/tmp/review-report-2.md`. Verdict on the first fix batch: 10 PASS
+(compose seat, topology gate, record revalidation, own attempt, unresolved launch,
+unprovisioned attempt, headroom, intent immutability, limits digest, blueprint validation,
+hygiene), 2 CHALLENGE, 2 partial, plus three new defects in the fixes themselves.
+
+Fixed in this batch:
+
+- **N1 (high, shipped config).** No template slot declared a launch profile, so
+  `team.compose` with its default `launch:true` always failed. Every shipped slot now
+  names its approved profile (`pm`, `architect`, `engineer`, `reviewer`, `researcher`);
+  the live database was rebound to the new blueprint.
+- **N2 (owner-mode vs retire).** Compose and retire used different rules, so a delegate
+  with `retireOwn: 'all'` could compose an owner-mode team and never retire it. Both now
+  use one check: human-facing role or `retireOwn: 'all'`.
+- **N3 (regression).** `rebindPolicyTo` wrote `metadata.human_role` without ensuring the
+  column existed, so a rebind on the live v3 database failed. The rebind now adds the
+  column idempotently before reading or writing it.
+- **N4.** The stored human-facing role is adopted once — by `Store` while it is still
+  empty, or by the first rebind — and never afterwards. The live database now stores
+  `lead`.
+- **N5.** Any `team.scale` mutation is refused while a member release is planned, not just
+  `team.drain`.
+- **N6.** The record transaction re-plans the pane/tab candidate set and refuses when it
+  changed during the external close.
+
+Executed evidence:
+
+- Live rebind after the profile fix: policy `63fa62e5…` unchanged (blueprint-only change),
+  `changed: true`, version 3, policy/blueprint/limits all match the running configuration,
+  `human_role = lead`, 0 active teams, 0 live attempts.
+- `npm run check` passed; `npm test` **332 passed, 1 opt-in NATS skip, 0 failed** (334).
+- `tests/team-lifecycle.test.ts` updated: its `lead` role is `retireOwn: 'none'`, which is
+  what the test's "owner policy" assertion always meant.
+
+Still owner-deferred: policy-level human-facing uniqueness (#11), pool size and lead scope
+(#14), lease-based adoption of an orphaned release intent (#16 remainder). The plan's five
+named test files remain absent; coverage lives in `team-elasticity-contract` and
+`team-elasticity-hardening`.
+
