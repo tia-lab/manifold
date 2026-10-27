@@ -31,6 +31,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   for (const role of ['lead', 'planner', 'coordinator', 'worker']) {
     f.manifest.roles[role] = { sendTo: [{ role: 'owner', scope: 'project' }] };
   }
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'lead2', role: 'lead', team: 'main' },
@@ -38,6 +39,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'coordinator', role: 'coordinator', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
+    { id: 'worker3', role: 'worker', team: 'main' },
   );
   f.setTeams(teamsBlueprint());
   return f;
@@ -47,7 +49,7 @@ type Opened = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Opened['bind']>;
 function team(store: Opened, owner: Binding, roster = members) {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'team', template: 'pipeline', members: roster, reason: '3b probe',
+    op: 'team.compose', requestId: 'team', template: 'pipeline', size: roster.length, reason: '3b probe', launch: false,
   })).result.team!;
 }
 function plan(store: Opened, planner: Binding, requestId: string, feature: string,
@@ -145,7 +147,7 @@ test('no reusable team yields one deterministic creation intent', t => {
   assert.equal(proposed.assignment, undefined);
   assert.equal(proposed.proposal!.kind, 'creation');
   assert.equal(proposed.proposal!.template, 'pipeline');
-  assert.deepEqual(proposed.proposal!.members.map(member => member.agent), ['lead1', 'worker', 'worker1']);
+  assert.deepEqual(proposed.proposal!.members.map(member => member.agent), ['lead1', 'worker1', 'worker2']);
   const again = dispatch(store, coordinator, 'dispatch-second', second.id);
   assert.equal(again.proposal!.team, proposed.proposal!.team);
   assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items.length, 1);

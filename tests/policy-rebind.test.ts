@@ -136,8 +136,8 @@ test('rebind refuses a live attempt without touching metadata', t => {
 test('rebind refuses an active assignment', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'team', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+    op: 'team.compose', requestId: 'team', template: 'pipeline',
+    size: 2, reason: 'probe', launch: false,
   })).result.team!;
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
@@ -194,8 +194,8 @@ test('rebind refuses a proposed creation-intent member removed by the new policy
 test('rebind refuses retained blocked task work when no dispatcher remains', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'team', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+    op: 'team.compose', requestId: 'team', template: 'pipeline',
+    size: 2, reason: 'probe', launch: false,
   })).result.team!;
   const failedTask = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'failed-task', feature: 'f', kind: 'implement', body: 'work',
@@ -231,8 +231,8 @@ test('rebind audit is append-only and retained', t => {
 test('rebind is not blocked by a pending reserved control assignment notice', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'team', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+    op: 'team.compose', requestId: 'team', template: 'pipeline',
+    size: 2, reason: 'probe', launch: false,
   })).result.team!;
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',

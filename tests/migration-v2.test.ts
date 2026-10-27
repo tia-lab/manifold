@@ -67,8 +67,8 @@ test('v1 upgrades additively with zero live attempts and records the teamsBluepr
   const binding = store.bind('human', 'session');
   assert.equal(OrgStatusSchema.parse(store.execute(binding, { op: 'org.status' })).blueprintDigest,
     loadActiveConfiguration(f.root).blueprintDigest);
-  const team = store.execute(binding, { op: 'team.create', requestId: 'team', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'migrated' });
+  const team = store.execute(binding, { op: 'team.compose', requestId: 'team', template: 'pipeline',
+    size: 2, reason: 'migrated', launch: false });
   assert.equal(team.ok, true);
   assert.deepEqual(String(store.database.get('SELECT project FROM metadata')!.project), f.manifest.projectId);
 });
