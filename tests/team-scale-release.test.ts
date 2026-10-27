@@ -123,3 +123,23 @@ test('a failing close leaves the pane open and records nothing', t => {
   assert.equal(terminator.calls.length, 1);
   assert.notEqual(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
 });
+
+test('a member release waits for a live lease and adopts an expired one', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const now = Date.now();
+  store.database.run(
+    "UPDATE provisioned_panes SET release_state='planned', release_actor='other', release_request='other-1'," +
+    ' release_lease_until=? WHERE team=? AND agent=?', now + 60_000, team.id, 'lead1');
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'lease-live',
+    team: team.id, remove: 'lead1', reason: 'too soon' }),
+  { code: 'CONFLICT', message: /release is in progress/ });
+  // An expired lease may be adopted by an authorised actor.
+  store.database.run(
+    'UPDATE provisioned_panes SET release_lease_until=? WHERE team=? AND agent=?', now - 1_000, team.id, 'lead1');
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'lease-expired',
+    team: team.id, remove: 'lead1', reason: 'adopt expired lease' }));
+  assert.notEqual(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
+  store.close();
+});

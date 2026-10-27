@@ -365,3 +365,32 @@ Still owner-deferred: policy-level human-facing uniqueness (#11), pool size and 
 named test files remain absent; coverage lives in `team-elasticity-contract` and
 `team-elasticity-hardening`.
 
+
+## Owner-authorized hardening: owner channel, full pool, lease adoption (2026-10-27)
+
+The owner chose all three recommended options and they are implemented:
+
+- **#11 (policy-level human-facing uniqueness).** `validatePolicy` now refuses more than one
+  agent holding `humanFacingRole`, so the single owner channel cannot arrive through an
+  inline profile or a rebind. Fixtures migrated to one human-facing agent each: the
+  termination suite keeps a single `lead` (shared across teams, other member is a worker),
+  the watchdog suite composes its second team from a new `worker-first` template so the
+  worker reports first, and the composition tests now assert the plain-policy refusal.
+- **#14 (pool and lead scope).** The shipped profile declares **25** identities
+  (added `arch-3`, `eng-5..8`, `rev-3`, `research-5..8`) and the lead's `scale` covers
+  every template with scope `all`, so the owner can scale down a PM-composed elastic team.
+  Policy `63fa62e5…` → `4220ccac…`, blueprint → `f0aed9ba…`, rebound at the release
+  boundary; metadata matches the running configuration, 25 agents, 0 teams, 0 live attempts.
+- **#16 (lease adoption).** A member release refuses while another release holds a live
+  lease (`CONFLICT: Member release is in progress; wait for its lease.`), may adopt an
+  expired one, and the record transaction CASes on the intent it wrote
+  (`release_state='planned'` + actor + request), so a losing adoption fails closed. A failed
+  external close clears the intent, so a retry remains possible instead of waiting out the
+  lease. New test: live lease blocks, expired lease is adopted and the pane closes.
+
+Executed: `npm run check` passed; `npm test` **333 passed, 1 opt-in NATS skip, 0 failed**
+(335). Live database: version 3, all digests match, `human_role=lead`.
+
+Remaining limits are unchanged: W6 attempt-audit undercount between external close and
+record (reduced, not removed by adoption), and live launch/termination/watchdog timing.
+

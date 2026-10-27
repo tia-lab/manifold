@@ -80,8 +80,16 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       host.teamsBlueprint!.caps.maxMembersPerTeam)
     const active = host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent)
     requireThat(!active, 'CONFLICT', 'Cannot remove a member with an active assignment.')
-    const plan = host.terminations.planMember(team.id, agent, actor)
+    // Lease: a release already in flight for this member must finish (or expire) first.
+    // After expiry any authorised actor may adopt it; the record transaction then CASes on
+    // the intent it wrote, so a losing concurrent adoption fails closed.
+    const inFlight = host.database.get(
+      "SELECT release_lease_until FROM provisioned_panes WHERE team=? AND agent=? AND release_state='planned' AND closed_at IS NULL LIMIT 1",
+      team.id, agent) as { release_lease_until?: number } | undefined
     const now = Date.now()
+    requireThat(!inFlight || Number(inFlight.release_lease_until ?? 0) <= now, 'CONFLICT',
+      'Member release is in progress; wait for its lease.')
+    const plan = host.terminations.planMember(team.id, agent, actor)
     host.database.run(
       "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
       'release_lease_until=? WHERE team=? AND agent=? AND closed_at IS NULL',
@@ -89,8 +97,17 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
     return { plan, team: team.id }
   })
   if ('replay' in decision) return decision.replay as AnyTeam
-  // External process control runs outside every write transaction.
-  host.terminations.execute(decision.plan)
+  // External process control runs outside every write transaction. A failed close
+  // leaves nothing closed, so the planned intent is cleared and a retry may proceed.
+  try {
+    host.terminations.execute(decision.plan)
+  } catch (error) {
+    host.database.run(
+      "UPDATE provisioned_panes SET release_state=NULL,release_actor=NULL,release_request=NULL," +
+      'release_requested_at=NULL,release_lease_until=NULL WHERE team=? AND agent=? AND release_state=?',
+      decision.team, agent, 'planned')
+    throw error
+  }
   return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
       const team = host.team(request.team)
       requireThat(team.id === decision.team, 'CONFLICT', 'Member release target changed; nothing recorded.')

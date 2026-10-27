@@ -48,6 +48,10 @@ export function validatePolicy(input: unknown): Manifest {
   requireThat(agents.size === policy.agents.length && new Set(policy.teamIds).size === policy.teamIds.length,
     'INVALID_REQUEST', 'Duplicate agent or team IDs.');
   requireThat(Object.hasOwn(policy.roles, policy.humanFacingRole), 'INVALID_REQUEST', 'Unknown human-facing role.');
+  // One owner channel. The role is configurable; the number of agents holding it is not,
+  // otherwise two identities could both pass isOwner() and act as the owner.
+  requireThat(policy.agents.filter(agent => agent.role === policy.humanFacingRole).length <= 1,
+    'INVALID_REQUEST', 'More than one human-facing agent.');
   for (const role of Object.values(policy.roles)) for (const route of role.sendTo) {
     requireThat(Object.hasOwn(policy.roles, route.role), 'INVALID_REQUEST', 'Unresolved route role.');
   }

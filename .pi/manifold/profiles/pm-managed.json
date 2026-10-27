@@ -193,6 +193,66 @@
       "role": "researcher",
       "team": "pm",
       "parentId": "pm-2"
+    },
+    {
+      "id": "arch-3",
+      "role": "architect",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-5",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-6",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-7",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-8",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "rev-3",
+      "role": "reviewer",
+      "team": "eng",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-5",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-6",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-7",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-8",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
     }
   ],
   "connection": {
@@ -453,7 +513,9 @@
           "templates": [
             "pm",
             "pm-work",
-            "eng"
+            "eng",
+            "research-elastic",
+            "eng-elastic"
           ],
           "scope": "all"
         },

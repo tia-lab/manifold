@@ -14,6 +14,12 @@ function teamsBlueprint(): any {
   return {
     version: 1,
     templates: {
+        'worker-first': {
+          memberSlots: [{ role: 'worker', count: 1 }, { role: 'lead', count: 1 }],
+          topology: { mode: 'sequential' },
+          bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+          acceptedTaskKinds: ['implement', 'sequenced'], retirePolicy: { mode: 'owner' },
+        },
       pipeline: {
         memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
         topology: { mode: 'sequential' },
@@ -21,10 +27,10 @@ function teamsBlueprint(): any {
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
     },
-    taskKinds: { implement: { template: 'pipeline' } },
+    taskKinds: { implement: { template: 'pipeline' }, sequenced: { template: 'worker-first' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'worker-first'] }, scale: { templates: ['pipeline', 'worker-first'], scope: 'all' }, retireOwn: 'all' },
       lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
@@ -38,7 +44,6 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
-    { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
   );
   f.setTeams(teamsBlueprint());
@@ -55,12 +60,17 @@ function profileDocument(deadlines: ProfileDeadlines) {
     agents: [
       { id: 'lead1', role: 'lead', team: 'main' },
       { id: 'worker1', role: 'worker', team: 'main' },
-      { id: 'lead2', role: 'lead', team: 'main' },
-      { id: 'worker2', role: 'worker', team: 'main' },
+        { id: 'worker2', role: 'worker', team: 'main' },
     ],
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
     teams: {
       templates: {
+        'worker-first': {
+          memberSlots: [{ role: 'worker', count: 1 }, { role: 'lead', count: 1 }],
+          topology: { mode: 'sequential' },
+          bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+          acceptedTaskKinds: ['implement', 'sequenced'], retirePolicy: { mode: 'owner' },
+        },
         pipeline: {
           memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
           topology: { mode: 'sequential' },
@@ -68,10 +78,10 @@ function profileDocument(deadlines: ProfileDeadlines) {
           acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
         },
       },
-      taskKinds: { implement: { template: 'pipeline' } },
+      taskKinds: { implement: { template: 'pipeline' }, sequenced: { template: 'worker-first' } },
       caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
       permissions: {
-        lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+        lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'worker-first'] }, scale: { templates: ['pipeline', 'worker-first'], scope: 'all' }, retireOwn: 'all' },
         worker: {},
       },
       deadlines,
@@ -96,15 +106,15 @@ function profileFixture(t: TestContext) {
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
 type Opened = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Opened['bind']>;
-function team(store: Opened, owner: Binding, roster = members, requestId = 'team') {
+function team(store: Opened, owner: Binding, roster = members, requestId = 'team', template = 'pipeline') {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.compose', requestId, template: 'pipeline', size: roster.length,
+    op: 'team.compose', requestId, template, size: roster.length,
     reason: 'watchdog probe', launch: false,
   })).result.team!;
 }
-function task(store: Opened, owner: Binding, requestId: string) {
+function task(store: Opened, owner: Binding, requestId: string, kind = 'implement') {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'task.create', requestId, feature: 'f-' + requestId, kind: 'implement', body: 'work',
+    op: 'task.create', requestId, feature: 'f-' + requestId, kind, body: 'work',
   })).result.task!;
 }
 function assign(store: Opened, owner: Binding, teamId: string, taskId: string, requestId = 'assign',
@@ -201,13 +211,14 @@ test('multiple fulfilled expectations coalesce into one notice', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead');
   const firstTeam = team(store, owner), secondTeam = team(store, owner,
-    [{ agent: 'lead2', role: 'lead' }, { agent: 'worker2', role: 'worker' }], 'team-two');
-  const first = task(store, owner, 'first'), second = task(store, owner, 'second');
+    [{ agent: 'worker2', role: 'worker' }, { agent: 'lead1', role: 'lead' }], 'team-two', 'worker-first');
+  const first = task(store, owner, 'first'), second = task(store, owner, 'second', 'sequenced');
   const one = assign(store, owner, firstTeam.id, first.id, 'assign-one', 'lead1');
-  const two = assign(store, owner, secondTeam.id, second.id, 'assign-two', 'lead2');
-  const lead2 = store.bind('lead2', 'lead2');
+  const secondAgent = secondTeam.members.find(member => member.role === 'worker')!.agent;
+  const two = assign(store, owner, secondTeam.id, second.id, 'assign-two', secondAgent);
+  const workerTwo = store.bind(secondAgent, 'worker-two');
   store.execute(lead, { op: 'report', requestId: 'report-one', assignment: one.id, evidence: 'one' });
-  store.execute(lead2, { op: 'report', requestId: 'report-two', assignment: two.id, evidence: 'two' });
+  store.execute(workerTwo, { op: 'report', requestId: 'report-two', assignment: two.id, evidence: 'two' });
   let now = Date.now();
   const { pump, notices } = noticePump(store, owner, () => now);
   pump.tick();

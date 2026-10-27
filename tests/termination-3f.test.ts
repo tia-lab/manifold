@@ -50,12 +50,10 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
-    { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
     { id: 'worker3', role: 'worker', team: 'main' },
   );
-  f.manifest.agents = f.manifest.agents.map(agent => agent.id === 'human' ? { ...agent, role: 'lead' } : agent);
   // Allocation prefers real team members: keep the bound owner last in the pool.
   f.manifest.agents.sort((a, b) => (a.id === 'human' ? 1 : 0) - (b.id === 'human' ? 1 : 0));
   f.manifest.humanFacingRole = 'lead';
@@ -67,7 +65,7 @@ const roster = [
   { agent: 'worker1', role: 'worker', profile: 'provisioned' },
 ];
 const second = [
-  { agent: 'lead2', role: 'lead', profile: 'provisioned' },
+  { agent: 'lead1', role: 'lead', profile: 'provisioned' },
   { agent: 'worker2', role: 'worker', profile: 'provisioned' },
 ];
 class FakePanes implements PaneProvider {
@@ -163,21 +161,21 @@ test('a shared tab stays open while another team still owns a pane in it', t => 
   const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
   const first = OrgMutationEnvelopeSchema.parse(store.execute(owner, createTeam('create-a', roster))).result;
   const other = OrgMutationEnvelopeSchema.parse(store.execute(owner, createTeam('create-b', second))).result;
-  const otherMember = store.bind('lead2', 'lead');
+  const otherMember = store.bind('worker2', 'lead');
   for (const team of [first.team!.id, other.team!.id])
     store.execute(owner, { op: 'team.drain', requestId: 'drain-' + team, team });
   store.execute(owner, { op: 'team.retire', requestId: 'retire-a', team: first.team!.id });
   assert.equal(terminator.calls.length, 1);
   assert.ok(!terminator.calls[0].tabs.includes('w9:t1'), 'the shared lead tab still hosts another team');
   assert.ok(terminator.calls[0].tabs.length > 0, 'its exclusive tab is reclaimed');
-  assert.equal(attempt(store, 'lead2').ended_at, null, 'another team\'s live session must stay untouched');
+  assert.equal(attempt(store, 'worker2').ended_at, null, 'another team\'s live session must stay untouched');
   assert.equal(coordinatorRows(store, first.team!.id).length, 0);
   store.execute(owner, { op: 'team.retire', requestId: 'retire-b', team: other.team!.id });
   assert.equal(terminator.calls.length, 2);
   assert.ok(terminator.calls[1].tabs.includes('w9:t1'), 'the last owner reclaims the shared tab');
   assert.ok(!terminator.calls[1].panes.some(pane => terminator.calls[0].panes.includes(pane)),
     'a team never closes panes of another team');
-  assert.notEqual(attempt(store, 'lead2').ended_at, null);
+  assert.notEqual(attempt(store, 'worker2').ended_at, null);
   assert.equal(coordinatorRows(store, other.team!.id).length, 1);
   assert.equal(coordinatorRows(store, other.team!.id)[0].attempt, otherMember.attemptId);
 });
@@ -478,7 +476,7 @@ test('a pane also open for another team refuses before closing anything', t => {
   const other = OrgMutationEnvelopeSchema.parse(store.execute(owner, createTeam('create-shared-b', second))).result;
   const shared = rows(store, first.team!.id)[0].pane;
   store.database.run('INSERT INTO provisioned_panes(team,agent,pane,tab,created_at) VALUES(?,?,?,?,?)',
-    other.team!.id, 'lead2', shared, 'w9:tForeign', Date.now());
+    other.team!.id, 'worker2', shared, 'w9:tForeign', Date.now());
   store.execute(owner, { op: 'team.drain', requestId: 'drain-shared-a', team: first.team!.id });
   store.execute(owner, { op: 'team.drain', requestId: 'drain-shared-b', team: other.team!.id });
   assert.throws(() => store.execute(owner,

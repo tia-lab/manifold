@@ -285,7 +285,7 @@ test('composition rejects a second distinct human-facing agent', t => {
   writeCatalog(twoRoot, compactProfile('alpha'), beta, {
     allow: true, selected: ['alpha', 'beta'], betaMode: 'clone',
   });
-  assertRejectedCode(() => loadActiveConfiguration(twoRoot), ['CONFLICT'],
+  assertRejectedCode(() => loadActiveConfiguration(twoRoot), ['CONFLICT', 'INVALID_REQUEST'],
     'second human-facing agent across profiles');
 
   const alpha = compactProfile('alpha');
@@ -294,7 +294,7 @@ test('composition rejects a second distinct human-facing agent', t => {
   writeCatalog(oneRoot, alpha, compactProfile('beta'), {
     allow: true, selected: ['alpha'], betaMode: 'clone',
   });
-  assertRejectedCode(() => loadActiveConfiguration(oneRoot), ['CONFLICT'],
+  assertRejectedCode(() => loadActiveConfiguration(oneRoot), ['CONFLICT', 'INVALID_REQUEST'],
     'second human-facing agent in one composition');
 });
 
@@ -322,14 +322,12 @@ test('composition permits zero human-facing agents', t => {
   assert.equal(loaded.manifest.agents.some(agent => agent.role === 'lead'), false);
 });
 
-test('default-off single-profile human-facing policy is unchanged', t => {
+test('a second human-facing agent is refused by plain policy validation', t => {
   const alpha = compactProfile('alpha');
   alpha.agents.push({ id: 'second-lead', role: 'lead', team: 'alpha' });
   const root = tempRoot(t);
   writeCatalog(root, alpha, compactProfile('beta'), { betaMode: 'clone' });
-  const loaded = loadActiveConfiguration(root);
-  assert.equal(loaded.allowMultiProfile, false);
-  assert.equal(loaded.manifest.agents.filter(agent => agent.role === 'lead').length, 2);
+  assertRejectedCode(() => loadActiveConfiguration(root), ['INVALID_REQUEST'], 'two human-facing agents');
 });
 
 test('composition keeps constructor and toString as own ids', t => {

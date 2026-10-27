@@ -138,8 +138,9 @@ export class TerminationService {
     for (const pane of plan.target.panes) {
       const changed = this.env.database.run(
         "UPDATE provisioned_panes SET closed_at=?,closed_by=?,close_request=?,release_state='closed',release_lease_until=NULL" +
-        ' WHERE team=? AND agent=? AND pane=? AND closed_at IS NULL',
-        Date.now(), actor, request.requestId, team, agent, pane);
+        " WHERE team=? AND agent=? AND pane=? AND closed_at IS NULL AND release_state='planned'" +
+        ' AND release_actor=? AND release_request=?',
+        Date.now(), actor, request.requestId, team, agent, pane, actor, request.requestId);
       requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Provisioned pane was already closed.');
       closedPanes += 1;
     }
