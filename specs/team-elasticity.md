@@ -227,7 +227,18 @@ connected; a connection that drops later is reported as `degraded` state, not as
 activation. The inbox subscription is established during activation, and a failed subscription
 closes the connection and refuses activation.
 
-## 15. Removal (exact, high level)
+## 15. Assignment liveness
+
+Work is assigned only to a reachable agent. Liveness is evaluated **at assignment time**:
+`live` (an open attempt), `pending` (a launch in flight, or a launched/uncertain row with no
+attempt since its request and younger than two minutes), `unreconciled` (a never-bound launch
+older than that window) or `dead`. `assign`/`dispatch` refuse the last two with an
+actionable message, and dispatch selection never falls back to a dead member. The seat
+projection keeps its own unbounded rule, so an unreconciled row still holds a seat until it is
+reconciled or relaunched. This is not a lease: an agent that dies after assignment still
+stalls, and an attempt row that never ended counts as `live` (remedy: release or reconcile).
+
+## 16. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

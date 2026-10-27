@@ -10,9 +10,41 @@ export const SEAT_SQL = "SELECT agent FROM attempts WHERE ended_at IS NULL" +
   ' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.agent=l.agent AND a.started_at >= l.requested_at)';
 
 export interface SeatReader {
-  all(sql: string): Array<Record<string, unknown>>;
+  all(sql: string, ...args: unknown[]): Array<Record<string, unknown>>;
 }
 
 export function seatAgents(database: SeatReader): Set<string> {
   return new Set(database.all(SEAT_SQL).map(row => String(row.agent)));
+}
+
+// Liveness for assignment, distinct from the seat projection: an in-flight launch is
+// reachable, but a never-bound launch older than the window is not. The ISSUE that
+// motivated this ("launched idle" rows ~19h old accepted as assignees) must be refused.
+export const LAUNCH_PENDING_MS = 120_000
+export type AssigneeState = 'live' | 'pending' | 'unreconciled' | 'dead'
+
+export interface LivenessReader extends SeatReader {
+  get(sql: string, ...args: unknown[]): Record<string, unknown> | undefined;
+}
+
+export function assigneeState(database: LivenessReader, agent: string, now = Date.now()): AssigneeState {
+  if (database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent)) return 'live'
+  const launches = database.all(
+    'SELECT state,requested_at FROM launches WHERE agent=? ORDER BY requested_at DESC', agent)
+  let pending = false, unreconciled = false
+  for (const row of launches) {
+    const state = String(row.state), requestedAt = Number(row.requested_at ?? 0)
+    if (state === 'launched' || state === 'uncertain') {
+      // Consumed by an attempt at/after the request: that attempt is the liveness answer.
+      if (database.get('SELECT id FROM attempts WHERE agent=? AND started_at >= ?', agent, requestedAt)) continue
+    } else if (state !== 'requested' && state !== 'launching') continue
+    if (now - requestedAt <= LAUNCH_PENDING_MS) pending = true
+    else unreconciled = true
+  }
+  return pending ? 'pending' : unreconciled ? 'unreconciled' : 'dead'
+}
+
+export function reachable(database: LivenessReader, agent: string, now = Date.now()): boolean {
+  const state = assigneeState(database, agent, now)
+  return state === 'live' || state === 'pending'
 }

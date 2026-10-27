@@ -289,3 +289,33 @@ The 700-line gate caught this ledger after the eleventh round (706 lines). The r
 lives in [evidence/reviews-1.md](evidence/reviews-1.md) (rounds 1–6) and
 [evidence/reviews-2.md](evidence/reviews-2.md) (rounds 7–11); this file holds the executed
 stage evidence and the index. No history was deleted.
+
+## Usability fixes — approved plan, items 1–2 (2026-10-27)
+
+Owner-approved plan (`/tmp/plan-usability-3.md`, reviewer verdict 3 **APPROVE**) for the
+still-relevant `.dev/ISSUES.md` items. Implemented so far:
+
+- **Item 1 (I10) — mandatory broker.** Activation resolves the connection profile and
+  connects with a 2000 ms bound **before any binding is written**; a missing reference names
+  the environment variable, an unreachable broker is `TRANSPORT_DEGRADED` (driver errors are
+  wrapped, endpoints never echoed), and the inbox subscription is established during
+  activation — a subscribe failure closes the connection and refuses activation. `run()`
+  reuses the same `ensureConnection()` so no second connection is opened. Tests:
+  `tests/transport.test.ts` (missing env, unreachable at 50 ms, subscribe failure clears the
+  connection, wake after `connectOnce`), `tests/activation-recovery.test.ts` (a refused
+  preflight writes **zero** attempts). Contract §14.
+- **Item 2 (I12) — assignment liveness.** `assigneeState`/`reachable` (seats.ts) with
+  `live|pending|unreconciled|dead`; in-flight launches are pending, a never-bound launch older
+  than two minutes is unreconciled (the ~19 h "launched idle" case), an ended attempt is dead
+  and an unended one is live by design. `assign`/`dispatch` refuse dead and unreconciled
+  assignees with actionable messages; the default assignee and `freeAssignee` only pick
+  reachable members, and dispatch moves on to the next candidate team. Tests:
+  `tests/assignee-liveness.test.ts` (five cases incl. the 19 h row and dispatch skipping).
+  Contract §15.
+- **Fixture migration** for the gate: 11 suites now seed a reachable assignee (pending launch
+  or live binding) through `tests/helpers.ts` (`pendingMembers`, `liveMembers`,
+  `endAttempt`), so the tests exercise a running crew instead of asserting the old
+  no-liveness behaviour.
+
+Executed: `npm run check` passed; `npm test` 376 tests, 375 pass, 1 opt-in NATS skip, 0 failed.
+

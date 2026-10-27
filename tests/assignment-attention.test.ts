@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Attention } from '../src/sessions.ts';
 import { MessagePageSchema, OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { Binding } from '../src/types/storage.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 
 function teamsBlueprint(): any {
   return {
@@ -44,10 +44,12 @@ const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'wo
   { agent: 'worker2', role: 'worker' }];
 
 function team(store: ReturnType<ReturnType<typeof orgFixture>['open']>, owner: Binding, requestId = 'team') {
-  return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'team.compose', requestId, template: 'pipeline', size: members.length,
     reason: 'attention probe', launch: false,
   })).result.team!;
+  pendingMembers(store, created.id);
+  return created;
 }
 
 function task(store: ReturnType<ReturnType<typeof orgFixture>['open']>, owner: Binding, requestId = 'task') {

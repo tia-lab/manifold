@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 import type { Launcher, LaunchInput, PaneProvider, SessionTerminator } from '../src/types/org.ts';
 
 class Panes implements PaneProvider {
@@ -95,6 +95,7 @@ test('a stored topology override governs finalize, not the template default', t 
     op: 'task.create', requestId: 'hub-task', feature: 'f1', kind: 'other', body: 'work',
   })).result.task!;
   const assignee = String(team.members.find(member => member.role === 'lead')!.agent);
+  pendingMembers(store, team.id);
   const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId: 'a1', task: task.id, team: team.id, assignee, goal: 'probe', acceptance: 'evidence',
   })).result.assignment!;

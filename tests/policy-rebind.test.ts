@@ -8,7 +8,7 @@ import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
 import manifold from '../src/extension.ts';
-import { fixture, stubTransport } from './helpers.ts';
+import { fixture, stubTransport, endAttempt } from './helpers.ts';
 
 const statePath = (root: string) => join(root, '.pi/manifold/state/manifold.sqlite');
 function mutate(root: string, sql: string, ...args: Array<string | number>): void {
@@ -156,8 +156,12 @@ test('rebind refuses an active assignment', t => {
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
   })).result.task!;
+  store.bind('lead1', 'lead-live');
   store.execute(owner, { op: 'assign', requestId: 'assign', task: task.id, team: team.id, goal: 'work', acceptance: 'evidence' });
   const old = policyOf(f.root);
+  // The worker session stops while its assignment stays open: the rebind must refuse for
+  // the assignment, not for a live attempt.
+  endAttempt(store, 'lead1');
   store.release(owner); store.close();
   addAgent(f);
   assert.throws(() => rebind(f.root, 'must refuse'), { code: 'CONFLICT' });
@@ -199,6 +203,7 @@ test('rebind refuses retained blocked task work when no dispatcher remains', t =
   const failedTask = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'failed-task', feature: 'f', kind: 'implement', body: 'work',
   })).result.task!;
+  store.bind('lead1', 'lead-live');
   const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId: 'assign', task: failedTask.id, team: team.id, goal: 'work', acceptance: 'evidence',
   })).result.assignment!;
@@ -209,6 +214,7 @@ test('rebind refuses retained blocked task work when no dispatcher remains', t =
   })).result.task!;
   assert.equal(blocked.state, 'pending');
   const old = policyOf(f.root);
+  endAttempt(store, 'lead1');
   store.release(owner); store.close();
   const human = f.manifest.agents.find(agent => agent.id === 'human')!;
   human.role = 'worker';
@@ -236,12 +242,14 @@ test('rebind is not blocked by a pending reserved control assignment notice', t 
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
   })).result.task!;
+  store.bind('lead1', 'lead-live');
   const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId: 'assign', task: task.id, team: team.id, goal: 'work', acceptance: 'evidence',
   })).result.assignment!;
   // Closing work whose session died leaves the assignment notice unread forever.
   store.execute(owner, { op: 'fail', requestId: 'cancelled', assignment: assignment.id,
     outcome: 'cancelled', reason: 'worker session ended; artifacts preserved' });
+  endAttempt(store, 'lead1');
   store.release(owner); store.close();
   const control = () => Number(rows(f.root,
     "SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender='control'")[0].n);

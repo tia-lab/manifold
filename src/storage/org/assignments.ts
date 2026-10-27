@@ -11,6 +11,7 @@ import {
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
 import { ACTIVE } from './core.ts'
+import { assigneeState, reachable } from '../seats.ts'
 
 type Dispatch = Extract<Request, { op: 'dispatch' }>
 
@@ -24,7 +25,10 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
   const active = Number((host.database.get('SELECT COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE) as { n: number }).n)
   requireThat(active < host.teamsBlueprint!.caps.maxActiveAssignments, 'LIMIT', 'Active assignment cap reached.')
   const members = activeMembers(team.members)
-  const assignee = override ?? request.assignee ?? leadMember(team.members).agent
+  // Default to a reachable member; the explicit gate below explains when none exists.
+  const fallback = members.find((member) => reachable(host.database, member.agent))?.agent ??
+    leadMember(team.members).agent
+  const assignee = override ?? request.assignee ?? fallback
   requireThat(members.some((member) => member.agent === assignee), 'DENIED', 'Assignee is not an active team member.')
   requireThat(!host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, assignee
     ), 'CONFLICT', 'Worker already has an unfinished incoming assignment.')
@@ -34,6 +38,13 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
   if (request.parent)
     requireThat(host.database.get('SELECT id FROM assignments WHERE id=?', request.parent),
       'INVALID_REQUEST', 'Unknown parent assignment.')
+  // Liveness: work must not be parked on a session that cannot process it. This is an
+  // assignment-time check, not a lease; a worker that dies later still stalls.
+  const liveness = assigneeState(host.database, assignee)
+  requireThat(liveness === 'live' || liveness === 'pending', 'CONFLICT',
+    liveness === 'unreconciled'
+      ? assignee + ' has an unreconciled launch; reconcile or relaunch it before assigning.'
+      : assignee + ' has no live or pending session; relaunch it or assign a running agent.')
   host.assertClaims(claims)
   const id = randomUUID(), now = Date.now()
   const deadlineMs = 'deadlineMs' in request ? request.deadlineMs : undefined

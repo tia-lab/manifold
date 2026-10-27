@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OrgMutationEnvelopeSchema, ReadyTaskPageSchema, TaskPageSchema, TeamPageSchema } from '../src/types/protocol.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 
 function teamsBlueprint(): any {
   return {
@@ -48,9 +48,11 @@ const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'wo
 type Opened = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Opened['bind']>;
 function team(store: Opened, owner: Binding, roster = members) {
-  return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'team.compose', requestId: 'team', template: 'pipeline', size: roster.length, reason: '3b probe', launch: false,
   })).result.team!;
+  pendingMembers(store, created.id);
+  return created;
 }
 function plan(store: Opened, planner: Binding, requestId: string, feature: string,
   tasks: Array<{ ref: string; kind?: string; deps?: string[]; body?: string }>) {

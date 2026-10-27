@@ -4,7 +4,7 @@ import { WatchdogPump } from '../src/watchdog.ts';
 import type { WatchdogBatch } from '../src/watchdog.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { Expectation } from '../src/types/org.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 
 function teamsBlueprint(): any {
   return {
@@ -57,6 +57,7 @@ function task(store: Opened, owner: Binding, requestId: string) {
 }
 function assign(store: Opened, owner: Binding, teamId: string, taskId: string, requestId: string,
   assignee: string, deadlineMs: number) {
+  pendingMembers(store, teamId);
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId, task: taskId, team: teamId, assignee, goal: 'probe', acceptance: 'evidence', deadlineMs,
   })).result.assignment!;

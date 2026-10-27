@@ -111,6 +111,7 @@ test('scale adds/removes active members within template bounds and active work b
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
   })).result.task!;
+  store.bind('lead1', 'lead-live');
   const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId: 'assign', task: task.id, team: created.id, goal: 'work', acceptance: 'tests',
   })).result.assignment!;

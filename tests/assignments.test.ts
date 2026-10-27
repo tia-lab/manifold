@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AssignmentPageSchema, OrgMutationEnvelopeSchema, TaskPageSchema } from '../src/types/protocol.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 
 function teamsBlueprint(): any {
   return {
@@ -50,6 +50,7 @@ function task(store: Store, owner: Binding, requestId: string, deps: string[] = 
   })).result.task!;
 }
 function assign(store: Store, binding: Binding, requestId: string, taskId: string, teamId: string, assignee?: string) {
+  pendingMembers(store, teamId);
   return OrgMutationEnvelopeSchema.parse(store.execute(binding, {
     op: 'assign', requestId, task: taskId, team: teamId, assignee, goal: 'probe', acceptance: 'evidence',
     claims: [{ kind: 'path', scope: 'src/assignment-' + requestId + '.ts' }],

@@ -16,6 +16,7 @@ import { coordinationSignal, dependenciesDone, resolveDeadlines } from '../../co
 import type { OrgMutationResult } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
 import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER } from '../launch.ts'
+import { reachable } from '../seats.ts'
 import { ExpectationStore } from '../expectations.ts'
 import { readAssignment } from './assignment-reads.ts'
 import { NO_TERMINATOR, TerminationService } from '../terminate.ts'
@@ -146,9 +147,12 @@ export class OrgCore {
   freeAssignee(team: Team, requested?: string): string | undefined {
     const busy = (agent: string) => Boolean(this.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent))
     const members = activeMembers(team.members)
+    // No dead fallback: a caller that gets undefined moves on to the next candidate team.
+    const reachableMember = (agent: string) => reachable(this.database, agent)
     if (requested)
-      return members.some((member) => member.agent === requested) && !busy(requested) ? requested : undefined
-    return members.find((member) => !busy(member.agent))?.agent}
+      return members.some((member) => member.agent === requested) && !busy(requested) && reachableMember(requested)
+        ? requested : undefined
+    return members.find((member) => !busy(member.agent) && reachableMember(member.agent))?.agent}
   promoteReadyTasks(): void {
     for (const row of this.database.all("SELECT id FROM tasks WHERE state='pending'")) {
       const task = this.task(String(row.id))

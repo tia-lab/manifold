@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
-import { fixture } from './helpers.ts';
+import { fixture, pendingMembers } from './helpers.ts';
 
 function teams(): any {
   return {
@@ -97,6 +97,7 @@ test('a composer that is not the converger may compose the team but cannot final
   const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'task.create', requestId: 'crew-task', feature: 'crew', kind: 'check', body: 'work',
   })).result.task!;
+  pendingMembers(store, team.id);
   const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'assign', requestId: 'crew-assign', task: task.id, team: team.id,
     assignee: pmAgent, goal: 'converger probe', acceptance: 'evidence',

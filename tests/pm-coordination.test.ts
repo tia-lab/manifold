@@ -1,3 +1,4 @@
+import { liveMembers } from './helpers.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -65,10 +66,12 @@ const pmWorkMembers = [
 ];
 
 function createTeam(store: Opened, lead: Binding, template: string, members: any[], requestId: string) {
-  return OrgMutationEnvelopeSchema.parse(store.execute(lead, {
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(lead, {
     op: 'team.compose', requestId, template, size: members.length,
     reason: 'PM coordination probe', launch: false,
   })).result.team!;
+  liveMembers(store, created.id);
+  return created;
 }
 function createTask(store: Opened, actor: Binding, requestId: string, kind: string) {
   return OrgMutationEnvelopeSchema.parse(store.execute(actor, {

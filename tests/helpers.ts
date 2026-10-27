@@ -72,3 +72,40 @@ export async function stubTransport(): Promise<any> {
     close: async () => {},
   };
 }
+
+// Make a composed member reachable for assignment without fabricating a live attempt:
+// a launch row still in flight is exactly the pending window the product accepts.
+export function pendingLaunch(store: Store, team: string, agent: string): void {
+  const now = Date.now(), intent = randomUUID();
+  store.database.run(
+    'INSERT INTO creation_intents(id,team,template,members_json,proposed_by,state) VALUES(?,?,?,?,?,?)',
+    intent, team, 'pipeline', JSON.stringify([{ agent, role: 'worker' }]), 'human', 'proposed');
+  store.database.run(
+    'INSERT INTO launches(id,intent,team,agent,purpose,profile,name,pane,state,requested_at,updated_at)' +
+    ' VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    randomUUID(), intent, team, agent, 'scale', 'provisioned', agent, 'w9:p-pending', 'requested', now, now);
+}
+
+export function pendingMembers(store: Store, team: string): void {
+  for (const row of store.database.all('SELECT agent FROM team_members WHERE team=? AND left_at IS NULL', team)) {
+    const agent = String(row.agent);
+    if (store.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent)) continue;
+    pendingLaunch(store, team, agent);
+  }
+}
+
+// End a live attempt without closing the store (simulates a session that stopped while its
+// assignment stayed open, e.g. before a rebind that requires zero live attempts).
+export function endAttempt(store: Store, agent: string): void {
+  store.database.run('UPDATE attempts SET ended_at=? WHERE agent=? AND ended_at IS NULL', Date.now(), agent);
+}
+
+// Bind every unbound member of a team: a running crew, used where seeding a pending
+// launch intent would reserve the identities and block a later compose.
+export function liveMembers(store: Store, team: string): void {
+  for (const row of store.database.all('SELECT agent FROM team_members WHERE team=? AND left_at IS NULL', team)) {
+    const agent = String(row.agent);
+    if (!store.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent))
+      store.bind(agent, agent + '-live');
+  }
+}
