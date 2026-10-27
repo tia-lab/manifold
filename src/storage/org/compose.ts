@@ -54,12 +54,12 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     // Authoritative topology rules are identical to the template path.
     const demand = slotDemand(template.memberSlots, size)
     const convergerRole = topology.mode === 'hub' || topology.mode === 'mesh' ? topology.convergerRole : undefined
-    if (convergerRole) {
-      requireThat(host.agentRole(actor) === convergerRole, 'DENIED',
-        'Composing actor must occupy the topology converger role.')
+    // Authority is the compose permission, not a role name: the converger is a topology
+    // slot filled from the pool. Finalize still requires the assigner to be a current
+    // member holding the converger role, so a non-converger composer cannot finalize.
+    if (convergerRole)
       requireThat(demand.some(entry => entry.role === convergerRole), 'INVALID_REQUEST',
         'Template has no slot for the converger role.')
-    }
 
     // Pool: declared agents only. Membership does not exhaust a seat: an agent may
     // belong to several teams (the PM layout relies on it). Only agents reserved by an
@@ -91,22 +91,27 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
       const profile = template.memberSlots.find(slot => slot.role === role)?.profile
       return { agent: candidate!.id, role, ...(profile ? { profile } : {}) }
     }
-    if (convergerRole) {
-      const actorAgent = host.policy.agents.find(agent => agent.id === actor)!
-      const profile = template.memberSlots.find(slot => slot.role === convergerRole)?.profile
-      chosen.push({ agent: actorAgent.id, role: convergerRole, ...(profile ? { profile } : {}) })
+    // Reserve the composer's own slot when its role fits the template.
+    const remaining = [...demand]
+    const actorRole = host.agentRole(actor)
+    const actorSlot = template.memberSlots.find(slot => slot.role === actorRole)
+    if (actorSlot) {
+      chosen.push({ agent: actor, role: actorRole,
+        ...(actorSlot.profile ? { profile: actorSlot.profile } : {}) })
+      const index = remaining.findIndex(entry => entry.role === actorRole)
+      if (index >= 0) remaining.splice(index, 1)
     }
-    for (const entry of demand) {
-      if (convergerRole && entry.role === convergerRole
-        && chosen.some(member => member.role === convergerRole)) continue
-      chosen.push(take(entry.role))
-    }
+    for (const entry of remaining) chosen.push(take(entry.role))
 
     // Per-owner quota sits under the global team cap.
-    const owned = Number(host.database.get(
-      'SELECT COUNT(*) AS n FROM teams WHERE created_by=? AND state IN ' + ACTIVE_STATES, actor)!.n)
-    requireThat(owned < caps.maxTeamsPerOwner, 'LIMIT',
-      'Per-owner team quota reached (' + owned + '/' + caps.maxTeamsPerOwner + ').')
+    // The quota bounds delegates, not the single human-facing authority, which stays
+    // under the global team cap.
+    if (host.agentRole(actor) !== host.policy.humanFacingRole) {
+      const owned = Number(host.database.get(
+        'SELECT COUNT(*) AS n FROM teams WHERE created_by=? AND state IN ' + ACTIVE_STATES, actor)!.n)
+      requireThat(owned < caps.maxTeamsPerOwner, 'LIMIT',
+        'Per-owner team quota reached (' + owned + '/' + caps.maxTeamsPerOwner + ').')
+    }
     const active = Number(host.database.get('SELECT COUNT(*) AS n FROM teams WHERE state IN ' + ACTIVE_STATES)!.n)
     requireThat(active < caps.maxTeams, 'LIMIT', 'Team cap reached.')
 

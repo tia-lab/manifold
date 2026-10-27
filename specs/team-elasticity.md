@@ -52,10 +52,11 @@ plain-policy test covers one accepted and two rejected without composition.
 
 - Default size = `max(bounds.minMembers, memberSlots.length)`; requested size
   must be `bounds.minMembers..effectiveMax`.
-- For effective hub/mesh the actor must occupy `convergerRole`; allocation
-  reserves it first. Otherwise `DENIED: Composing actor must occupy the topology
-  converger role.` Full lead scope is permission-only: a lead cannot occupy a
-  `pm` converger; a PM composes pm-converger elastic teams. Test both.
+- Authority to compose is the `compose` permission for that template; role names
+  confer nothing by themselves. The converger is a **topology slot filled from the
+  pool** — a composer need not occupy it. Finalize is unchanged: only the assigner
+  finalizes, and for hub/mesh the assigner must be a current member holding the
+  converger role, so a non-converger composer cannot finalize that team's work.
 - **PM-composable templates are exactly `research-elastic` and `eng-elastic`,
   both idle-retire.** `pm`, `pm-work` and `eng` are lead-only create and
   owner-retire; no owner-mode template is composable by a PM. A PM compose of any

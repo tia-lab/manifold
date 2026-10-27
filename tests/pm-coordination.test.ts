@@ -15,7 +15,7 @@ const repo = new URL('..', import.meta.url);
 const profileSource = new URL('.pi/manifold/profiles/pm-managed.json', repo);
 const skillSource = new URL('.pi/manifold/profiles/pm-managed/SKILL.md', repo);
 
-function pmFixture(t: { after(fn: () => void): void }, grantPmWorkCompose = false) {
+function pmFixture(t: { after(fn: () => void): void }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'manifold-pm-')));
   mkdirSync(join(root, '.pi/manifold/profiles'), { recursive: true });
   // Keep only the original identities: the PM layout deliberately shares workers across
@@ -24,7 +24,6 @@ function pmFixture(t: { after(fn: () => void): void }, grantPmWorkCompose = fals
   const original = ['lead', 'arch-1', 'eng-1', 'eng-2', 'rev-1', 'pm-1', 'pm-2'];
   profile.agents = profile.agents.filter((agent: { id: string }) => original.includes(agent.id));
   // The PM owns its work team, so the fixture grants pm-work composition to the pm role.
-  if (grantPmWorkCompose) profile.teams.permissions.pm.compose.templates.push('pm-work');
   writeFileSync(join(root, '.pi/manifold/profiles/pm-managed.json'), JSON.stringify(profile));
   writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
     format: 1,
@@ -150,13 +149,13 @@ test('proposed inactive PM profile has one owner channel and exact DeepSeek Flas
 });
 
 test('lead supervises a workstream while the PM owns its child rework and completion cycle', t => {
-  const f = pmFixture(t, true), store = f.open();
+  const f = pmFixture(t), store = f.open();
   const lead = store.bind('lead', 'lead-session');
   const pmOne = store.bind('pm-1', 'pm-one-session');
   const pmTwo = store.bind('pm-2', 'pm-two-session');
   const engineer = store.bind('eng-1', 'engineer-session');
   const engTeam = createTeam(store, lead, 'eng', engMembers, 'team-eng');
-  const pmWorkTeam = createTeam(store, pmOne, 'pm-work', pmWorkMembers, 'team-pm-work');
+  const pmWorkTeam = createTeam(store, lead, 'pm-work', pmWorkMembers, 'team-pm-work');
   const pmTeam = createTeam(store, lead, 'pm', pmMembers, 'team-pm');
   assert.equal(engTeam.state, 'active');
   assert.equal(engTeam.template, 'eng');
@@ -265,13 +264,13 @@ test('lead supervises a workstream while the PM owns its child rework and comple
 });
 
 test('role and routing denial keep one owner channel and unrelated PM blocked', t => {
-  const f = pmFixture(t, true), store = f.open();
+  const f = pmFixture(t), store = f.open();
   const lead = store.bind('lead', 'lead-session');
   const pmOne = store.bind('pm-1', 'pm-one-session');
   const pmTwo = store.bind('pm-2', 'pm-two-session');
   const engineer = store.bind('eng-1', 'engineer-session');
   const engineerTwo = store.bind('eng-2', 'engineer-two-session');
-  const pmWorkTeam = createTeam(store, pmOne, 'pm-work', pmWorkMembers, 'team-pm-work');
+  const pmWorkTeam = createTeam(store, lead, 'pm-work', pmWorkMembers, 'team-pm-work');
   createTeam(store, lead, 'pm', pmMembers, 'team-pm');
   const childTask = createTask(store, pmOne, 'child-denial', 'task');
   const child = assign(store, pmOne, {
@@ -313,11 +312,11 @@ test('role and routing denial keep one owner channel and unrelated PM blocked', 
 });
 
 test('PM delegation honors claim conflicts and per-assignment claim caps', t => {
-  const f = pmFixture(t, true), store = f.open();
+  const f = pmFixture(t), store = f.open();
   const lead = store.bind('lead', 'lead-session');
   const pmOne = store.bind('pm-1', 'pm-one-session');
   const pmTwo = store.bind('pm-2', 'pm-two-session');
-  const pmWorkTeam = createTeam(store, pmOne, 'pm-work', pmWorkMembers, 'team-pm-work');
+  const pmWorkTeam = createTeam(store, lead, 'pm-work', pmWorkMembers, 'team-pm-work');
   createTeam(store, lead, 'pm', pmMembers, 'team-pm');
   const first = createTask(store, pmOne, 'claim-first', 'task');
   assert.equal(createTask(store, pmOne, 'claim-first', 'task').id, first.id);

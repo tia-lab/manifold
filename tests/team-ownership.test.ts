@@ -15,12 +15,18 @@ function teams(): any {
         bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
       },
+      crew: {
+        memberSlots: [{ role: 'pm', count: 1 }, { role: 'worker', count: 1 }],
+        topology: { mode: 'hub', convergerRole: 'pm' },
+        bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['check'], retirePolicy: { mode: 'idle' },
+      },
     },
-    taskKinds: { implement: { template: 'pipeline' } },
+    taskKinds: { implement: { template: 'pipeline' }, check: { template: 'crew' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 2, meshMaxRounds: 1 },
     permissions: {
       owner: { mayAssign: true, mayDispatch: true,
-        compose: { templates: ['pipeline'] },
+        compose: { templates: ['pipeline', 'crew'] },
         scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       lead: { mayAssign: true, mayDispatch: true, retireOwn: 'none' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
@@ -77,4 +83,26 @@ test('the database refuses a team row without a creator', t => {
       .run('orphan', 'pipeline', 'orphan', '{}', 'active', 'digest', '', Date.now()), /team creator required/);
     assert.equal(String(database.prepare('SELECT created_by FROM teams WHERE id=?').get(team.id)!.created_by), 'human');
   } finally { database.close(); }
+});
+
+test('a composer that is not the converger may compose the team but cannot finalize', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'crew-1', template: 'crew', size: 2,
+    reason: 'converger probe', launch: false,
+  })).result.team!;
+  assert.deepEqual(team.members.map(member => member.role).sort(), ['pm', 'worker']);
+  const pmAgent = team.members.find(member => member.role === 'pm')!.agent;
+  const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'crew-task', feature: 'crew', kind: 'check', body: 'work',
+  })).result.task!;
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'assign', requestId: 'crew-assign', task: task.id, team: team.id,
+    assignee: pmAgent, goal: 'converger probe', acceptance: 'evidence',
+  })).result.assignment!;
+  const pm = store.bind(pmAgent, 'pm-crew');
+  store.execute(pm, { op: 'report', requestId: 'crew-report', assignment: assignment.id, evidence: 'done' });
+  assert.throws(() => store.execute(owner, {
+    op: 'finalize', requestId: 'crew-final', assignment: assignment.id, decision: 'accept',
+  }), { code: 'DENIED' }, 'the assigner must hold the converger role');
 });
