@@ -116,7 +116,7 @@ export async function addCommand(
 		rebind(null, dbFor(root, pointer)),
 		false
 	)
-	await transaction(root, entry, targetOf(expanded.manifest, expanded.teams))
+	await transaction(root, entry, targetOf(expanded.manifest, expanded.teams, pointer.limits))
 	return {
 		ok: true,
 		command: 'add',

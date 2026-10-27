@@ -68,7 +68,7 @@ function withTeams(): Record<string, unknown> {
 
 function writeInline(root: string, profile: Record<string, unknown>,
   projectId = 'inline_project'): void {
-  writeJson(root, '.pi/manifold/project.json', { ...profile, projectId });
+  writeJson(root, '.pi/manifold/project.json', { ...profile, projectId, limits: { maxActiveAttempts: 8, reservedAttempts: 1 } });
 }
 
 function writeUse(root: string, name: string, profile: Record<string, unknown>,
@@ -79,7 +79,7 @@ function writeUse(root: string, name: string, profile: Record<string, unknown>,
   const sha = sha256(bytes);
   writeBytes(root, '.pi/manifold/cache/profiles/' + sha + '.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
-    format: 1, projectId, active: name,
+    format: 1, projectId, active: name, limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'use', source, version } },
   });
   writeJson(root, '.pi/manifold/lock.json', {
@@ -98,7 +98,7 @@ function writeClone(root: string, name: string, profile: Record<string, unknown>
   const bytes = Buffer.from(JSON.stringify(profile), 'utf8');
   writeBytes(root, '.pi/manifold/profiles/' + name + '.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
-    format: 1, projectId, active: name,
+    format: 1, projectId, active: name, limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'clone' } },
   });
   return { sha: sha256(bytes), bytes };
@@ -141,10 +141,10 @@ test('inline project.json never reads legacy files for identity or teams', t => 
   const root = tempRoot(t);
   writeJson(root, '.pi/manifold/config.json', { projectId: 'legacy_project', teams: true });
   writeJson(root, '.pi/manifold/teams.json', { templates: {} });
-  writeInline(root, compactProfile({ maxActiveAttempts: 6 }), 'inline_project');
+  writeInline(root, compactProfile(), 'inline_project');
   const loaded = loadActiveConfiguration(root);
   assert.equal(loaded.manifest.projectId, 'inline_project');
-  assert.equal(loaded.manifest.maxActiveAttempts, 6);
+  assert.equal(loaded.limits.maxActiveAttempts, 8);
   assert.equal(loaded.teams, undefined);
 });
 
@@ -184,11 +184,11 @@ test('mixed or malformed project.json shapes are refused', t => {
 
 test('use profile loads verified cache bytes and returns expanded digests', t => {
   const root = tempRoot(t);
-  const written = writeUse(root, 'eng', compactProfile({ maxActiveAttempts: 6 }));
+  const written = writeUse(root, 'eng', compactProfile());
   const loaded = loadActiveConfiguration(root);
   assert.equal(loaded.mode, 'profile');
   assert.equal(loaded.active, 'eng');
-  assert.equal(loaded.manifest.maxActiveAttempts, 6);
+  assert.equal(loaded.limits.maxActiveAttempts, 8);
   assert.equal(loaded.sourceDigest, written.sha);
   assert.equal(loaded.policyDigest, digest(loaded.manifest));
   assert.equal(loaded.blueprintDigest, '');
@@ -209,17 +209,17 @@ test('supplied teams expands to TeamsBlueprint while Manifest.teams stays false'
 
 test('clone profile loads and detects local edits through digest changes', t => {
   const root = tempRoot(t);
-  const first = writeClone(root, 'local', compactProfile({ maxActiveAttempts: 6 }));
+  const first = writeClone(root, 'local', compactProfile());
   const loadedFirst = loadActiveConfiguration(root);
   assert.equal(loadedFirst.mode, 'profile');
   assert.equal(loadedFirst.active, 'local');
   assert.equal(loadedFirst.lockEntry, null);
   assert.equal(loadedFirst.sourceDigest, first.sha);
-  assert.equal(loadedFirst.manifest.maxActiveAttempts, 6);
+  assert.equal(loadedFirst.limits.maxActiveAttempts, 8);
 
-  const second = writeClone(root, 'local', compactProfile({ maxActiveAttempts: 7 }));
+  const second = writeClone(root, 'local', compactProfile({ roles: { lead: { sendTo: [{ role: 'lead', scope: 'same-team' }] } } }));
   const loadedSecond = loadActiveConfiguration(root);
-  assert.equal(loadedSecond.manifest.maxActiveAttempts, 7);
+  assert.equal(loadedSecond.limits.maxActiveAttempts, 8);
   assert.equal(loadedSecond.sourceDigest, second.sha);
   assert.notEqual(loadedSecond.policyDigest, loadedFirst.policyDigest);
 });
@@ -247,7 +247,7 @@ test('all-clone catalog accepts an empty lock while a missing use entry refuses'
 
 test('inactive-write journal permits active read across inactive drift only', t => {
   const root = tempRoot(t);
-  writeUse(root, 'eng', compactProfile({ maxActiveAttempts: 6 }));
+  writeUse(root, 'eng', compactProfile());
   const pointer = readJson(root, '.pi/manifold/project.json');
   pointer.profiles.solo = { mode: 'use', source: SOURCE, version: 'v2' };
   writeJson(root, '.pi/manifold/project.json', pointer);
@@ -258,7 +258,7 @@ test('inactive-write journal permits active read across inactive drift only', t 
 
   const active = loadActiveConfiguration(root);
   assert.equal(active.active, 'eng');
-  assert.equal(active.manifest.maxActiveAttempts, 6);
+  assert.equal(active.limits.maxActiveAttempts, 8);
 
   lock.profiles.eng.version = 'v9';
   writeJson(root, '.pi/manifold/lock.json', lock);
@@ -382,6 +382,7 @@ test('active null refuses activation with an actionable command', t => {
   const root = tempRoot(t);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId: 'profile_project', active: null,
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { eng: { mode: 'use', source: SOURCE, version: 'v1' } },
   });
   assert.throws(() => loadActiveConfiguration(root), { code: 'INVALID_REQUEST' });
@@ -402,7 +403,7 @@ test('missing lock, missing cache and checksum mismatch fail closed', t => {
   const corruptCache = tempRoot(t);
   const corrupt = writeUse(corruptCache, 'eng', compactProfile());
   writeBytes(corruptCache, '.pi/manifold/cache/profiles/' + corrupt.sha + '.json',
-    Buffer.from(JSON.stringify(compactProfile({ maxActiveAttempts: 99 })), 'utf8'));
+    Buffer.from(JSON.stringify(compactProfile({ teamIds: ['main', 'extra'] })), 'utf8'));
   assert.throws(() => loadActiveConfiguration(corruptCache), { code: 'STORAGE_UNAVAILABLE' });
 });
 

@@ -40,7 +40,6 @@
 		{ "id": "eng-2", "role": "engineer", "team": "eng", "parentId": "lead" },
 		{ "id": "rev-1", "role": "reviewer", "team": "eng", "parentId": "lead" }
 	],
-	"maxActiveAttempts": 6,
 	"connection": {
 		"serversEnv": "MANIFOLD_NATS_SERVERS",
 		"auth": { "mode": "none" }

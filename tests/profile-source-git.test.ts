@@ -47,7 +47,6 @@ function profileBytes(): Buffer {
       { id: 'lead', role: 'lead', team: 'main' },
       { id: 'worker', role: 'worker', team: 'main' },
     ],
-    maxActiveAttempts: 8,
     connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
   }));
 }
@@ -148,7 +147,7 @@ test('branch and full commit versions fetch the pinned commit', t => {
   const fixture = repoFixture(t);
   const branch = fetchGitProfile(fixture.root, { kind: 'git', url: fixture.url }, 'eng', 'main');
   assert.equal(branch.commit, fixture.first);
-  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), maxActiveAttempts: 7 })));
+  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), teamIds: ['main', 'extra'] })));
   const second = fixture.commit('two');
   const exact = fetchGitProfile(fixture.root, { kind: 'git', url: fixture.url }, 'eng', second);
   assert.equal(exact.commit, second);
@@ -235,7 +234,7 @@ test('full-commit fallback uses shallow heads and tags when fetch-by-id is rejec
 
 test('unreachable full commit fails the heads/tags fallback', t => {
   const fixture = repoFixture(t);
-  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), maxActiveAttempts: 7 })));
+  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), teamIds: ['main', 'extra'] })));
   const unreachable = fixture.commit('two');
   git(fixture.repo, ['reset', '--hard', fixture.first]);
   installGitShim(t, fixture.root);
@@ -245,7 +244,7 @@ test('unreachable full commit fails the heads/tags fallback', t => {
 
 test('a moved ref during fetch is refused instead of silently repinned', t => {
   const fixture = repoFixture(t);
-  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), maxActiveAttempts: 7 })));
+  fixture.write(Buffer.from(JSON.stringify({ ...JSON.parse(profileBytes().toString()), teamIds: ['main', 'extra'] })));
   const movedTo = fixture.commit('two');
   git(fixture.repo, ['reset', '--hard', fixture.first]);
   installGitShim(t, fixture.root, { move: { repo: fixture.repo, ref: 'refs/heads/main', to: movedTo } });

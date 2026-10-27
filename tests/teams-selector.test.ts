@@ -80,7 +80,7 @@ test('malformed or mixed inline shapes are refused', (t) => {
 
 test('the reserved control identity cannot be declared as an agent or role', () => {
   const example = JSON.parse(readFileSync(join(repoRoot, 'examples/communication.project.json'), 'utf8'));
-  const { projectId, ...compact } = example;
+  const { projectId, limits: _limits, ...compact } = example;
   const controlAgent = structuredClone(compact);
   controlAgent.agents[0].id = 'control';
   assert.throws(() => expandProfile(validateProfile(controlAgent), projectId, repoRoot),

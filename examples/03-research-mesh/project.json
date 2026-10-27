@@ -13,7 +13,7 @@
     { "id": "res-2", "role": "researcher", "team": "lab", "parentId": "lead" },
     { "id": "res-3", "role": "researcher", "team": "lab", "parentId": "lead" }
   ],
-  "maxActiveAttempts": 8,
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
   "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } },
   "teams": {
     "templates": {

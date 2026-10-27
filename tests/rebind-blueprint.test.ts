@@ -70,9 +70,8 @@ function compactProfile(f: ReturnType<typeof fixture>, teams: any,
     format: 1,
     humanFacingRole: f.manifest.humanFacingRole,
     roles: f.manifest.roles,
-    teamIds: f.manifest.teamIds,
+    teamIds: [...f.manifest.teamIds, 'extra'],
     agents: f.manifest.agents,
-    maxActiveAttempts: f.manifest.maxActiveAttempts,
     connection: f.manifest.connection,
     ...(teams ? { teams: {
       templates: teams.templates,
@@ -91,6 +90,7 @@ function writeUseProfile(root: string, projectId: string, compact: unknown) {
   const sha = writeCachedProfile(root, bytes);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId, active: 'eng',
+    limits: { maxActiveAttempts: 6, reservedAttempts: 1 },
     profiles: { eng: { mode: 'use', source: SOURCE, version: 'v1' } },
   });
   writeJson(root, '.pi/manifold/lock.json', {
@@ -195,7 +195,7 @@ function withIntent(f: ReturnType<typeof fixture>, memberProfile: string) {
 test('profile policy-only rebind updates both columns and is then a no-op', t => {
   const f = teamRoot(t);
   const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsBlueprint()));
   const result = rebindPolicyTo(f.root, target, 'profile policy');
   assert.equal(result.changed, true);
   assert.equal(result.replay, false);
@@ -215,12 +215,12 @@ test('profile policy-only rebind updates both columns and is then a no-op', t =>
 test('blueprint-only rebind changes the blueprint while preserving policy', t => {
   const f = teamRoot(t);
   const base = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsBlueprint()));
   rebindPolicyTo(f.root, base, 'base profile');
   const changedTeams = teamsBlueprint();
   changedTeams.permissions.owner.mayProposeTemplate = false;
   const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, changedTeams, { maxActiveAttempts: 6 }));
+    compactProfile(f, changedTeams));
   const result = rebindPolicyTo(f.root, target, 'blueprint only');
   assert.equal(result.changed, true);
   assert.equal(result.fromPolicy, result.toPolicy);
@@ -257,16 +257,20 @@ test('prior-row guard covers exact and mismatched collisions without metadata wr
   ];
   for (const c of cases) {
     const f = teamRoot(t);
+    const baseTeams = teamsBlueprint();
+    const targetTeams = teamsBlueprint();
+    targetTeams.permissions.owner.mayProposeTemplate = false;
     const base = writeUseProfile(f.root, f.manifest.projectId,
-      compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+      compactProfile(f, baseTeams));
     rebindPolicyTo(f.root, base, 'base');
     const target = writeUseProfile(f.root, f.manifest.projectId,
-      compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 7 }));
+      compactProfile(f, targetTeams));
     // The crafted row itself advances the retained-history token the call will read.
     const history = auditRows(f.root).length + 1;
     const requestId = 'rebind-' + digest({
       fromPolicy: base.policyDigest, toPolicy: target.policyDigest,
       fromBlueprint: base.blueprintDigest, toBlueprint: target.blueprintDigest,
+      fromLimits: readMeta(f.root).limits, toLimits: target.limitsDigest,
       reason: 'collision', history,
     }).slice(0, 24);
     const row: AuditRow = {
@@ -286,10 +290,13 @@ test('prior-row guard covers exact and mismatched collisions without metadata wr
 
 test('real A->B->A->B same-reason transitions append unique audits and a retry is a no-op', t => {
   const f = teamRoot(t);
+  const teamsA = teamsBlueprint();
+  const teamsB = teamsBlueprint();
+  teamsB.permissions.owner.mayProposeTemplate = false;
   const targetA = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsA));
   const targetB = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 7 }));
+    compactProfile(f, teamsB));
   const ids: string[] = [];
   const a1 = rebindPolicyTo(f.root, targetA, 'cycle');
   ids.push(a1.requestId);
@@ -322,13 +329,13 @@ test('real blueprint-only A->B->A->B same-reason transitions append unique audit
   const teamsB = teamsBlueprint();
   teamsB.permissions.owner.mayProposeTemplate = false;
   const targetA = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsA, { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsA));
   const first = rebindPolicyTo(f.root, targetA, 'blueprint cycle');
   assert.equal(first.changed, true);
   assert.equal(auditRows(f.root).length, 1);
   const ids = [first.requestId];
   const targetB = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsB, { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsB));
   const b1 = rebindPolicyTo(f.root, targetB, 'blueprint cycle');
   ids.push(b1.requestId);
   assert.equal(b1.changed, true);
@@ -336,7 +343,7 @@ test('real blueprint-only A->B->A->B same-reason transitions append unique audit
   assert.notEqual(b1.fromBlueprint, b1.toBlueprint);
   assert.equal(auditRows(f.root).length, 2);
   const targetA2 = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsA, { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsA));
   const a2 = rebindPolicyTo(f.root, targetA2, 'blueprint cycle');
   ids.push(a2.requestId);
   assert.equal(a2.changed, true);
@@ -344,7 +351,7 @@ test('real blueprint-only A->B->A->B same-reason transitions append unique audit
   assert.notEqual(a2.fromBlueprint, a2.toBlueprint);
   assert.equal(auditRows(f.root).length, 3);
   const targetB2 = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsB, { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsB));
   const b2 = rebindPolicyTo(f.root, targetB2, 'blueprint cycle');
   ids.push(b2.requestId);
   assert.equal(b2.changed, true);
@@ -392,7 +399,7 @@ test('an active member launch profile must exist in the target blueprint', t => 
   const f = teamRoot(t);
   withTeam(f, 'workerProfile');
   const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsBlueprint()));
   assert.throws(() => rebindPolicyTo(f.root, target, 'member profile'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);
 });
@@ -401,7 +408,7 @@ test('a proposed intent launch profile must exist in the target blueprint', t =>
   const f = teamRoot(t);
   withIntent(f, 'intentProfile');
   const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 6 }));
+    compactProfile(f, teamsBlueprint()));
   assert.throws(() => rebindPolicyTo(f.root, target, 'intent profile'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);
 });
@@ -409,7 +416,7 @@ test('a proposed intent launch profile must exist in the target blueprint', t =>
 test('operator command rebinds the loaded profile under the shared operator lock', async t => {
   const f = teamRoot(t);
   const target = writeUseProfile(f.root, f.manifest.projectId,
-    compactProfile(f, teamsBlueprint(), { maxActiveAttempts: 5 }));
+    compactProfile(f, teamsBlueprint()));
   const app = instance(), notices: string[] = [];
   const holder = acquireOperatorLock(f.root, 'test holder');
   await assert.rejects(app.command('manifold-rebind', JSON.stringify({ reason: 'locked probe' }), context(f.root, notices)),

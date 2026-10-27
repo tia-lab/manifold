@@ -23,7 +23,6 @@ export const ManifestSchema = z.strictObject({
   })).refine(r => Object.keys(r).length > 0 && Object.keys(r).length <= 64),
   teamIds: z.array(Id).min(1).max(64),
   agents: z.array(AgentSchema).min(1).max(256),
-  maxActiveAttempts: z.number().int().min(1).max(256).default(8),
   connection: ConnectionSchema,
 });
 export type Agent = z.infer<typeof AgentSchema>;

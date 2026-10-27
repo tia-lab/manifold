@@ -129,7 +129,6 @@ export function composeExpanded(
 		roles,
 		teamIds,
 		agents: mergedAgents,
-		maxActiveAttempts: primary.manifest.maxActiveAttempts,
 		connection: primary.manifest.connection
 	})
 	return { manifest, teams: composeTeams(inputs, manifest, root) }

@@ -3,6 +3,7 @@ import { ManifoldError, requireThat } from '../../errors.ts'
 import { digest } from '../../policy.ts'
 import { rebindPolicyTo } from '../../storage/database.ts'
 import type { RebindTarget } from '../../storage/database.ts'
+import type { Limits } from '../../types/limits.ts'
 import { teamsBlueprintDigest } from '../../teams-blueprint.ts'
 import type { Profile } from '../../types/profile.ts'
 import { readCachedProfile, sha256Hex } from '../cache.ts'
@@ -91,13 +92,16 @@ export function parseProfile(bytes: Buffer): Profile {
 
 export function targetOf(
 	manifest: ReturnType<typeof expandProfile>['manifest'],
-	teams: ReturnType<typeof expandProfile>['teams']
+	teams: ReturnType<typeof expandProfile>['teams'],
+	limits: Limits
 ): RebindTarget {
 	return {
 		manifest,
 		teams,
+		limits,
 		policyDigest: digest(manifest),
-		blueprintDigest: teams ? teamsBlueprintDigest(teams) : ''
+		blueprintDigest: teams ? teamsBlueprintDigest(teams) : '',
+		limitsDigest: digest(limits)
 	}
 }
 
@@ -282,7 +286,7 @@ export function useTarget(
 		profile,
 		expanded,
 		sourceDigest: lockEntry.resolved.sha256,
-		target: targetOf(expanded.manifest, expanded.teams),
+		target: targetOf(expanded.manifest, expanded.teams, pointer.limits),
 		entry: entry as Extract<PointerEntry, { mode: 'use' }>,
 		lockEntry
 	}
@@ -302,7 +306,7 @@ export function cloneTarget(
 		profile,
 		expanded,
 		sourceDigest: sha256Hex(bytes),
-		target: targetOf(expanded.manifest, expanded.teams)
+		target: targetOf(expanded.manifest, expanded.teams, pointer.limits)
 	}
 }
 
@@ -334,7 +338,7 @@ export function compositionTarget(
 	})
 	const expanded = composeExpanded(inputs, root)
 	return { names, expanded, sourceDigest: compositionSourceDigest(inputs),
-		target: targetOf(expanded.manifest, expanded.teams) }
+		target: targetOf(expanded.manifest, expanded.teams, pointer.limits) }
 }
 
 export function sourceFromArgument(value: string): ProfileSource {

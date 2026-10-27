@@ -78,7 +78,7 @@ test('reopen retains intent/receipt; exact old binding must be reconciled, never
   assert.equal(s.outbox(next)[0].id, sent.messageId);
   assert.deepEqual(MutationEnvelopeSchema.parse(s.execute(next, send('recover'))).result, sent);
   assert.throws(() => s.execute(a, { op: 'status' }), { code: 'STALE_ATTEMPT' });
-  f.manifest.maxActiveAttempts = 7; f.save();
+  f.limits.maxActiveAttempts = 7; f.save();
   assert.throws(() => s.execute(next, send('stale')), { code: 'STALE_POLICY' });
 });
 

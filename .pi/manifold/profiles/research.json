@@ -190,7 +190,6 @@
       "parentId": "lead"
     }
   ],
-  "maxActiveAttempts": 13,
   "connection": {
     "serversEnv": "MANIFOLD_NATS_SERVERS",
     "auth": {

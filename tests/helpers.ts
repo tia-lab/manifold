@@ -29,10 +29,11 @@ export function fixture(t?: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'manifold-test-'));
   mkdirSync(join(root, '.pi/manifold'), { recursive: true });
   const base = JSON.parse(readFileSync(new URL('../examples/communication.project.json', import.meta.url), 'utf8'));
-  const { projectId: _exampleProject, ...compact } = base;
+  const { projectId: _exampleProject, limits: baseLimits, ...compact } = base;
   compact.connection.serversEnv = 'MANIFOLD_TEST_NATS';
   const projectId = 'test_' + randomUUID();
   const manifest = expandProfile(validateProfile(compact), projectId, root).manifest;
+  const limits = { ...(baseLimits ?? { maxActiveAttempts: 8, reservedAttempts: 1 }) };
   let teams: any = null;
   const save = () => {
     const value: any = {
@@ -42,9 +43,9 @@ export function fixture(t?: TestContext) {
       roles: manifest.roles,
       teamIds: manifest.teamIds,
       agents: manifest.agents,
-      maxActiveAttempts: manifest.maxActiveAttempts,
       connection: manifest.connection,
     };
+    value.limits = limits;
     if (teams) value.teams = compactTeams(teams, root);
     writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(value));
   };
@@ -53,7 +54,7 @@ export function fixture(t?: TestContext) {
   const stores: Store[] = [];
   const cleanup = () => { for (const s of stores) s.close(); rmSync(root, { recursive: true, force: true }); };
   t?.after(cleanup);
-  return { root, manifest, save, setTeams, cleanup, open: (launcher?: Launcher, paneProvider?: PaneProvider,
+  return { root, manifest, limits, save, setTeams, cleanup, open: (launcher?: Launcher, paneProvider?: PaneProvider,
     terminator?: SessionTerminator) => {
     const s = new Store(root, { launcher, paneProvider, terminator }); stores.push(s); return s;
   } };

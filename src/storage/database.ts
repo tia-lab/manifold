@@ -9,6 +9,8 @@ import {
 } from '../teams-blueprint.ts';
 import type { Manifest } from '../types/policy.ts';
 import type { TeamsBlueprint } from '../types/org.ts';
+import { LimitsSchema } from '../types/limits.ts';
+import type { Limits } from '../types/limits.ts';
 import { PolicyRebindRequestSchema, PolicyRebindResultSchema } from '../types/storage.ts';
 import type { PolicyRebindResult } from '../types/storage.ts';
 import { SCHEMA, SCHEMA_VERSION } from './schema.ts';
@@ -34,7 +36,7 @@ BEGIN SELECT RAISE(ABORT,'retained policy rebind audit'); END;
 `;
 
 interface RebindMetadata {
-  version?: number; project?: string; root?: string; policy?: string; blueprint?: string;
+  version?: number; project?: string; root?: string; policy?: string; blueprint?: string; limits?: string;
 }
 interface IntentMember { agent: string; role: string; profile?: string }
 function parseIntentMembers(value: string): IntentMember[] {
@@ -64,7 +66,7 @@ export class Database {
   readonly db: DatabaseSync;
   private statements = new Map<string, StatementSync>();
   private closed = false;
-  constructor(root: string, project: string, policy: string) {
+  constructor(root: string, project: string, policy: string, limits: string) {
     const path = safePath(root, '.pi/manifold/state/manifold.sqlite');
     for (const suffix of ['-wal', '-shm']) safePath(root, '.pi/manifold/state/manifold.sqlite' + suffix);
     const existed = existsSync(path);
@@ -74,26 +76,27 @@ export class Database {
       if (existed) {
         const metadata = this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='metadata'").get();
         requireThat(metadata, 'STORAGE_UNAVAILABLE', 'Unknown database; refusing reset/migration.');
-        this.checkMetadata(root, project, policy);
+        this.checkMetadata(root, project, policy, limits);
       }
       const mode = this.db.prepare('PRAGMA journal_mode=WAL').get();
       requireThat(mode?.journal_mode === 'wal', 'STORAGE_UNAVAILABLE', 'SQLite WAL is required.');
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;');
       if (!existed) this.transaction(() => {
         this.db.exec(SCHEMA);
-        this.run('INSERT INTO metadata(singleton,version,project,root,policy,limits) VALUES(1,?,?,?,?,\'\')',
-          SCHEMA_VERSION, project, root, policy);
+        this.run('INSERT INTO metadata(singleton,version,project,root,policy,limits) VALUES(1,?,?,?,?,?)',
+          SCHEMA_VERSION, project, root, policy, limits);
       });
-      this.checkMetadata(root, project, policy);
+      this.checkMetadata(root, project, policy, limits);
     } catch (error) { this.db.close(); throw safeError(error); }
   }
-  private checkMetadata(root: string, project: string, policy: string): void {
+  private checkMetadata(root: string, project: string, policy: string, limits: string): void {
     const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get();
     // Report observed-versus-expected so the operator can tell an old runtime from a foreign root.
     const mismatches = [
       row?.version === SCHEMA_VERSION ? '' : 'stored version ' + String(row?.version) + ' versus running ' + SCHEMA_VERSION,
       row?.project === project ? '' : 'stored project ' + String(row?.project) + ' versus running ' + project,
       row?.root === root ? '' : 'stored root ' + String(row?.root) + ' versus running ' + root,
+      String(row?.limits ?? '') === limits ? '' : 'stored limits ' + String(row?.limits ?? '') + ' versus running ' + limits,
     ].filter(Boolean);
     requireThat(mismatches.length === 0, 'STORAGE_UNAVAILABLE',
       'Incompatible database (' + mismatches.join('; ') + '); do not reset history.');
@@ -127,8 +130,10 @@ export class Database {
 export interface RebindTarget {
   manifest: Manifest;
   teams: TeamsBlueprint | undefined;
+  limits: Limits;
   policyDigest: string;
   blueprintDigest: string;
+  limitsDigest: string;
 }
 
 /**
@@ -152,6 +157,10 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
     const toBlueprint = teamsBlueprintDigest(teams);
     requireThat(target.blueprintDigest === toBlueprint, 'INVALID_REQUEST',
       'Rebind target blueprint digest does not match its blueprint.');
+    const limits = LimitsSchema.parse(target.limits);
+    const toLimits = digest(limits);
+    requireThat(target.limitsDigest === toLimits, 'INVALID_REQUEST',
+      'Rebind target limits digest does not match its limits.');
     const path = safePath(root, '.pi/manifold/state/manifold.sqlite');
     for (const suffix of ['-wal', '-shm']) safePath(root, '.pi/manifold/state/manifold.sqlite' + suffix);
     requireThat(existsSync(path), 'STORAGE_UNAVAILABLE', 'No existing database; activate once before rebinding.');
@@ -170,6 +179,7 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         'Stored root differs; a policy rebind cannot change canonical root.');
       const fromPolicy = String(metadata.policy ?? '');
       const fromBlueprint = String(metadata.blueprint ?? '');
+      const fromLimits = String(metadata.limits ?? '');
       requireThat(fromPolicy.length > 0, 'STORAGE_UNAVAILABLE', 'Stored policy digest is missing; preserve history.');
       const count = (sql: string, ...args: SQLInputValue[]) =>
         Number((database.prepare(sql).get(...args) as { n: number }).n);
@@ -178,9 +188,9 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       // already-current target is handled as a no-op below and never reaches the audit.
       const history = count('SELECT COUNT(*) AS n FROM policy_rebinds WHERE project=?', manifest.projectId);
       const requestId = 'rebind-' + digest({
-        fromPolicy, toPolicy, fromBlueprint, toBlueprint, reason: request.reason, history,
+        fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, reason: request.reason, history,
       }).slice(0, 24);
-      const changed = fromPolicy !== toPolicy || fromBlueprint !== toBlueprint;
+      const changed = fromPolicy !== toPolicy || fromBlueprint !== toBlueprint || fromLimits !== toLimits;
       if (!changed) {
         database.exec('COMMIT');
         return PolicyRebindResultSchema.parse({
@@ -276,13 +286,13 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         requireThat(manifest.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
           'Policy rebind would strand unprocessed mail for removed agent ' + endpoint.agent + '.');
       const pendingMessages = count('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL');
-      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=? WHERE singleton=1 AND policy=? AND blueprint=?')
-        .run(toPolicy, toBlueprint, fromPolicy, fromBlueprint);
+      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=?, limits=? WHERE singleton=1 AND policy=? AND blueprint=? AND limits=?')
+        .run(toPolicy, toBlueprint, toLimits, fromPolicy, fromBlueprint, fromLimits);
       requireThat(Number(updated.changes) === 1, 'STALE_POLICY', 'Policy or blueprint changed concurrently; retry.');
       const at = Date.now();
-      database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, 'operator', requestId, request.reason,
+      database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,from_limits,to_limits,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, 'operator', requestId, request.reason,
         SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams.length, pendingMessages, at);
       database.exec('COMMIT');
       return PolicyRebindResultSchema.parse({

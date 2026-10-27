@@ -47,7 +47,6 @@ function profile(overrides: Record<string, unknown> = {}): Record<string, unknow
       { id: 'lead', role: 'lead', team: 'main' },
       { id: 'worker', role: 'worker', team: 'main' },
     ],
-    maxActiveAttempts: 8,
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
     ...overrides,
   };
@@ -59,6 +58,7 @@ function writeInitial(root: string, name = 'base', value = profile(), active: st
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   const sha = writeCachedProfile(root, bytes);
   writeJson(root, '.pi/manifold/project.json', { format: 1, projectId: 'profile_project', active,
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'use', source: SOURCE, version: 'v1' } } });
   writeJson(root, '.pi/manifold/lock.json', { format: 1, profiles: { [name]: {
     source: SOURCE, version: 'v1',
@@ -77,7 +77,7 @@ function makeRepo(root: string) {
     git(repo, ['add', '.']); git(repo, ['commit', '-qm', tag]); git(repo, ['tag', tag]);
     return git(repo, ['rev-parse', 'HEAD']);
   };
-  commit(profile({ maxActiveAttempts: 6 }), 'v1');
+  commit(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT1', auth: { mode: 'none' } } }), 'v1');
   return { repo, url: 'file://' + repo, commit };
 }
 
@@ -113,7 +113,7 @@ test('public command registration lists clone and excludes fork/unfork', async t
   assert.match(registered[0].description, /clone/);
   assert.doesNotMatch(registered[0].description, /fork|unfork/);
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project' });
+  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
   const notices: string[] = [];
   const ctx = {
     isProjectTrusted: () => true, cwd: root,
@@ -153,7 +153,7 @@ test('add stages cache/pointer/lock without activating and is idempotent', async
 test('mutating commands hold the operator lock before fetch and cache staging', async t => {
   const root = tempRoot(t);
   writeInitial(root, 'base');
-  const bytes = Buffer.from(JSON.stringify(profile({ maxActiveAttempts: 5 })));
+  const bytes = Buffer.from(JSON.stringify(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT2', auth: { mode: 'none' } } })));
   const lockDuringFetch: boolean[] = [];
   const fetchImpl = async () => {
     lockDuringFetch.push(existsSync(join(root, '.pi/manifold/operator.lock')));
@@ -214,7 +214,7 @@ test('failed mutating commands release the operator lock', async t => {
 test('a rebind failure rolls back and releases the operator lock', async t => {
   const root = tempRoot(t);
   writeInitial(root, 'base', profile(), 'base');
-  const otherBytes = Buffer.from(JSON.stringify(profile({ maxActiveAttempts: 7 })));
+  const otherBytes = Buffer.from(JSON.stringify(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT3', auth: { mode: 'none' } } })));
   const otherSha = writeCachedProfile(root, otherBytes);
   const pointer = readJson(root, '.pi/manifold/project.json');
   pointer.profiles.other = { mode: 'use', source: SOURCE, version: 'v1' };
@@ -298,7 +298,7 @@ test('active update rebinds policy once and a repeated update is a no-op', async
   const store = new Store(root);
   store.close();
   const before = dbRow(root, 'SELECT policy,blueprint FROM metadata WHERE singleton=1');
-  repo.commit(profile({ maxActiveAttempts: 7 }), 'v2');
+  repo.commit(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT4', auth: { mode: 'none' } } }), 'v2');
   const updated = await run(root, 'update eng v2');
   assert.equal(updated.changed, true);
   const after = dbRow(root, 'SELECT policy,blueprint FROM metadata WHERE singleton=1');
@@ -319,7 +319,7 @@ test('gc keeps lock and journal roots and removes unreferenced cache blobs', asy
   writeInitial(root, 'base');
   const repo = makeRepo(root);
   await run(root, 'add eng git:' + repo.url + ' v1');
-  const orphan = writeCachedProfile(root, Buffer.from(JSON.stringify(profile({ maxActiveAttempts: 3 }))));
+  const orphan = writeCachedProfile(root, Buffer.from(JSON.stringify(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT5', auth: { mode: 'none' } } }))));
   const referenced = readJson(root, '.pi/manifold/lock.json').profiles.eng.resolved.sha256;
   const result = await run(root, 'gc');
   assert.equal(result.ok, true);
@@ -330,7 +330,7 @@ test('gc keeps lock and journal roots and removes unreferenced cache blobs', asy
 
 test('inline status works while catalog mutations refuse before side effects', async t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project' });
+  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
   await assert.rejects(() => run(root, 'status', false), { code: 'DENIED' });
   const status = await run(root, 'status');
   assert.equal(status.mode, 'inline');

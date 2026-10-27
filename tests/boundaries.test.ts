@@ -169,7 +169,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
       messageId: MessagePageSchema.parse(result.details).items[0].id }, undefined, undefined, ctx);
     assert.match(JSON.stringify(ack), /"accepted":true/);
     failColors = false;
-    f.manifest.maxActiveAttempts = 1; f.save();
+    f.limits.maxActiveAttempts = 1; f.save();
     await commands.get('manifold')!.handler('', ctx);
     assert.match(notifications.at(-1)!, /STALE_POLICY/);
     assert.match(statuses.at(-1)!, /○ Manifold · STALE_POLICY/);

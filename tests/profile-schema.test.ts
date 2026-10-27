@@ -45,7 +45,7 @@ function minimalProfile(): Profile {
 
 test('the inline engineering example expands through the compact schema', () => {
   const example = JSON.parse(readFileSync(join(repoRoot, 'examples/02-engineering-workflow/project.json'), 'utf8'));
-  const { projectId, ...compact } = example;
+  const { projectId, limits: _limits, ...compact } = example;
   const expanded = expandProfile(validateProfile(compact), projectId, repoRoot);
   assert.equal(expanded.manifest.projectId, projectId);
   assert.equal(expanded.teams!.templates.squad!.bounds!.maxMembers, 8);

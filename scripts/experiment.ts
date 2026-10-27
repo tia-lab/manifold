@@ -19,12 +19,12 @@ if (process.argv[2] === 'prepare') {
   let input: any;
   try { input = JSON.parse(readFileSync(join(repo, 'examples/communication.project.json'), 'utf8')); }
   catch { throw new ManifoldError('INVALID_REQUEST', 'Invalid communication example; refusing fixture activation.'); }
-  const { projectId: _exampleProject, ...profile } = input;
+  const { projectId: _exampleProject, limits: _exampleLimits, ...profile } = input;
   const projectId = 'experiment_' + nonce;
   const inline = {
     ...profile,
     projectId,
-    maxActiveAttempts: 3,
+    limits: { maxActiveAttempts: 3, reservedAttempts: 1 },
     agents: [
       { id: 'human', role: 'owner', team: 'main' },
       { id: 'alpha', role: 'worker', team: 'main', parentId: 'human' },

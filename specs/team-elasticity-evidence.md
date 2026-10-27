@@ -42,3 +42,35 @@ Executed evidence:
 Limits and non-effects: no behaviour change, no permission model, no creator
 trigger, no compose/scale, no profile or project rewrite, no live activation, no
 broker or Git effects beyond the Stage A commit.
+
+## Stage B1 — project limits plumbing (executed 2026-10-27)
+
+Scope: the attempt ceiling moves from the manifest/profile to a required,
+project-level `limits` block. No permission, ownership, op or template change.
+
+Changed surface:
+
+- `src/types/limits.ts` (new): `LimitsSchema { maxActiveAttempts 1..256, reservedAttempts 0..1 }`.
+- `src/types/policy.ts` / `src/types/profile.ts`: `maxActiveAttempts` removed from the
+  manifest and the compact profile; inline projects require `limits`.
+- `src/loader/index.ts`, `load.ts`, `schema.ts`: pointer and inline project carry
+  `limits`; `LoadedConfiguration` exposes `limits` and `limitsDigest`.
+- `src/storage/store.ts`: `limits`/`limitsHash`; `currentPolicy()` compares the
+  limits digest; bind uses `attemptCeiling(agentId)`, which adds
+  `reservedAttempts` only for the human-facing identity.
+- `src/storage/database.ts`, `org/schema.ts`: metadata stores the limits digest;
+  `checkMetadata` compares it; the v3 migration writes it.
+- **Rebind now covers limits**: `RebindTarget` carries `limits`/`limitsDigest`,
+  `rebindPolicyTo` validates and compares them, includes them in the request-id
+  digest, updates `metadata.limits`, and records `from_limits`/`to_limits` in the
+  retained audit. A limits-only change is a real rebind (`changed: true`).
+- Project/profile/example fixtures migrated to the new shape.
+
+Executed evidence:
+
+- `npm run check` — passed.
+- `npm test` — **325 passed, 1 opt-in NATS skip, 0 failed** (326).
+- Live database: still **v2**, stored policy `ac1e004a…` versus the new configuration
+  digest `0831bc7d…` — deliberately stale at the zero-work boundary; activation and
+  migration remain Stage F.
+

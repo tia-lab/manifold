@@ -33,7 +33,7 @@ function teamsBlueprint(): any {
 }
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
-  f.manifest.maxActiveAttempts = 12;
+  f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
@@ -88,7 +88,7 @@ function profileFixture(t: TestContext) {
     writeFileSync(clone, JSON.stringify(profileDocument(deadlines)));
   writeProfile({ reportedMs: 10000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 });
   writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
-    format: 1, projectId: 'watchdog_profile', active: 'local',
+    format: 1, projectId: 'watchdog_profile', active: 'local', limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { local: { mode: 'clone' } },
   }));
   t.after(() => { for (const store of stores) store.close(); rmSync(root, { recursive: true, force: true }); });

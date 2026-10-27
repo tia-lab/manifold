@@ -38,7 +38,7 @@ test('experiment prepare emits a loadable inline project and initializes an isol
   const loaded = loadActiveConfiguration(fixtureRoot);
   assert.equal(loaded.mode, 'inline');
   assert.equal(loaded.manifest.projectId, result.projectId);
-  assert.equal(loaded.manifest.maxActiveAttempts, 3);
+  assert.equal(loaded.limits.maxActiveAttempts, 3);
   assert.deepEqual(loaded.manifest.agents.map(agent => agent.id), ['human', 'alpha', 'beta']);
   assert.equal(loaded.teams, undefined);
 

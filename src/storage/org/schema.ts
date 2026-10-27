@@ -48,7 +48,7 @@ function backfillCreator(database: DatabaseSync): void {
 function rebuildTeamTrigger(database: DatabaseSync): void {
   database.exec('DROP TRIGGER IF EXISTS immutable_team_content')
   database.exec("CREATE TRIGGER immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_by,created_at ON teams BEGIN SELECT RAISE(ABORT,'immutable team content'); END;")}
-function prepare(root: string, project: string, policy: string, teamsBlueprintDigest: string): void {
+function prepare(root: string, project: string, policy: string, teamsBlueprintDigest: string, limitsDigest: string): void {
   const path = safePath(root, STATE)
   for (const suffix of ['-wal', '-shm']) safePath(root, STATE + suffix)
   if (!existsSync(path)) return
@@ -75,7 +75,8 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     database.exec(ORG_SCHEMA)
     backfillCreator(database)
     rebuildTeamTrigger(database)
-    database.prepare('UPDATE metadata SET version=?, blueprint=? WHERE singleton=1').run(SCHEMA_VERSION, teamsBlueprintDigest)
+    database.prepare('UPDATE metadata SET version=?, blueprint=?, limits=? WHERE singleton=1')
+      .run(SCHEMA_VERSION, teamsBlueprintDigest, limitsDigest)
     database.exec('COMMIT')} catch (error) {
     if (database) {
       try {
@@ -83,8 +84,9 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
         /* retain original diagnostic */}}
     throw safeError(error)} finally {
     database?.close()}}
-export function prepareOrgSchema(root: string, project: string, policy: string, teamsBlueprintDigest: string): void {
-  prepare(root, project, policy, teamsBlueprintDigest)}
+export function prepareOrgSchema(root: string, project: string, policy: string, teamsBlueprintDigest: string,
+  limitsDigest: string): void {
+  prepare(root, project, policy, teamsBlueprintDigest, limitsDigest)}
 export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
   addTeamsBlueprintColumn(database)
   database.db.exec(ORG_SCHEMA)

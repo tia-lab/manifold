@@ -15,7 +15,7 @@
     { "id": "impl-1", "role": "implementer", "team": "pipeline", "parentId": "lead" },
     { "id": "rev-1", "role": "reviewer", "team": "pipeline", "parentId": "lead" }
   ],
-  "maxActiveAttempts": 8,
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
   "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } },
   "teams": {
     "templates": {

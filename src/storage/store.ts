@@ -5,6 +5,7 @@ import { CONTROL_SENDER, canSend, digest, findAgent, permitSend, projectRoot } f
 import { loadActiveConfiguration } from '../loader/index.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org/index.ts';
 import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
+import type { Limits } from '../types/limits.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
@@ -62,6 +63,8 @@ export class Store {
   readonly policyHash: string;
   readonly teamsBlueprint: TeamsBlueprint | undefined;
   readonly teamsBlueprintHash: string;
+  readonly limits: Limits;
+  readonly limitsHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
   constructor(root: string, options?: {
@@ -78,8 +81,10 @@ export class Store {
     this.policyHash = configuration.policyDigest;
     this.teamsBlueprint = configuration.teams;
     this.teamsBlueprintHash = configuration.blueprintDigest;
-    prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash);
-    this.database = new Database(this.root, this.policy.projectId, this.policyHash);
+    this.limits = configuration.limits;
+    this.limitsHash = configuration.limitsDigest;
+    prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash, this.limitsHash);
+    this.database = new Database(this.root, this.policy.projectId, this.policyHash, this.limitsHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
@@ -89,9 +94,17 @@ export class Store {
       options?.launcher, options?.paneProvider, options?.terminator, launchEnv,
       (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale));
   }
+  // The human-facing identity may exceed the ceiling by the declared reserve, and
+  // nobody else may consume it: a saturated pool must never lock the owner out.
+  private attemptCeiling(agentId?: string): number {
+    const reserved = agentId !== undefined && findAgent(this.policy, agentId).role === this.policy.humanFacingRole
+      ? this.limits.reservedAttempts : 0;
+    return this.limits.maxActiveAttempts + reserved;
+  }
   private currentPolicy(): void {
     const current = loadActiveConfiguration(this.root);
-    requireThat(current.policyDigest === this.policyHash && current.blueprintDigest === this.teamsBlueprintHash,
+    requireThat(current.policyDigest === this.policyHash && current.blueprintDigest === this.teamsBlueprintHash &&
+      current.limitsDigest === this.limitsHash,
       'STALE_POLICY', 'Configuration changed; stop and reconcile before reload.');
   }
   private guard(binding: Binding): void {
@@ -108,7 +121,7 @@ export class Store {
       requireThat(!this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agentId),
         'CONFLICT', 'Agent already bound; reconcile its old attempt before retrying.');
       const active = Number(this.database.get('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL')!.n);
-      requireThat(active < this.policy.maxActiveAttempts, 'LIMIT', 'Active-attempt limit reached.');
+      requireThat(active < this.attemptCeiling(agentId), 'LIMIT', 'Active-attempt limit reached.');
       this.database.run('INSERT INTO attempts(id,agent,session,started_at) VALUES(?,?,?,?)',
         binding.attemptId, agentId, sessionId, Date.now());
       return binding;

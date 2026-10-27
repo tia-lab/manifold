@@ -31,12 +31,11 @@ function readJson(root: string, relative: string): any {
   return JSON.parse(readFileSync(join(root, relative), 'utf8'));
 }
 
-function profile(maxActiveAttempts = 8): Record<string, unknown> {
+function profile(): Record<string, unknown> {
   return {
     format: 1, humanFacingRole: 'lead',
     roles: { lead: { sendTo: [] }, worker: { sendTo: [] } }, teamIds: ['main'],
     agents: [{ id: 'lead', role: 'lead', team: 'main' }, { id: 'worker', role: 'worker', team: 'main' }],
-    maxActiveAttempts,
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
   };
 }
@@ -44,7 +43,7 @@ function profile(maxActiveAttempts = 8): Record<string, unknown> {
 const SOURCE = { kind: 'git' as const, url: 'file:///tmp/journal-source' };
 
 function usePointer(active: string | null, name = 'main'): any {
-  return { format: 1, projectId: 'journal_project', active,
+  return { format: 1, projectId: 'journal_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, active,
     profiles: { [name]: { mode: 'use', source: SOURCE, version: 'v1' } } };
 }
 
@@ -124,7 +123,7 @@ test('a pending journal blocks mutations until recover', async t => {
 test('migrate rollback archives an active-null pointer without restoring it', async t => {
   const root = tempRoot(t);
   const oldPointer = usePointer(null);
-  const newPointer = { format: 1, projectId: 'journal_project', active: 'local',
+  const newPointer = { format: 1, projectId: 'journal_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, active: 'local',
     profiles: { local: { mode: 'clone' } } };
   writeState(root, oldPointer, null);
   writeJson(root, '.pi/manifold/project.json', newPointer);
@@ -157,7 +156,7 @@ test('created clone rolls back; existing clone is never deleted', async t => {
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/main.json')), false);
 
   const existingRoot = tempRoot(t);
-  const existingBytes = Buffer.from(JSON.stringify(profile(7)));
+  const existingBytes = Buffer.from(JSON.stringify({ ...profile(), teamIds: ['main', 'other'] }));
   const existingSha = writeCachedProfile(existingRoot, existingBytes);
   writeBytes(existingRoot, '.pi/manifold/profiles/main.json', existingBytes);
   writeState(existingRoot, oldPointer, oldLock);

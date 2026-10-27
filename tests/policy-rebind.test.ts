@@ -114,13 +114,14 @@ test('rebind loads and applies an inline project.json target', t => {
   const f = fixture(t), store = f.open(), binding = store.bind('human', 'inline');
   store.release(binding); store.close();
   const old = policyOf(f.root);
-  f.manifest.maxActiveAttempts = 9;
+  f.limits.maxActiveAttempts = 9;
   f.save();
   const result = rebind(f.root, 'inline profile');
   assert.equal(result.changed, true);
   assert.equal(result.fromPolicy, old);
-  assert.notEqual(result.toPolicy, old);
+  assert.equal(result.toPolicy, old);
   assert.equal(policyOf(f.root), result.toPolicy);
+  assert.equal(String(rows(f.root, 'SELECT limits FROM metadata')[0].limits), loadActiveConfiguration(f.root).limitsDigest);
   assert.equal(auditRows(f.root).length, 1);
 });
 

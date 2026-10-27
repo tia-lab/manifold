@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { Id } from '../types/policy.ts'
 import type { Manifest } from '../types/policy.ts'
 import { InlineProjectSchema } from '../types/profile.ts'
+import { LimitsSchema } from '../types/limits.ts'
+import type { Limits } from '../types/limits.ts'
 import type { TeamsBlueprint } from '../types/org.ts'
 import { PROFILE_LIMIT_BYTES } from './cache.ts'
 import { createLoader } from './load.ts'
@@ -176,6 +178,7 @@ export const PointerSchema = z
 		active: Id.nullable(),
 		allow_multi_profile: z.boolean().optional(),
 		active_profiles: z.array(Id).min(1).max(32).optional(),
+		limits: LimitsSchema,
 		profiles: z
 			.record(Id, ProfileEntrySchema)
 			.refine(
@@ -289,6 +292,8 @@ export interface LoadedConfiguration {
 	teams: TeamsBlueprint | undefined
 	policyDigest: string
 	blueprintDigest: string
+	limits: Limits
+	limitsDigest: string
 	sourceDigest: string
 	pointer: ProfilePointer | null
 	lockEntry: LockEntry | null

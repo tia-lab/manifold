@@ -3,6 +3,7 @@ import { ManifoldError, requireThat } from '../errors.ts';
 import { digest, projectRoot } from '../policy.ts';
 import { teamsBlueprintDigest } from '../teams-blueprint.ts';
 import type { InlineProject } from '../types/profile.ts';
+import type { Limits } from '../types/limits.ts';
 import type { ErrorCode } from '../types/protocol.ts';
 import { sha256Hex } from './cache.ts';
 import { composeExpanded, compositionSourceDigest, selectedNames } from './compose.ts';
@@ -117,13 +118,15 @@ function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null
 
 function configuration(expanded: ReturnType<typeof expandProfile>, sourceDigest: string,
   pointer: ProfilePointer | null, lockEntry: LockEntry | null, active: string | null,
-  allowMultiProfile: boolean, activeProfiles: string[]): LoadedConfiguration {
+  allowMultiProfile: boolean, activeProfiles: string[], limits: Limits): LoadedConfiguration {
   return {
     mode: pointer ? 'profile' : 'inline',
     manifest: expanded.manifest,
     teams: expanded.teams,
     policyDigest: digest(expanded.manifest),
     blueprintDigest: teamsBlueprintDigest(expanded.teams),
+    limits,
+    limitsDigest: digest(limits),
     sourceDigest,
     pointer,
     lockEntry,
@@ -147,7 +150,7 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
   const inputs = names.map(name => readSelected(root, pointer, lock, name, selected !== null));
   if (selected === null) {
     const only = inputs[0];
-    return configuration(only.expanded, only.sourceDigest, pointer, only.lockEntry, active, false, names);
+    return configuration(only.expanded, only.sourceDigest, pointer, only.lockEntry, active, false, names, pointer.limits);
   }
   const expanded = composeExpanded(inputs.map(input => ({
     name: input.name,
@@ -156,12 +159,12 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
     teams: input.expanded.teams,
   })), root);
   return configuration(expanded, compositionSourceDigest(inputs), pointer,
-    inputs[0].lockEntry, active, true, names);
+    inputs[0].lockEntry, active, true, names, pointer.limits);
 }
 
 function loadInline(root: string, profile: InlineProject, bytes: Buffer): LoadedConfiguration {
   const expanded = expandProfile(profile, profile.projectId, root);
-  return configuration(expanded, sha256Hex(bytes), null, null, null, false, []);
+  return configuration(expanded, sha256Hex(bytes), null, null, null, false, [], profile.limits);
 }
 
 export function createLoader(schemas: LoaderSchemas): (rootInput: string) => LoadedConfiguration {

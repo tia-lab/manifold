@@ -29,7 +29,7 @@ function teamsBlueprint(): any {
 }
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
-  f.manifest.maxActiveAttempts = 12;
+  f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },

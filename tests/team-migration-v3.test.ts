@@ -97,7 +97,7 @@ test('a fresh database is created at v3 with empty limits and the creator column
   const f = fixture(t);
   const store = f.open();
   assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 3);
-  assert.equal(String(store.database.get('SELECT limits FROM metadata')!.limits), '');
+  assert.equal(String(store.database.get('SELECT limits FROM metadata')!.limits), loadActiveConfiguration(f.root).limitsDigest);
   assert.equal(columns(f, 'teams').includes('created_by'), true);
   store.close();
 });

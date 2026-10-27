@@ -29,7 +29,6 @@ test('research profile retains engineering and has exactly eight researchers and
   assert.deepEqual(researchers.filter(a => a.role === 'research-author').map(a => a.id), ['research-1']);
   assert.equal(researchers.filter(a => a.role === 'researcher').length, 7);
   assert.ok(researchers.every(a => a.parentId === 'lead'));
-  assert.equal(manifest.maxActiveAttempts, 13);
   assert.equal(teams.caps.maxActiveAssignments, 11);
   assert.doesNotThrow(() => validateTeamMembers(template, members, manifest, teams.caps.maxMembersPerTeam));
   assert.throws(() => validateTeamMembers(template, members.slice(1), manifest, teams.caps.maxMembersPerTeam));

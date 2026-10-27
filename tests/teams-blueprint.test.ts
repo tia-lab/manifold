@@ -49,7 +49,7 @@ test('teamsBlueprint is strict, versioned, bounded and defaults caps fail-closed
     maxClaimsPerAssignment: 8, meshMaxRounds: 3,
   });
   const example = JSON.parse(readFileSync(new URL('../examples/02-engineering-workflow/project.json', import.meta.url), 'utf8'));
-  const { projectId, ...compact } = example;
+  const { projectId, limits: _limits, ...compact } = example;
   const expanded = expandProfile(validateProfile(compact), projectId, resolve(import.meta.dirname, '..'));
   assert.equal(expanded.teams!.templates.squad!.bounds!.maxMembers, 8);
 });

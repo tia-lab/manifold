@@ -57,7 +57,6 @@ function profile(team: string): any {
     agents: team === 'alpha'
       ? [{ id: 'lead', role: 'lead', team }, { id: 'alpha-1', role: team, team }]
       : [{ id: team + '-1', role: team, team }],
-    maxActiveAttempts: 6,
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
     teams: {
       templates: {
@@ -105,6 +104,7 @@ function writeCatalog(root: string, options: {
   writeJson(root, '.pi/manifold/project.json', {
     format: 1,
     projectId: 'composition_project',
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     active: 'alpha',
     allow_multi_profile: true,
     active_profiles: ['alpha', 'beta'],
@@ -175,7 +175,7 @@ test('gc keeps every selected lock root and removes only unreferenced blobs', as
   const root = tempRoot(t);
   const before = writeCatalog(root, { betaMode: 'use' });
   const orphan = writeCachedProfile(root,
-    Buffer.from(JSON.stringify({ ...profile('beta'), maxActiveAttempts: 21 }), 'utf8'));
+    Buffer.from(JSON.stringify({ ...profile('beta'), teamIds: [...profile('beta').teamIds, 'extra'] }), 'utf8'));
   const result = await run(root, 'gc');
   assert.equal(result.ok, true);
   assert.equal(existsSync(join(root, '.pi/manifold/cache/profiles/' + before.betaSha + '.json')), true);
@@ -239,7 +239,7 @@ test('non-selected update, clone and remove do not change the composition', asyn
   await run(root, 'add gamma url:https://profiles.example.test v1', { fetch: addFetch });
   const before = await run(root, 'status');
 
-  const updated = Buffer.from(JSON.stringify({ ...profile('gamma'), maxActiveAttempts: 7 }), 'utf8');
+  const updated = Buffer.from(JSON.stringify({ ...profile('gamma'), teamIds: [...profile('gamma').teamIds, 'extra'] }), 'utf8');
   const updateFetch = async () => new Response(new Uint8Array(updated), { status: 200,
     headers: { 'content-length': String(updated.length) } });
   await run(root, 'update gamma v2', { fetch: updateFetch });
@@ -355,6 +355,7 @@ test('default-off and unselected add repair behavior still fetches and writes', 
   const alphaSha = writeCachedProfile(defaultRoot, alphaBytes);
   writeJson(defaultRoot, '.pi/manifold/project.json', {
     format: 1, projectId: 'composition_project', active: 'alpha',
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { alpha: { mode: 'use', source: SOURCE, version: 'v1' } },
   });
   writeJson(defaultRoot, '.pi/manifold/lock.json', {

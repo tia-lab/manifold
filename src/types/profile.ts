@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { Id, ManifestSchema } from './policy.ts';
 import { LaunchProfileSchema, TeamsBlueprintSchema } from './org.ts';
+import { LimitsSchema } from './limits.ts';
 
 // Compact profile format 1. projectId is injected by the caller from the project
 // pointer; the profile itself never carries one.
@@ -36,7 +37,6 @@ export const ProfileSchema = z.strictObject({
   roles: ManifestSchema.shape.roles,
   teamIds: ManifestSchema.shape.teamIds,
   agents: ManifestSchema.shape.agents,
-  maxActiveAttempts: ManifestSchema.shape.maxActiveAttempts,
   connection: ManifestSchema.shape.connection,
   /** Omitted means communication only; there is no boolean or path selector here. */
   teams: ProfileTeamsSchema.optional(),
@@ -51,5 +51,7 @@ export type PortableLaunchProfile = z.infer<typeof PortableLaunchProfileSchema>;
 export const InlineProjectSchema = z.strictObject({
   ...ProfileSchema.shape,
   projectId: Id,
+  /** Project-level ceilings; never part of a profile. */
+  limits: LimitsSchema,
 });
 export type InlineProject = z.infer<typeof InlineProjectSchema>;

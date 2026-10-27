@@ -63,7 +63,6 @@ function expandManifest(profile: Profile, projectId: string): Manifest {
 			roles: profile.roles,
 			teamIds: profile.teamIds,
 			agents: profile.agents,
-			maxActiveAttempts: profile.maxActiveAttempts,
 			connection: profile.connection
 		})
 	} catch (error) {

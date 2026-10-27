@@ -44,7 +44,6 @@ function compactProfile(team: string, overrides: Record<string, unknown> = {}): 
     agents: team === 'alpha'
       ? [{ id: 'lead', role: 'lead', team }, { id: 'alpha-1', role, team }]
       : [{ id: 'beta-1', role, team }],
-    maxActiveAttempts: 6,
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
     teams: {
       templates: {
@@ -115,6 +114,7 @@ function writeCatalog(
   const pointer: any = {
     format: 1,
     projectId: 'composition_project',
+    limits: { maxActiveAttempts: 6, reservedAttempts: 1 },
     active: options.active ?? 'alpha',
     profiles: {
       alpha: alphaMode === 'clone'
@@ -212,7 +212,7 @@ test('explicit selection composes two teams through real clone/use/recovery path
   assert.deepEqual(Object.keys(loaded.manifest.roles).sort(), ['alpha', 'beta', 'lead']);
   assert.equal(loaded.manifest.humanFacingRole, 'lead');
   assert.deepEqual(loaded.manifest.connection, alpha.connection);
-  assert.equal(loaded.manifest.maxActiveAttempts, 6);
+  assert.equal(loaded.limits.maxActiveAttempts, 6);
   assert.ok(loaded.teams);
   assert.deepEqual(Object.keys(loaded.teams!.templates).sort(), ['alpha', 'beta']);
   assert.deepEqual(Object.keys(loaded.teams!.taskKinds).sort(),
@@ -442,7 +442,7 @@ test('primary budget is used once, never summed or taken from a secondary profil
     allow: true, selected: ['alpha', 'beta'], betaMode: 'clone',
   });
   const loaded = loadActiveConfiguration(root);
-  assert.equal(loaded.manifest.maxActiveAttempts, 6);
+  assert.equal(loaded.limits.maxActiveAttempts, 6);
   assert.equal(loaded.teams!.caps.maxActiveAssignments, 2);
   assert.equal(loaded.teams!.caps.maxTeams, 2);
   assert.equal(loaded.teams!.caps.meshMaxRounds, 1);
@@ -457,12 +457,11 @@ test('primary-global budgets ignore non-primary values and never sum them', t =>
   const same = loadActiveConfiguration(root);
 
   const beta = compactProfile('beta');
-  beta.maxActiveAttempts = 99;
   beta.teams.caps = { ...beta.teams.caps, maxTeams: 4, maxActiveAssignments: 9 };
   beta.teams.deadlines = { ...beta.teams.deadlines, reportedMs: 9000 };
   writeClone(root, 'beta', beta);
   const different = loadActiveConfiguration(root);
-  assert.equal(different.manifest.maxActiveAttempts, 6);
+  assert.equal(different.limits.maxActiveAttempts, 6);
   assert.deepEqual(different.teams!.caps, same.teams!.caps);
   assert.deepEqual(different.teams!.deadlines, same.teams!.deadlines);
   assert.equal(different.policyDigest, same.policyDigest);
@@ -491,7 +490,7 @@ test('selection order contributes to the composition source digest', t => {
 test('inline project.json rejects composition-only fields', t => {
   const root = tempRoot(t);
   writeJson(root, '.pi/manifold/project.json', {
-    ...compactProfile('alpha'), projectId: 'inline_project',
+    ...compactProfile('alpha'), projectId: 'inline_project', limits: { maxActiveAttempts: 6, reservedAttempts: 1 },
     allow_multi_profile: true, active_profiles: ['alpha'],
   });
   assertRejectedCode(() => loadActiveConfiguration(root), ['INVALID_REQUEST'], 'inline composition');
@@ -521,7 +520,7 @@ test('corruption in a selected non-primary use or clone profile fails closed', t
     allow: true, selected: ['alpha', 'beta'], betaMode: 'use',
   });
   writeBytes(useRoot, '.pi/manifold/cache/profiles/' + betaSha + '.json',
-    Buffer.from(JSON.stringify({ ...beta, maxActiveAttempts: 77 }), 'utf8'));
+    Buffer.from(JSON.stringify({ ...beta, teamIds: [...beta.teamIds, 'extra'] }), 'utf8'));
   assertRejectedCode(() => loadActiveConfiguration(useRoot), ['STORAGE_UNAVAILABLE'],
     'corrupt selected cache');
 

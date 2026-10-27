@@ -26,7 +26,6 @@ function profileBytes(extra: Record<string, unknown> = {}): Buffer {
       { id: 'lead', role: 'lead', team: 'main' },
       { id: 'worker', role: 'worker', team: 'main' },
     ],
-    maxActiveAttempts: 8,
     connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
     ...extra,
   }));

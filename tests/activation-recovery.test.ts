@@ -88,7 +88,7 @@ test('version, project and root mismatches name the difference and recover once 
 
   // Stored version older than the running binary (a pre-upgrade binary wrote this row).
   mutate(f.root, 'UPDATE metadata SET version=1');
-  const version = refusalOf(() => new Database(f.root, f.manifest.projectId, loadActiveConfiguration(f.root).policyDigest));
+  const version = refusalOf(() => new Database(f.root, f.manifest.projectId, loadActiveConfiguration(f.root).policyDigest, loadActiveConfiguration(f.root).limitsDigest));
   assert.equal(version.code, 'STORAGE_UNAVAILABLE');
   assert.match(version.message, /stored version 1 versus running 3/);
   mutate(f.root, 'UPDATE metadata SET version=3');

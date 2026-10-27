@@ -23,6 +23,7 @@ function pmFixture(t: { after(fn: () => void): void }) {
     format: 1,
     projectId: 'pm_test',
     active: 'pm-managed',
+    limits: { maxActiveAttempts: 9, reservedAttempts: 1 },
     profiles: { 'pm-managed': { mode: 'clone' } },
   }));
   const stores: Store[] = [];
@@ -135,7 +136,7 @@ test('proposed inactive PM profile has one owner channel and exact DeepSeek Flas
   const skill = readFileSync(skillSource, 'utf8');
   assert.match(skill, /only owner channel/i);
   assert.match(skill, /unrelated PM must not finalize or complete/i);
-  assert.equal(loaded.manifest.maxActiveAttempts, 9);
+  assert.equal(loaded.limits.maxActiveAttempts, 9);
 });
 
 test('lead supervises a workstream while the PM owns its child rework and completion cycle', t => {

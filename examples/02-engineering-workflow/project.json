@@ -14,7 +14,7 @@
     { "id": "eng-2", "role": "engineer", "team": "squad", "parentId": "lead" },
     { "id": "rev-1", "role": "reviewer", "team": "squad", "parentId": "lead" }
   ],
-  "maxActiveAttempts": 8,
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
   "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } },
   "teams": {
     "templates": {

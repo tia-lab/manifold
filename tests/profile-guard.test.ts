@@ -61,7 +61,6 @@ function baseProfile(): any {
       { id: 'lead', role: 'lead', team: 'main' },
       { id: 'worker', role: 'worker', team: 'main' },
     ],
-    maxActiveAttempts: 8,
     connection: { serversEnv: 'MANIFOLD_TEST_NATS', auth: { mode: 'none' } },
     teams: {
       templates: {
@@ -94,6 +93,7 @@ function writeProfile(root: string, value: any): void {
   writeBytes(root, '.pi/manifold/cache/profiles/' + digest + '.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId: 'profile_project', active: 'main',
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { main: { mode: 'use', source: SOURCE, version: 'v1' } },
   });
   writeJson(root, '.pi/manifold/lock.json', {
@@ -121,6 +121,7 @@ function writeClone(root: string, value: any): void {
   writeBytes(root, '.pi/manifold/profiles/local.json', bytes);
   writeJson(root, '.pi/manifold/project.json', {
     format: 1, projectId: 'profile_project', active: 'local',
+    limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { local: { mode: 'clone' } },
   });
   try { rmSync(join(root, '.pi/manifold/lock.json')); } catch { /* absent is valid for clone */ }
@@ -143,7 +144,7 @@ test('profile Store activates from loader and detects active policy changes', t 
   assert.equal(statusOf(store, binding).projectId, 'profile_project');
   assert.doesNotThrow(() => store.org.assertCurrent());
 
-  writeProfile(root, profile(value => { value.maxActiveAttempts = 9; }));
+  writeProfile(root, profile(value => { value.teamIds = [...value.teamIds, 'extra']; }));
   assert.throws(() => store.execute(binding, { op: 'status' }), { code: 'STALE_POLICY' });
   assert.throws(() => store.org.assertCurrent(), { code: 'STALE_POLICY' });
 });
@@ -169,7 +170,7 @@ test('profile Store detects clone edits', t => {
   const binding = store.bind('lead', 'session-clone');
   assert.doesNotThrow(() => store.org.assertCurrent());
 
-  writeClone(root, profile(value => { value.maxActiveAttempts = 7; }));
+  writeClone(root, profile(value => { value.teamIds = [...value.teamIds, 'extra']; }));
   assert.throws(() => store.execute(binding, { op: 'status' }), { code: 'STALE_POLICY' });
   assert.throws(() => store.org.assertCurrent(), { code: 'STALE_POLICY' });
 });
@@ -185,7 +186,7 @@ test('inactive-write journal tolerates inactive drift but active changes still f
   assert.equal(statusOf(store, binding).projectId, 'profile_project');
   assert.doesNotThrow(() => store.org.assertCurrent());
 
-  writeProfile(root, profile(value => { value.maxActiveAttempts = 9; }));
+  writeProfile(root, profile(value => { value.teamIds = [...value.teamIds, 'extra']; }));
   assert.throws(() => store.execute(binding, { op: 'status' }), { code: 'STALE_POLICY' });
 });
 

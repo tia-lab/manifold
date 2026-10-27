@@ -12,6 +12,6 @@
     { "id": "worker-a", "role": "worker", "team": "main", "parentId": "lead" },
     { "id": "worker-b", "role": "worker", "team": "main", "parentId": "lead" }
   ],
-  "maxActiveAttempts": 8,
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
   "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
 }
