@@ -40,8 +40,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
 }
 
 const create = (requestId: string) => ({
-  op: 'team.create' as const, requestId, template: 'pipeline',
-  members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'inline probe',
+  op: 'team.compose' as const, requestId, template: 'pipeline', size: 2, reason: 'inline probe', launch: false,
 });
 
 test('inline communication-only ignores a legacy teams.json and denies organization mutations', (t) => {

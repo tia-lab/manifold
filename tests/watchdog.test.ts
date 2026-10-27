@@ -98,7 +98,8 @@ type Opened = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Opened['bind']>;
 function team(store: Opened, owner: Binding, roster = members, requestId = 'team') {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId, template: 'pipeline', members: roster, reason: 'watchdog probe',
+    op: 'team.compose', requestId, template: 'pipeline', size: roster.length,
+    reason: 'watchdog probe', launch: false,
   })).result.team!;
 }
 function task(store: Opened, owner: Binding, requestId: string) {

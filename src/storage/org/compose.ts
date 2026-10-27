@@ -14,7 +14,10 @@ const ACTIVE_STATES = "('proposed','forming','active','draining')"
 export function slotDemand(slots: Array<{ role: string; count: number; maxCount?: number }>, size: number):
   Array<{ role: string }> {
   const demand: Array<{ role: string }> = []
-  for (const slot of slots) for (let i = 0; i < slot.count; i += 1) demand.push({ role: slot.role })
+  // Declared counts first, trimmed to the requested size: the contract default size
+  // is the slot *count*, which can be smaller than the sum of counts.
+  for (const slot of slots)
+    for (let i = 0; i < slot.count && demand.length < size; i += 1) demand.push({ role: slot.role })
   let progressed = true
   while (demand.length < size && progressed) {
     progressed = false
