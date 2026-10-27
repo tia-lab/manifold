@@ -4,6 +4,7 @@ import { digest } from '../../policy.ts'
 import type { Team } from '../../types/org.ts'
 import { assertTeamTransition } from '../../teams.ts'
 import { validateScale } from '../../coordination.ts'
+import { seatAgents } from '../seats.ts'
 import type { OrgMutationResult, Request } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
 import type { MemberReleasePlan, TerminationPlan } from '../terminate.ts'
@@ -50,6 +51,14 @@ function addMember(host: OrgCore, actor: string, request: ScaleTeam) {
       // A live session cannot be scaled into a team: the seat is already occupied.
       requireThat(!host.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', request.add!.agent),
         'CONFLICT', 'Agent has a live attempt and cannot be scaled in.')
+      // Growing with a launch spends a seat: preflight it, exactly like compose does.
+      if (request.launch) {
+        const seats = seatAgents(host.database)
+        const newSeats = seats.has(request.add!.agent) ? 0 : 1
+        const reserve = host.agentRole(actor) === host.policy.humanFacingRole ? host.limits.reservedAttempts : 0
+        requireThat(seats.size + newSeats <= host.limits.maxActiveAttempts + reserve, 'LIMIT',
+          'Active-attempt limit reached; ' + seats.size + ' seat(s) already committed.')
+      }
       const existing = host.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, request.add!.agent
       ) as { role: string; profile: string | null } | undefined
       if (existing) {
@@ -150,7 +159,8 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
       host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
-        closed.closedTabs + ' tab(s); attempt ended: ' + closed.ended, actor, request)
+        closed.closedTabs + ' tab(s); attempt ended: ' + (closed.ended ? 'true' :
+          'unverified (a lost close window may have ended it)'), actor, request)
       return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}
     }) as AnyTeam
 }

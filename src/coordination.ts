@@ -153,11 +153,17 @@ export function validateScale(
 	// The stored team topology governs, not the template: removing the last member
 	// holding the converger role would leave the team unable to finalize work.
 	const remaining = members.filter((member) => member.agent !== action.agent)
-	const convergerRole = converger(team.topology)
-	if (convergerRole && members.some((member) => member.role === convergerRole) &&
-		!remaining.some((member) => member.role === convergerRole))
-		requireThat(false, 'CONFLICT',
-			'Cannot remove the last ' + convergerRole + ' member; the team could no longer finalize.')
+	// Every topology that can demand a converger counts: the team's own and each phase's,
+	// since a phase-level hub/mesh decision needs its own role present.
+	const convergerRoles = new Set<string>()
+	for (const topology of [team.topology, ...Object.values(team.topology.phases ?? {})]) {
+		const role = converger(topology)
+		if (role) convergerRoles.add(role)
+	}
+	for (const role of convergerRoles)
+		if (members.some((member) => member.role === role) && !remaining.some((member) => member.role === role))
+			requireThat(false, 'CONFLICT',
+				'Cannot remove the last ' + role + ' member; the team could no longer finalize.')
 	return remaining
 		.map((member) => ({
 			agent: member.agent,

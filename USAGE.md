@@ -53,6 +53,7 @@ Create `.pi/manifold/project.json` at the project root:
 		{ "id": "lead", "role": "lead", "team": "main" },
 		{ "id": "worker", "role": "worker", "team": "main" }
 	],
+	"limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
 	"connection": {
 		"serversEnv": "MANIFOLD_NATS_SERVERS",
 		"auth": { "mode": "none" }
@@ -122,6 +123,7 @@ profile team shape: `templates`, optional `taskKinds`, `caps`, `permissions`,
 		{ "id": "lead", "role": "lead", "team": "main" },
 		{ "id": "worker", "role": "worker", "team": "main" }
 	],
+	"limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
 	"connection": {
 		"serversEnv": "MANIFOLD_NATS_SERVERS",
 		"auth": { "mode": "none" }
@@ -173,6 +175,7 @@ profiles. The strict shape is:
 	"format": 1,
 	"projectId": "example-project",
 	"active": "local",
+	"limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
 	"profiles": {
 		"local": { "mode": "clone" }
 	}
@@ -212,6 +215,7 @@ For a remote read-only profile, add a `use` entry:
 	"format": 1,
 	"projectId": "example-project",
 	"active": null,
+	"limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
 	"profiles": {
 		"eng": {
 			"mode": "use",
@@ -264,6 +268,7 @@ it. There is no implicit all-profiles mode.
 	"active": "core",
 	"allow_multi_profile": true,
 	"active_profiles": ["core", "research"],
+	"limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
 	"profiles": {
 		"core": { "mode": "clone" },
 		"research": { "mode": "clone" }

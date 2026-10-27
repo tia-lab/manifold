@@ -87,3 +87,28 @@ test('an agent with a live attempt cannot be scaled into another team', t => {
   { code: 'CONFLICT', message: /live attempt/ });
   store.close();
 });
+test('a bound-then-finished launch releases its seat', t => {
+  const f = orgFixture(t);
+  f.limits.maxActiveAttempts = 2; f.limits.reservedAttempts = 0; f.save();
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('seat-release', 1)));
+  store.bind('lead1', 'lead-a');
+  // Owner + lead1 fill the ceiling, so another agent cannot bind yet.
+  assert.throws(() => store.bind('worker1', 'worker-a'), { code: 'LIMIT', message: /Active-attempt limit/ });
+  // Once lead1's attempt ends its launched row must stop holding a seat.
+  store.database.run('UPDATE attempts SET ended_at=? WHERE agent=? AND ended_at IS NULL', Date.now(), 'lead1');
+  store.bind('worker1', 'worker-b');
+  store.close();
+});
+
+test('scaling a member in with launch spends a seat and is preflighted', t => {
+  const f = orgFixture(t);
+  f.limits.maxActiveAttempts = 1; f.limits.reservedAttempts = 1; f.save();
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('scale-launch', 1))).result.team!;
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'grow-launch',
+    team: team.id, add: { agent: 'worker1', role: 'worker' }, reason: 'grow', launch: true }),
+  { code: 'LIMIT', message: /Active-attempt limit/ });
+  assert.equal(store.database.get('SELECT id FROM launches WHERE agent=?', 'worker1'), undefined);
+  store.close();
+});

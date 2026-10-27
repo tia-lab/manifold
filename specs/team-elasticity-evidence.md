@@ -490,3 +490,38 @@ Still open: **W6** (crash between external close and record can undercount the e
 the pane is still closed once and the history says so), and automatic closure of duplicate
 panes (refused with a reconciliation message rather than closed).
 
+
+## Independent review — fifth pass, findings fixed (2026-10-27)
+
+Fifth report: `/tmp/review-report-5.md`. All ten previous changes passed; the new findings
+were a **high** seat-accounting regression of my own plus four smaller gaps.
+
+- **S1 (high, regression).** The shared projection counted every `launched` row forever, so a
+  seat was never released after its agent bound and the attempt ended. A launched/uncertain
+  row now holds a seat only while **no attempt started at or after its `requested_at`**;
+  once the agent binds, the attempt is the seat and its end frees it.
+  Live measurement (read-only): the live database has 54 `launched` rows for 14 agents and
+  **0 live attempts** — the old projection reported **14 phantom seats** at a ceiling of 20;
+  the fixed projection reports **0**. New tests: a bound-then-finished launch releases its
+  seat (a second agent can bind afterwards), and an unbound launch still holds the last seat.
+- **S2 (medium).** `team.scale add` with `launch:true` now runs the same seat preflight as
+  compose (`LIMIT` before any launch row), with a test that also asserts no launch row exists.
+- **S3 (medium-low).** The converger removal guard now collects converger roles from the
+  team's topology **and every phase topology**, so a phase-level hub/mesh converger cannot be
+  removed either. Test: `sequential` with a `reported: hub/lead` phase → removing the last
+  `lead` member is `CONFLICT`.
+- **S4 (low-medium).** Every documented project file now validates against
+  `ProjectFileSchema`: the two inline examples and the three catalog (pointer) examples carry
+  the required `limits`. Probe over all five JSON project blocks in `USAGE.md`: 5/5 pass
+  (previously 3 failed).
+- **S5 (low).** The first-adoption write is classified as `BUSY` only for busy/locked
+  failures; any other error keeps its own diagnosis (after the handle is closed).
+- **W6 (text).** The release history no longer says a bare `attempt ended: false`; it says
+  `unverified (a lost close window may have ended it)`, so an operator is not misled.
+- **N6-a wording corrected:** the decision-time duplicate guard keeps add/drain available for
+  *pre-existing* duplicates; a duplicate that appears **during** the close is caught by the
+  record guard and does hold the lease until it expires (as the report noted).
+
+Executed: `npm run check` passed; `npm test` **349 passed, 1 opt-in NATS skip, 0 failed**
+(350). Live database untouched (no digest change, no rebind); its seat projection is now 0/20.
+

@@ -99,8 +99,12 @@ export class Store {
       } catch (error) {
         // The one write activation still makes: a contended first adoption reports BUSY
         // instead of a raw SQLite error, and the half-built store releases its handle.
+        // Any other failure (an aborted trigger, a corrupt row) keeps its own diagnosis.
         this.database.close();
-        throw new ManifoldError('BUSY', 'Could not record the human-facing role; retry activation.');
+        const detail = String((error as Error)?.message ?? error);
+        if (/busy|locked/i.test(detail))
+          throw new ManifoldError('BUSY', 'Could not record the human-facing role; retry activation.');
+        throw error;
       }
     }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);

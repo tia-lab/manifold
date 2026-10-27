@@ -29,13 +29,19 @@ function teams(root: string): any {
         bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['other'], retirePolicy: { mode: 'idle' },
       },
+      mixed: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, profile: 'p' }],
+        topology: { mode: 'sequential', phases: { reported: { mode: 'hub', convergerRole: 'lead' } } },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['mixed'], retirePolicy: { mode: 'idle' },
+      },
     },
-    taskKinds: { implement: { template: 'hub' }, other: { template: 'seq' } },
+    taskKinds: { implement: { template: 'hub' }, other: { template: 'seq' }, mixed: { template: 'mixed' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 3, maxActiveAssignments: 4, maxTeamsPerOwner: 4,
       maxClaimsPerAssignment: 2, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['hub', 'seq'], topologies: ['hub', 'sequential'] },
-        scale: { templates: ['hub', 'seq'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['hub', 'seq', 'mixed'], topologies: ['hub', 'sequential'] },
+        scale: { templates: ['hub', 'seq', 'mixed'], scope: 'all' }, retireOwn: 'all' },
       lead: { mayAssign: true, mayDispatch: true, retireOwn: 'none' },
       worker: {},
     },
@@ -62,6 +68,17 @@ test('the last converger cannot be scaled out of a hub team', t => {
   })).result.team!;
   assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'drop-converger',
     team: team.id, remove: 'lead1', reason: 'drop the converger' }),
+  { code: 'CONFLICT', message: /last lead member/ });
+  store.close();
+});
+
+test('a phase-level converger is protected from removal too', t => {
+  const f = orgFixture(t);
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'phase-hub', template: 'mixed', size: 3, reason: 'phase', launch: false })).result.team!;
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'drop-phase-converger',
+    team: team.id, remove: 'lead1', reason: 'drop phase converger' }),
   { code: 'CONFLICT', message: /last lead member/ });
   store.close();
 });
