@@ -32,10 +32,8 @@ function teamsBlueprint() {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'],
-        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
   };
 }
@@ -218,7 +216,7 @@ test('blueprint-only rebind changes the blueprint while preserving policy', t =>
     compactProfile(f, teamsBlueprint()));
   rebindPolicyTo(f.root, base, 'base profile');
   const changedTeams = teamsBlueprint();
-  changedTeams.permissions.owner.mayProposeTemplate = false;
+  changedTeams.permissions.owner.retireOwn = 'none';
   const target = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, changedTeams));
   const result = rebindPolicyTo(f.root, target, 'blueprint only');
@@ -259,7 +257,7 @@ test('prior-row guard covers exact and mismatched collisions without metadata wr
     const f = teamRoot(t);
     const baseTeams = teamsBlueprint();
     const targetTeams = teamsBlueprint();
-    targetTeams.permissions.owner.mayProposeTemplate = false;
+    targetTeams.permissions.owner.retireOwn = 'none';
     const base = writeUseProfile(f.root, f.manifest.projectId,
       compactProfile(f, baseTeams));
     rebindPolicyTo(f.root, base, 'base');
@@ -292,7 +290,7 @@ test('real A->B->A->B same-reason transitions append unique audits and a retry i
   const f = teamRoot(t);
   const teamsA = teamsBlueprint();
   const teamsB = teamsBlueprint();
-  teamsB.permissions.owner.mayProposeTemplate = false;
+  teamsB.permissions.owner.retireOwn = 'none';
   const targetA = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsA));
   const targetB = writeUseProfile(f.root, f.manifest.projectId,
@@ -327,7 +325,7 @@ test('real blueprint-only A->B->A->B same-reason transitions append unique audit
   const f = teamRoot(t);
   const teamsA = teamsBlueprint();
   const teamsB = teamsBlueprint();
-  teamsB.permissions.owner.mayProposeTemplate = false;
+  teamsB.permissions.owner.retireOwn = 'none';
   const targetA = writeUseProfile(f.root, f.manifest.projectId,
     compactProfile(f, teamsA));
   const first = rebindPolicyTo(f.root, targetA, 'blueprint cycle');
@@ -379,7 +377,7 @@ test('a non-retired team needs a target agent able to retire it', t => {
   const f = teamRoot(t);
   withTeam(f);
   const teams = teamsBlueprint();
-  teams.permissions.owner.mayRetireTeam = false;
+  teams.permissions.owner.retireOwn = 'none';
   const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, teams));
   assert.throws(() => rebindPolicyTo(f.root, target, 'no retire authority'), { code: 'CONFLICT' });
   assert.equal(auditRows(f.root).length, 0);

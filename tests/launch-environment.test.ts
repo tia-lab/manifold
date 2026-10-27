@@ -30,12 +30,9 @@ function teamsBlueprint(root: string): any {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 3, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'solo'],
-        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: false, mayProposeTemplate: false },
-      worker: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'solo'] }, scale: { templates: ['pipeline', 'solo'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'none' },
+      worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     launchProfiles: {
       provisioned: { kind: 'pi', executable: 'pi', model: 'openai-codex/gpt-6.1-sol',

@@ -24,9 +24,9 @@ function teamsBlueprint(): any {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: false },
-      worker: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false, mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     deadlines: { reportedMs: 10000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 },
   };
@@ -71,8 +71,7 @@ function profileDocument(deadlines: ProfileDeadlines) {
       taskKinds: { implement: { template: 'pipeline' } },
       caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
       permissions: {
-        lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline'], mayScaleTeam: true,
-          mayRetireTeam: true, mayProposeTemplate: false },
+        lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
         worker: {},
       },
       deadlines,

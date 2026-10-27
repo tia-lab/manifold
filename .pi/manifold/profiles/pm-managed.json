@@ -285,46 +285,48 @@
       "lead": {
         "mayAssign": true,
         "mayDispatch": true,
-        "mayCreateTeam": [
-          "pm",
-          "pm-work",
-          "eng"
-        ],
-        "mayScaleTeam": true,
-        "mayRetireTeam": true,
-        "mayProposeTemplate": false
+        "compose": {
+          "templates": [
+            "pm",
+            "pm-work",
+            "eng"
+          ]
+        },
+        "scale": {
+          "templates": [
+            "pm",
+            "pm-work",
+            "eng"
+          ],
+          "scope": "all"
+        },
+        "retireOwn": "all"
       },
       "pm": {
         "mayAssign": true,
         "mayDispatch": true,
-        "mayCreateTeam": [],
-        "mayScaleTeam": false,
-        "mayRetireTeam": false,
-        "mayProposeTemplate": false
+        "scale": {
+          "templates": [
+            "pm-work"
+          ],
+          "scope": "own"
+        },
+        "retireOwn": "own"
       },
       "architect": {
         "mayAssign": false,
         "mayDispatch": false,
-        "mayCreateTeam": [],
-        "mayScaleTeam": false,
-        "mayRetireTeam": false,
-        "mayProposeTemplate": false
+        "retireOwn": "none"
       },
       "engineer": {
         "mayAssign": false,
         "mayDispatch": false,
-        "mayCreateTeam": [],
-        "mayScaleTeam": false,
-        "mayRetireTeam": false,
-        "mayProposeTemplate": false
+        "retireOwn": "none"
       },
       "reviewer": {
         "mayAssign": false,
         "mayDispatch": false,
-        "mayCreateTeam": [],
-        "mayScaleTeam": false,
-        "mayRetireTeam": false,
-        "mayProposeTemplate": false
+        "retireOwn": "none"
       }
     },
     "launchProfiles": {

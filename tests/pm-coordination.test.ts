@@ -115,9 +115,9 @@ test('proposed inactive PM profile has one owner channel and exact DeepSeek Flas
   assert.equal(workTemplate.topology.convergerRole, 'pm');
   assert.equal(loaded.teams!.permissions.pm.mayAssign, true);
   assert.equal(loaded.teams!.permissions.pm.mayDispatch, true);
-  assert.deepEqual(loaded.teams!.permissions.pm.mayCreateTeam, []);
-  assert.equal(loaded.teams!.permissions.pm.mayScaleTeam, false);
-  assert.equal(loaded.teams!.permissions.pm.mayRetireTeam, false);
+  assert.equal(loaded.teams!.permissions.pm.compose, undefined);
+  assert.deepEqual(loaded.teams!.permissions.pm.scale, { templates: ['pm-work'], scope: 'own' });
+  assert.equal(loaded.teams!.permissions.pm.retireOwn, 'own');
   assert.equal(loaded.teams!.permissions.engineer.mayAssign, false);
   assert.equal(loaded.teams!.permissions.engineer.mayDispatch, false);
   const pmLaunch: LaunchProfile | undefined = loaded.teams!.launchProfiles?.['pm'];

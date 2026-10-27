@@ -22,8 +22,8 @@ export interface LaunchEnvironment {
   teamsBlueprint: TeamsBlueprint | undefined;
   parse<T>(schema: ZodType<T>, value: unknown): T;
   team(id: string): Team;
-  requireCreate(actor: string, template: string): void;
-  requireScale(actor: string): void;
+  requireCompose(actor: string, template: string): void;
+  requireScale(actor: string, team: Team): void;
   isOwner(actor: string): boolean;
   history(team: string, event: string, detail: string, actor: string, request: { requestId: string }): void;
   liveAttempt(agent: string): boolean;
@@ -194,8 +194,8 @@ export class LaunchService {
     }
   }
   private permissionFor(actor: string, intent: CreationIntent, purpose: LaunchPurpose): void {
-    if (purpose === 'scale') this.env.requireScale(actor);
-    else this.env.requireCreate(actor, intent.template);
+    if (purpose === 'scale') this.env.requireScale(actor, this.env.team(intent.team));
+    else this.env.requireCompose(actor, intent.template);
   }
   assertPermission(actor: string, intentId: string): void {
     const intent = this.intent(intentId);

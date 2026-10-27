@@ -27,10 +27,8 @@ function teamsBlueprint(): any {
     },
     caps: { maxTeams: 8, maxMembersPerTeam: 3, maxActiveAssignments: 8, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'],
-        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'] }, scale: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'none' },
     },
   };
 }

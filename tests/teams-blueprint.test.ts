@@ -30,10 +30,8 @@ function teamsBlueprint(): any {
     taskKinds: { implement: { template: 'pipeline' }, discuss: { template: 'mesh' } },
     caps: { maxTeams: 8, maxMembersPerTeam: 8, maxActiveAssignments: 8, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'mesh'],
-        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'mesh'] }, scale: { templates: ['pipeline', 'mesh'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'none' },
     },
   };
 }
@@ -90,7 +88,7 @@ test('dispatchable task kinds and topology closure are validated before use', ()
   tooManyRounds.caps.meshMaxRounds = 1;
   assert.throws(() => validateTeamsBlueprint(tooManyRounds), { code: 'INVALID_REQUEST' });
   const unknownPermissionTemplate = teamsBlueprint();
-  unknownPermissionTemplate.permissions.owner.mayCreateTeam.push('missing');
+  unknownPermissionTemplate.permissions.owner.compose!.templates.push('missing');
   assert.throws(() => validateTeamsBlueprint(unknownPermissionTemplate), { code: 'INVALID_REQUEST' });
 });
 

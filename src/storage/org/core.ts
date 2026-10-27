@@ -49,8 +49,8 @@ export class OrgCore {
     this.launchService = new LaunchService({
       database, root, humanFacingRole: policy.humanFacingRole, teamsBlueprint, launcher, paneProvider, launchEnv,
       parse: (schema, value) => this.parse(schema, value),
-      team: (id) => this.team(id), requireCreate: (actor, template) => this.requireCreate(actor, template),
-      requireScale: (actor) => this.requireScale(actor), isOwner: (actor) => this.isOwner(actor),
+      team: (id) => this.team(id), requireCompose: (actor, template) => this.requireCompose(actor, template),
+      requireScale: (actor, team) => this.requireScale(actor, team), isOwner: (actor) => this.isOwner(actor),
       history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),
       liveAttempt: (agent) => this.liveAttempt(agent),
       mutate: (actor, request, guard, work) => this.mutate(actor, request, guard, work)})
@@ -68,20 +68,29 @@ export class OrgCore {
     const current = loadActiveConfiguration(this.root)
     requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash,
       'STALE_POLICY', 'Configuration changed; stop and reconcile before organization work.')}
-  private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
+  private permissionOf(actor: string): Permission | undefined {
     requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
-    const permission = this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]
+    return this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]}
+  private require(actor: string, check: (permission: Permission) => boolean, message: string): void {
+    const permission = this.permissionOf(actor)
     requireThat(permission && check(permission), 'DENIED', message)}
-  requireCreate(actor: string, template: string): void {
-    this.require(actor, (permission) => permission.mayCreateTeam.includes(template), 'Role cannot create this template.')}
+  requireCompose(actor: string, template: string): void {
+    this.require(actor, (permission) => Boolean(permission.compose?.templates.includes(template)),
+      'Role cannot compose this template.')}
   requireAssign(actor: string): void {
     this.require(actor, (p) => p.mayAssign, 'Role cannot assign work.')}
   requireDispatch(actor: string): void {
     this.require(actor, (p) => p.mayDispatch, 'Role cannot dispatch tasks.')}
-  requireScale(actor: string): void {
-    this.require(actor, (p) => p.mayScaleTeam, 'Role cannot scale teams.')}
-  requireRetire(actor: string): void {
-    this.require(actor, (p) => p.mayRetireTeam, 'Role cannot drain or retire teams.')}
+  requireScale(actor: string, team: Team): void {
+    const scale = this.permissionOf(actor)?.scale
+    requireThat(scale && scale.templates.includes(team.template), 'DENIED', 'Role cannot scale teams.')
+    requireThat(scale!.scope === 'all' || team.createdBy === actor, 'DENIED',
+      'Only the team creator may scale this team.')}
+  requireRetire(actor: string, team: Team): void {
+    const scope = this.permissionOf(actor)?.retireOwn ?? 'none'
+    requireThat(scope !== 'none', 'DENIED', 'Role cannot drain or retire teams.')
+    requireThat(scope === 'all' || team.createdBy === actor, 'DENIED',
+      'Only the team creator may retire this team.')}
   isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole}
   parse<T>(schema: ZodType<T>, value: unknown): T {
@@ -94,7 +103,7 @@ export class OrgCore {
     const members = this.database.all('SELECT * FROM team_members WHERE team=? ORDER BY rowid', id).map((m) => this.member(m))
     return this.parse(TeamSchema, {
       id: row.id, template: row.template, name: row.name, topology: parseStoredJson(String(row.topology_json)),
-      state: row.state, blueprintDigest: row.blueprint_digest, createdAt: row.created_at, drainedAt: row.drained_at,
+      state: row.state, blueprintDigest: row.blueprint_digest, createdBy: row.created_by, createdAt: row.created_at, drainedAt: row.drained_at,
       retiredAt: row.retired_at, archivedAt: row.archived_at, members, memberCount: activeMembers(members).length})}
   private member(row: Record<string, SQLInputValue>): TeamMember {
     return this.parse(TeamSchema.shape.members.element, {

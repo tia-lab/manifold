@@ -74,3 +74,46 @@ Executed evidence:
   digest `0831bc7d…` — deliberately stale at the zero-work boundary; activation and
   migration remain Stage F.
 
+
+## Stage B2 — capability model and team ownership (executed 2026-10-27)
+
+Scope: one permission model (`compose`/`scale`/`retireOwn`), server-derived team
+creators, ownership-scoped scale/retire. No op removal yet; `team.create`,
+`team.propose` and `team.propose-change` remain but are gated by the new model.
+
+Changed surface:
+
+- `src/types/org.ts`: `ComposePermissionSchema { templates, topologies? }`,
+  `ScalePermissionSchema { templates, scope: 'own'|'all' }`,
+  `retireOwn: 'none'|'own'|'all'`; `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
+  `mayProposeTemplate` removed; `TeamSchema.createdBy` required.
+- `src/storage/org/core.ts`: `permissionOf`, `requireCompose(actor, template)`,
+  `requireScale(actor, team)`, `requireRetire(actor, team)`; scope `own` binds to
+  `team.createdBy`.
+- Creation paths (`team.create`, `team.propose`, dispatch proposal) write
+  `created_by` from the server-derived actor; `OrgCore.team` exposes `createdBy`.
+- `src/storage/schema.ts`: `require_team_creator` trigger rejects an empty creator.
+- Rebind guard validates retire authority per team (`scope 'all'` or ownership)
+  instead of a global boolean.
+- `teams-blueprint.ts` resolves `compose.templates`/`scale.templates` references.
+- `.pi/manifold/profiles/pm-managed.json`: lead full scope; PM `scale` on
+  `pm-work` with scope `own` and `retireOwn: 'own'`; workers none; examples and
+  legacy profiles migrated.
+
+Executed evidence:
+
+- `npm run check` — passed.
+- `npm test` — **328 passed, 1 opt-in NATS skip, 0 failed** (329), including the
+  new `tests/team-ownership.test.ts` (creator recorded, stranger scale/retire
+  denied, empty creator refused by SQL).
+- Live database untouched: still v2 and stale at the zero-work boundary.
+
+Deliberate deviations from the contract draft (recorded, not hidden):
+
+1. The "≤1 human-facing agent" rule is enforced in **composition** (`CONFLICT`),
+   not in `validatePolicy`. A policy-wide rule broke the documented default-off
+   behaviour (a single profile may legitimately declare several agents with the
+   human-facing role); composition still cannot merge two distinct owners.
+2. Per-owner quota is not implemented in this stage; it belongs with the compose
+   preflight so the ceiling and quota are evaluated once.
+

@@ -218,10 +218,13 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       requireThat(pendingLaunches === 0, 'CONFLICT', 'Policy rebind requires zero pending or uncertain launches.');
       const waitingExpectations = count("SELECT COUNT(*) AS n FROM expectations WHERE state='waiting'");
       requireThat(waitingExpectations === 0, 'CONFLICT', 'Policy rebind requires zero waiting expectations.');
-      const activeTeams = database.prepare("SELECT id,template FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string }>;
+      const activeTeams = database.prepare("SELECT id,template,created_by FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string; created_by: string }>;
       const resolvedTemplates = teams ? resolveTemplates(teams) : undefined;
-      const mayRetire = manifest.agents.filter(agent => Boolean(teams?.permissions[agent.role]?.mayRetireTeam));
-      const ownerMayRetire = mayRetire.some(agent => agent.role === manifest.humanFacingRole);
+      // Retire authority is per team: full scope, or ownership of that team.
+      const mayRetireFor = (createdBy: string) => manifest.agents.filter(agent => {
+        const scope = teams?.permissions[agent.role]?.retireOwn ?? 'none';
+        return scope === 'all' || (scope === 'own' && createdBy === agent.id);
+      });
       for (const team of activeTeams) {
         const template = resolvedTemplates?.get(team.template);
         requireThat(template, 'CONFLICT',
@@ -236,6 +239,8 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
               'Policy rebind would remove launch profile ' + member.profile + ' used by active member ' + member.agent + ' in team ' + team.id + '.');
           }
         }
+        const mayRetire = mayRetireFor(team.created_by);
+        const ownerMayRetire = mayRetire.some(agent => agent.role === manifest.humanFacingRole);
         requireThat(mayRetire.length > 0, 'CONFLICT',
           'Policy rebind would leave no target agent able to retire team ' + team.id + '.');
         if (template.retirePolicy.mode === 'owner') {

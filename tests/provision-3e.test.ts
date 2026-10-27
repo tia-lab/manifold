@@ -37,9 +37,9 @@ function teamsBlueprint(root: string): any {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 6, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'squad', 'crew'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'squad', 'crew'], mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: false },
-      worker: { mayAssign: false, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false, mayRetireTeam: false, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
+      worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     launchProfiles: {
       provisioned: { kind: 'pi', executable: 'pi', model: 'openai-codex/gpt-6.1-sol',
@@ -224,6 +224,8 @@ test('launching a created team provisions and records one team-scoped pane per u
 test('launch layout follows the policy humanFacingRole instead of the literal lead role', t => {
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   f.manifest.humanFacingRole = 'worker';
+  f.manifest.agents = f.manifest.agents.map(agent =>
+    agent.id === 'worker1' || agent.role !== 'worker' ? agent : { ...agent, role: 'lead' });
   f.save();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
   const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',

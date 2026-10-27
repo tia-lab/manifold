@@ -45,10 +45,10 @@ test('researchers can discuss with each other and lead, but not bypass into engi
     const permissions: TeamsBlueprint['permissions'][string] = teams.permissions[from.role]!;
     assert.equal(permissions.mayAssign, false);
     assert.equal(permissions.mayDispatch, false);
-    assert.equal(permissions.mayRetireTeam, false);
-    assert.deepEqual(permissions.mayCreateTeam, []);
+    assert.equal(permissions.retireOwn, 'none');
+    assert.equal(permissions.compose, undefined);
   }
-  assert.ok(teams.permissions.lead!.mayCreateTeam.includes('research'));
+  assert.ok(teams.permissions.lead!.compose!.templates.includes('research'));
   assert.equal(template.topology.mode, 'hub');
   assert.equal(template.topology.convergerRole, 'lead');
 });

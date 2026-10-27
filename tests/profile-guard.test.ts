@@ -74,7 +74,7 @@ function baseProfile(): any {
       },
       taskKinds: { task: { template: 'main' } },
       permissions: {
-        lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['main'], mayScaleTeam: true, mayRetireTeam: true },
+        lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['main'] }, scale: { templates: ['main'], scope: 'all' }, retireOwn: 'all' },
         worker: {},
       },
     },

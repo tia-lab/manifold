@@ -184,7 +184,7 @@ export function resolveTemplates(
 		)
 	}
 	for (const [role, permission] of Object.entries(teamsBlueprint.permissions)) {
-		for (const template of permission.mayCreateTeam)
+		for (const template of [...(permission.compose?.templates ?? []), ...(permission.scale?.templates ?? [])])
 			requireThat(
 				resolved.has(template),
 				'INVALID_REQUEST',

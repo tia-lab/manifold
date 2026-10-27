@@ -23,10 +23,8 @@ function teamsBlueprint(): any {
     taskKinds: { implement: { template: 'pipeline' }, 'idle-work': { template: 'idle' } },
     caps: { maxTeams: 2, maxMembersPerTeam: 3, maxActiveAssignments: 8, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['pipeline', 'idle'],
-        mayScaleTeam: true, mayRetireTeam: true, mayProposeTemplate: true },
-      lead: { mayAssign: true, mayDispatch: false, mayCreateTeam: [], mayScaleTeam: false,
-        mayRetireTeam: true, mayProposeTemplate: false },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'idle'] }, scale: { templates: ['pipeline', 'idle'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'all' },
     },
   };
 }

@@ -112,6 +112,9 @@ CREATE TABLE IF NOT EXISTS org_operations (
 ) STRICT;
 CREATE TRIGGER IF NOT EXISTS immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_by,created_at ON teams
 BEGIN SELECT RAISE(ABORT,'immutable team content'); END;
+CREATE TRIGGER IF NOT EXISTS require_team_creator BEFORE INSERT ON teams
+WHEN NEW.created_by = ''
+BEGIN SELECT RAISE(ABORT,'team creator required'); END;
 CREATE TRIGGER IF NOT EXISTS retain_teams BEFORE DELETE ON teams
 BEGIN SELECT RAISE(ABORT,'retained team history'); END;
 CREATE TRIGGER IF NOT EXISTS immutable_member_content BEFORE UPDATE OF team,agent,role,profile,joined_at ON team_members

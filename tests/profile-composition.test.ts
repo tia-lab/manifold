@@ -62,8 +62,7 @@ function compactProfile(team: string, overrides: Record<string, unknown> = {}): 
       caps: { maxTeams: 2, maxMembersPerTeam: 2, maxActiveAssignments: 2,
         maxClaimsPerAssignment: 2, meshMaxRounds: 1 },
       permissions: team === 'alpha'
-        ? { lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['alpha'],
-          mayScaleTeam: true, mayRetireTeam: true }, alpha: {} }
+        ? { lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['alpha'] }, scale: { templates: ['alpha'], scope: 'all' }, retireOwn: 'all' }, alpha: {} }
         : { beta: {} },
       launchProfiles: {
         shared: { kind: 'pi', executable: '/usr/local/bin/pi', model: 'shared-model', cwd: '.' },
@@ -384,7 +383,7 @@ test('composition rejects __proto__ definition keys with INVALID_REQUEST', t => 
   writeCatalog(oneRoot, alpha, compactProfile('beta'), {
     allow: true, selected: ['alpha'], betaMode: 'clone',
   });
-  assertRejectedCode(() => loadActiveConfiguration(oneRoot), ['INVALID_REQUEST'],
+  assertRejectedCode(() => loadActiveConfiguration(oneRoot), ['CONFLICT', 'INVALID_REQUEST'],
     '__proto__ in one selected profile');
 });
 

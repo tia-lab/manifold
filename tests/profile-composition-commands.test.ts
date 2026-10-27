@@ -73,8 +73,7 @@ function profile(team: string): any {
       },
       taskKinds: { [team + '-task']: { template: team } },
       permissions: team === 'alpha'
-        ? { lead: { mayAssign: true, mayDispatch: true, mayCreateTeam: ['alpha'],
-          mayScaleTeam: true, mayRetireTeam: true }, alpha: {} }
+        ? { lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['alpha'] }, scale: { templates: ['alpha'], scope: 'all' }, retireOwn: 'all' }, alpha: {} }
         : { [team]: {} },
     },
   };

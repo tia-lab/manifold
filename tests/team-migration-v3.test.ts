@@ -26,6 +26,14 @@ function createV2(f: ReturnType<typeof fixture>, options: { live?: boolean; team
   database.prepare('INSERT INTO metadata(singleton,version,project,root,policy) VALUES(1,2,?,?,?)')
     .run(f.manifest.projectId, realpathSync(f.root), loadActiveConfiguration(f.root).policyDigest);
   database.exec(V2_REBINDS);
+  database.exec('DROP TRIGGER IF EXISTS require_team_creator');
+  database.exec('DROP TRIGGER immutable_team_content');
+  database.exec(V2_TEAM_TRIGGER);
+  database.exec('DROP INDEX teams_created_by');
+  database.exec('ALTER TABLE teams DROP COLUMN created_by');
+  database.exec('ALTER TABLE metadata DROP COLUMN limits');
+  for (const column of ['release_requested_at', 'release_actor', 'release_request', 'release_state', 'release_lease_until'])
+    database.exec('ALTER TABLE provisioned_panes DROP COLUMN ' + column);
   for (const team of options.teams ?? []) {
     database.prepare('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)')
       .run(team.id, 'pipeline', team.id, '{"mode":"sequential"}', 'retired', 'blueprint-digest', 1000);
@@ -35,13 +43,6 @@ function createV2(f: ReturnType<typeof fixture>, options: { live?: boolean; team
   }
   if (options.live) database.prepare('INSERT INTO attempts(id,agent,session,started_at) VALUES(?,?,?,?)')
     .run('attempt-1', 'human', 'session', Date.now());
-  database.exec('DROP TRIGGER immutable_team_content');
-  database.exec(V2_TEAM_TRIGGER);
-  database.exec('DROP INDEX teams_created_by');
-  database.exec('ALTER TABLE teams DROP COLUMN created_by');
-  database.exec('ALTER TABLE metadata DROP COLUMN limits');
-  for (const column of ['release_requested_at', 'release_actor', 'release_request', 'release_state', 'release_lease_until'])
-    database.exec('ALTER TABLE provisioned_panes DROP COLUMN ' + column);
   database.close();
 }
 function columns(f: ReturnType<typeof fixture>, table: string): string[] {

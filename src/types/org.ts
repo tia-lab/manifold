@@ -106,13 +106,23 @@ export const CapsSchema = z.strictObject({
   meshMaxRounds: z.number().int().min(1).max(3).default(3),
 });
 
+// One capability model: compose (create), scale (grow/shrink), retireOwn
+// (dismantle). Scope 'own' binds the actor to the team it created; 'all' is the
+// human-facing lead's full scope and nothing else.
+export const ComposePermissionSchema = z.strictObject({
+  templates: z.array(Id).min(1).max(64),
+  topologies: z.array(TopologyModeSchema).min(1).max(4).optional(),
+});
+export const ScalePermissionSchema = z.strictObject({
+  templates: z.array(Id).min(1).max(64),
+  scope: z.enum(['own', 'all']).default('own'),
+});
 export const PermissionSchema = z.strictObject({
   mayAssign: z.boolean().default(false),
   mayDispatch: z.boolean().default(false),
-  mayCreateTeam: z.array(Id).max(64).default([]),
-  mayScaleTeam: z.boolean().default(false),
-  mayRetireTeam: z.boolean().default(false),
-  mayProposeTemplate: z.boolean().default(false),
+  compose: ComposePermissionSchema.optional(),
+  scale: ScalePermissionSchema.optional(),
+  retireOwn: z.enum(['none', 'own', 'all']).default('none'),
 });
 
 export const TeamsBlueprintSchema = z.strictObject({
@@ -175,7 +185,7 @@ export const AssignmentStateSchema = z.enum([
 ]);
 
 export const TeamSchema = z.strictObject({
-  id: Id, template: Id, name: z.string().max(128), topology: TopologySchema,
+  id: Id, template: Id, name: z.string().max(128), topology: TopologySchema, createdBy: Id,
   state: TeamStateSchema, blueprintDigest: z.string(),
   createdAt: Milliseconds, drainedAt: Milliseconds.nullable(), retiredAt: Milliseconds.nullable(),
   archivedAt: Milliseconds.nullable(), members: z.array(TeamMemberSchema),

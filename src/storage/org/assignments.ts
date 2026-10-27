@@ -60,7 +60,7 @@ export function assign(host: OrgCore, actor: string, request: Extract<Request, {
 
 function proposeCreation(host: OrgCore, actor: string, request: Dispatch, task: Task, selection: ReturnType<typeof selectDispatchTeam>): TeamProposal {
   const template = taskTemplate(host.teamsBlueprint!, task.kind)
-  host.requireCreate(actor, template.id)
+  host.requireCompose(actor, template.id)
   const existing = host.database.get(`SELECT t.id,t.template,t.created_at,ci.id AS intent_id,ci.members_json FROM teams t
     JOIN creation_intents ci ON ci.team=t.id WHERE t.state='proposed' AND t.template=? ORDER BY t.created_at,t.id LIMIT 1`, template.id
   ) as | {
@@ -83,8 +83,8 @@ function proposeCreation(host: OrgCore, actor: string, request: Dispatch, task: 
   const evidence = 'dispatch task ' + task.id + ' kind ' +
     task.kind + ' matched template ' + template.id + '; no active capacity; draining=' +
     selection.draining.length + '; at-capacity=' + selection.atCapacity.length
-  host.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)',
-    id, template.id, template.id + '-' + id.slice(0, 8), JSON.stringify(template.topology), 'proposed', host.hash, now)
+  host.database.run('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    id, template.id, template.id + '-' + id.slice(0, 8), JSON.stringify(template.topology), 'proposed', host.hash, actor, now)
   const intent = randomUUID()
   host.database.run(
     'INSERT INTO creation_intents(id,team,template,members_json,proposed_by,state,reconciled_outcome) VALUES(?,?,?,?,?,?,?)', intent,
