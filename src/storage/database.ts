@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS policy_rebinds (
   project TEXT NOT NULL, root TEXT NOT NULL,
   from_policy TEXT NOT NULL, to_policy TEXT NOT NULL,
   from_blueprint TEXT NOT NULL, to_blueprint TEXT NOT NULL,
+  from_limits TEXT NOT NULL DEFAULT '', to_limits TEXT NOT NULL DEFAULT '',
   actor TEXT NOT NULL, request_id TEXT NOT NULL, reason TEXT NOT NULL,
   schema_version INTEGER NOT NULL,
   live_attempts INTEGER NOT NULL, active_assignments INTEGER NOT NULL,
@@ -80,7 +81,8 @@ export class Database {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;');
       if (!existed) this.transaction(() => {
         this.db.exec(SCHEMA);
-        this.run('INSERT INTO metadata VALUES(1,?,?,?,?)', SCHEMA_VERSION, project, root, policy);
+        this.run('INSERT INTO metadata(singleton,version,project,root,policy,limits) VALUES(1,?,?,?,?,\'\')',
+          SCHEMA_VERSION, project, root, policy);
       });
       this.checkMetadata(root, project, policy);
     } catch (error) { this.db.close(); throw safeError(error); }

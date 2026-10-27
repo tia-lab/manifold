@@ -16,6 +16,38 @@ function addTeamsBlueprintColumn(database: DatabaseSync | Database): void {
   if (hasTeamsBlueprintColumn(database)) return
   if (database instanceof Database) database.db.exec(TEAMS_BLUEPRINT_COLUMN)
   else database.exec(TEAMS_BLUEPRINT_COLUMN)}
+function tableExists(database: DatabaseSync, table: string): boolean {
+  return Boolean(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table))}
+function hasColumn(database: DatabaseSync, table: string, column: string): boolean {
+  return (database.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name?: string }>)
+    .some((entry) => entry.name === column)}
+function addColumn(database: DatabaseSync, table: string, column: string, ddl: string): void {
+  if (!tableExists(database, table) || hasColumn(database, table, column)) return
+  database.exec(ddl)}
+// v3 columns are additive: existing values and history are never rewritten.
+function addV3Columns(database: DatabaseSync): void {
+  addColumn(database, 'teams', 'created_by', "ALTER TABLE teams ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")
+  addColumn(database, 'metadata', 'limits', "ALTER TABLE metadata ADD COLUMN limits TEXT NOT NULL DEFAULT ''")
+  addColumn(database, 'provisioned_panes', 'release_requested_at', 'ALTER TABLE provisioned_panes ADD COLUMN release_requested_at INTEGER')
+  addColumn(database, 'provisioned_panes', 'release_actor', 'ALTER TABLE provisioned_panes ADD COLUMN release_actor TEXT')
+  addColumn(database, 'provisioned_panes', 'release_request', 'ALTER TABLE provisioned_panes ADD COLUMN release_request TEXT')
+  addColumn(database, 'provisioned_panes', 'release_state', "ALTER TABLE provisioned_panes ADD COLUMN release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed'))")
+  addColumn(database, 'provisioned_panes', 'release_lease_until', 'ALTER TABLE provisioned_panes ADD COLUMN release_lease_until INTEGER')
+  addColumn(database, 'policy_rebinds', 'from_limits', "ALTER TABLE policy_rebinds ADD COLUMN from_limits TEXT NOT NULL DEFAULT ''")
+  addColumn(database, 'policy_rebinds', 'to_limits', "ALTER TABLE policy_rebinds ADD COLUMN to_limits TEXT NOT NULL DEFAULT ''")}
+// The creator must be evidence, never a guess: backfill from the immutable create event and
+// refuse the whole migration when a team has no attributable actor.
+function backfillCreator(database: DatabaseSync): void {
+  database.exec(`UPDATE teams SET created_by = COALESCE((
+    SELECT h.actor FROM teams_history h WHERE h.team=teams.id AND h.event='created' ORDER BY h.seq LIMIT 1), '')
+    WHERE created_by=''`)
+  const orphans = database.prepare("SELECT id FROM teams WHERE created_by='' ORDER BY id").all() as Array<{ id: string }>
+  requireThat(orphans.length === 0, 'STORAGE_UNAVAILABLE',
+    'Schema v3 requires an attributable creator for every team; drain and retire these before migrating: ' +
+    orphans.map((row) => String(row.id)).join(', '))}
+function rebuildTeamTrigger(database: DatabaseSync): void {
+  database.exec('DROP TRIGGER IF EXISTS immutable_team_content')
+  database.exec("CREATE TRIGGER immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_by,created_at ON teams BEGIN SELECT RAISE(ABORT,'immutable team content'); END;")}
 function prepare(root: string, project: string, policy: string, teamsBlueprintDigest: string): void {
   const path = safePath(root, STATE)
   for (const suffix of ['-wal', '-shm']) safePath(root, STATE + suffix)
@@ -29,16 +61,20 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     const row = database.prepare('SELECT * FROM metadata WHERE singleton=1')
       .get() as | { version?: number; project?: string; root?: string; policy?: string } | undefined
     if (!row || row.version === SCHEMA_VERSION) return
-    requireThat(row.version === 1, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
+    requireThat(row.version === 1 || row.version === 2, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
         String(row.version) + ' versus running ' + SCHEMA_VERSION + '); do not reset history.')
     requireThat(row.project === project && row.root === root, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored project/root ' +
         String(row.project) + ' ' + String(row.root) + ' versus running ' + project + ' ' + root + '); do not reset history.')
     requireThat(row.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile before migration.')
     database.exec('BEGIN IMMEDIATE')
     const live = database.prepare('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL').get() as { n: number }
-    requireThat(Number(live.n) === 0, 'STALE_ATTEMPT', 'Schema v2 upgrade requires zero live attempts.')
-    database.exec(ORG_SCHEMA)
+    requireThat(Number(live.n) === 0, 'STALE_ATTEMPT', 'Schema v3 upgrade requires zero live attempts.')
+    // Columns must exist before ORG_SCHEMA runs: its `teams_created_by` index targets one.
     addTeamsBlueprintColumn(database)
+    addV3Columns(database)
+    database.exec(ORG_SCHEMA)
+    backfillCreator(database)
+    rebuildTeamTrigger(database)
     database.prepare('UPDATE metadata SET version=?, blueprint=? WHERE singleton=1').run(SCHEMA_VERSION, teamsBlueprintDigest)
     database.exec('COMMIT')} catch (error) {
     if (database) {

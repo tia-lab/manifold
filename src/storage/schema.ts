@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 // Force the bounded partial indexes: SQLite may otherwise choose retained history.
 export const INBOX_QUERY = 'SELECT * FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?';
 export const OUTBOX_QUERY = 'SELECT * FROM messages INDEXED BY outbox_pending WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
@@ -11,10 +11,11 @@ export const ORG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS teams (
   id TEXT PRIMARY KEY, template TEXT NOT NULL, name TEXT NOT NULL,
   topology_json TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('proposed','forming','active','draining','retired','archived')),
-  blueprint_digest TEXT NOT NULL, created_at INTEGER NOT NULL,
+  blueprint_digest TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
   drained_at INTEGER, retired_at INTEGER, archived_at INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS teams_state ON teams(state,id);
+CREATE INDEX IF NOT EXISTS teams_created_by ON teams(created_by);
 CREATE TABLE IF NOT EXISTS team_members (
   team TEXT NOT NULL REFERENCES teams(id), agent TEXT NOT NULL, role TEXT NOT NULL,
   profile TEXT, joined_at INTEGER NOT NULL, left_at INTEGER,
@@ -91,6 +92,9 @@ CREATE TABLE IF NOT EXISTS provisioned_panes (
   team TEXT NOT NULL REFERENCES teams(id), agent TEXT NOT NULL,
   pane TEXT NOT NULL, tab TEXT NOT NULL, created_at INTEGER NOT NULL,
   closed_at INTEGER, closed_by TEXT, close_request TEXT,
+  release_requested_at INTEGER, release_actor TEXT, release_request TEXT,
+  release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed')),
+  release_lease_until INTEGER,
   PRIMARY KEY(team,pane)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS provisioned_panes_open ON provisioned_panes(team,closed_at);
@@ -106,7 +110,7 @@ CREATE TABLE IF NOT EXISTS org_operations (
   actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL, result TEXT NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY(actor,request_id)
 ) STRICT;
-CREATE TRIGGER IF NOT EXISTS immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_at ON teams
+CREATE TRIGGER IF NOT EXISTS immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_by,created_at ON teams
 BEGIN SELECT RAISE(ABORT,'immutable team content'); END;
 CREATE TRIGGER IF NOT EXISTS retain_teams BEFORE DELETE ON teams
 BEGIN SELECT RAISE(ABORT,'retained team history'); END;
@@ -156,7 +160,8 @@ BEGIN SELECT RAISE(ABORT,'retained org receipt'); END;
 export const BASE_SCHEMA = `
 CREATE TABLE metadata (
   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-  version INTEGER NOT NULL, project TEXT NOT NULL, root TEXT NOT NULL, policy TEXT NOT NULL
+  version INTEGER NOT NULL, project TEXT NOT NULL, root TEXT NOT NULL, policy TEXT NOT NULL,
+  limits TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE TABLE attempts (
   id TEXT PRIMARY KEY, agent TEXT NOT NULL, session TEXT NOT NULL,
