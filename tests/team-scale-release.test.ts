@@ -243,3 +243,38 @@ test('two panes in one tab close the tab once', t => {
   assert.equal(store.database.get('SELECT tab FROM provisioned_panes WHERE team=? AND agent=? LIMIT 1', team.id, 'lead1')!.tab, tab);
   store.close();
 });
+
+test('a failed close clears the planned attempt so a later release is not "unverified"', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const attempt = store.bind('lead1', 'lead-a').attemptId;
+  terminator.fail = true;
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'fail-close',
+    team: team.id, remove: 'lead1', reason: 'close fails' }));
+  const cleared = store.database.get('SELECT release_attempt FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1') as any;
+  assert.equal(cleared.release_attempt, null);
+  // The session then ends normally; the later release must not claim a lost window.
+  store.database.run('UPDATE attempts SET ended_at=? WHERE id=?', Date.now(), attempt);
+  terminator.fail = false;
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'later-release',
+    team: team.id, remove: 'lead1', reason: 'later release' }));
+  const history = store.database.get(
+    "SELECT detail FROM teams_history WHERE team=? AND event='scale_remove' AND request_id=?", team.id, 'later-release') as any;
+  assert.match(String(history.detail), /attempt ended: no live attempt at decision/);
+  store.close();
+});
+
+test('a rewritten release intent reports the intent change, not a closed pane', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  terminator.onClose = () => store.database.run(
+    "UPDATE provisioned_panes SET release_actor='intruder', release_request='intruder-1' WHERE team=? AND agent=?",
+    team.id, 'lead1');
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'rewritten',
+    team: team.id, remove: 'lead1', reason: 'intent rewritten' }),
+  { code: 'CONFLICT', message: /release intent changed/ });
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
+  store.close();
+});

@@ -32,7 +32,15 @@ function hasColumn(database: DatabaseSync, table: string, column: string): boole
     .some((entry) => entry.name === column)}
 function addColumn(database: DatabaseSync, table: string, column: string, ddl: string): void {
   if (!tableExists(database, table) || hasColumn(database, table, column)) return
-  database.exec(ddl)}
+  try {
+    database.exec(ddl)
+  } catch (error) {
+    // Two sessions opening an older database race on this check-then-ALTER; the loser sees
+    // "duplicate column name" and must treat it as success, not fail activation.
+    if (hasColumn(database, table, column)) return
+    throw new ManifoldError('STORAGE_UNAVAILABLE',
+      'Could not add column ' + table + '.' + column + ': ' + String((error as Error)?.message ?? error))
+  }}
 // v3 columns are additive: existing values and history are never rewritten.
 function addV3Columns(database: DatabaseSync): void {
   addColumn(database, 'teams', 'created_by', "ALTER TABLE teams ADD COLUMN created_by TEXT NOT NULL DEFAULT ''")

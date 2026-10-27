@@ -607,9 +607,9 @@ agents (current 7 + arch-2/3 + eng-3..8 + rev-2/3 + research-1..8); role/team
 reviewer 1; bounds 4..6; hub converger `pm`; idle retire); every launched slot
 carries an approved profile (`pm`, `architect`, `researcher` or `engineer`,
 `reviewer`); all five launch profiles exist, and a missing role profile is
-`INVALID_REQUEST`. Per-owner quota `2/8/6` is proposed. Lead permissions:
-compose all, scale all scope `all`, retireOwn `all`; this is permission-only,
-so PM-1/PM-2 compose the pm-converger teams. **PM-composable templates are
+`INVALID_REQUEST`. Per-owner quota `2/8/6` is proposed, not implemented (only
+`maxTeamsPerOwner` exists). Shipped lead: `compose` on `pm`/`pm-work`/`eng`, `scale` every
+template scope `all`, retireOwn `all`; permission-only, so PM-1/PM-2 compose pm-converger teams. **PM-composable templates are
 exactly `research-elastic` and `eng-elastic`, both idle-retire; `pm`, `pm-work`
 and `eng` are lead-only create/owner-retire; no owner-mode template is
 PM-composable.** PM: compose/scale those two, scale scope `own`, retireOwn `own`.

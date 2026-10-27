@@ -127,7 +127,8 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
   } catch (error) {
     host.database.run(
       "UPDATE provisioned_panes SET release_state=NULL,release_actor=NULL,release_request=NULL," +
-      'release_requested_at=NULL,release_lease_until=NULL WHERE team=? AND agent=? AND release_state=?',
+      'release_requested_at=NULL,release_lease_until=NULL,release_attempt=NULL' +
+      ' WHERE team=? AND agent=? AND release_state=?',
       decision.team, agent, 'planned')
     throw error
   }

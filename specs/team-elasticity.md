@@ -109,9 +109,9 @@ Ladder 20→24→40 only after live evidence and zero-work rebind; never mid-fli
 Limits are digest-covered/rebind-guarded and checked in OrgCore, Store and
 Database; a stale `limitsDigest` is `STALE_POLICY`.
 
-Per-owner caps (maxTeamsOwned/maxOwnedMembers/maxOwnedActiveAssignments) are
-optional, follow the target team creator, and apply on compose, scale-add and
-assign; proposed values 2/8/6. Global caps remain first.
+The only per-owner cap implemented is `maxTeamsPerOwner`, applied on compose and
+following the team creator. The proposed per-owner member/active-assignment
+quotas (2/8/6) are **not** implemented. Global caps remain first.
 
 ## 7. Topology and proposals
 
@@ -152,8 +152,8 @@ requires zero live attempts, backfills from history, fails closed naming
 unattributable teams, drops/recreates the immutable team trigger, and sets
 version 3. No pool/proposal table. Rebind still requires zero live attempts,
 assignments, claims, pending launches and waiting expectations; it validates
-topology (NEW), creator agents, retire scope, quotas, proposed-intent creators and
-limits digest. v3 is forward-only; never reset.
+topology, creator agents, retire scope and the limits digest. v3 is forward-only;
+never reset.
 
 `humanFacingRole` cannot change through composition or normal rebind. The stored
 role is adopted once, while it is still unrecorded (first `Store` open, or the first
@@ -166,8 +166,9 @@ never silent. Once recorded, any rebind that would change it is `CONFLICT`.
 
 `allow_multi_profile`, `active_profiles`, `src/loader/compose.ts`,
 `src/loader/selected.ts`, load call sites and composition tests are retained and
-used: single-agent profiles are composed at activation to form the pool, then
-runtime compose allocates from it. Cost: merge/conflict/digest/rebind semantics
+tested. The shipped configuration uses a single profile (`pm-managed`, 25 agents), so
+composition is available but not exercised by it; single-agent profiles would be
+composed at activation to form the pool. Cost: merge/conflict/digest/rebind semantics
 and multiple profile sources. Exact profile partition remains a lead decision.
 
 ## 11. No-legacy policy
@@ -178,7 +179,8 @@ The exact removal inventory, file list, tests and stages are implementation
 mechanics outside this contract. `team.propose-change` is deleted final; there
 is no replacement op or advisory authority. Old `maxActiveAttempts`
 fixture usage, `org.blueprint` docs and old permission constructions are removed;
-repo hygiene scans tests and docs as well as src/examples.
+repo hygiene scans `src`, `skills`, `tests`, `examples` and the shipped profiles, while
+README/USAGE/docs/specs are covered by the Markdown gate.
 
 ## 12. Acceptance invariants
 
@@ -196,10 +198,10 @@ Decided: single model; mandatory created_by/backfill; policy uniqueness; limits
 human-only reserve; two-transaction scale release/lease; composition retained;
 hygiene gates split; no legacy.
 
-Owner-only: exact single-agent profile partition for the pool; per-owner quota 2/8/6;
-pane-identity observation; W6 durable attempt audit; batch resize; separate
-humanFacingRole migration. Future 24/40 ladder values require live evidence and a
-zero-work rebind.
+Owner-only: exact single-agent profile partition for the pool; per-owner quota 2/8/6
+(not implemented); pane-identity observation; a full W6 attempt journal beyond the durable
+`release_attempt`; batch resize; separate humanFacingRole migration. Future 24/40 ladder
+values require live evidence and a zero-work rebind.
 
 ## 14. Removal (exact, high level)
 

@@ -585,3 +585,36 @@ an extended-errcode gap and missing regression tests.
 Executed: `npm run check` passed; `npm test` 353 tests, 352 pass, 1 opt-in NATS skip, 0 failed.
 Live database untouched (schema column is additive; no rebind needed).
 
+
+## Independent review — eighth pass, findings fixed (2026-10-27)
+
+Eighth report: `/tmp/review-report-8.md`. W6 crash recovery, `team.launch`, S5 and the CAS
+message passed; two lifecycle findings and a set of contract overclaims remained.
+
+- **Failed close (low-medium).** The compensating clear after a failed external close now also
+  clears `release_attempt`, so a later release reports `attempt ended: no live attempt at
+  decision` instead of claiming a lost window for an attempt that ended after a known failure.
+  Test: failed close → attempt ends normally → later release is `no live attempt at decision`.
+- **Concurrent first opens (low-medium).** `addColumn` now treats `duplicate column name` as
+  success after re-checking the column, and wraps any other `ALTER` failure as
+  `STORAGE_UNAVAILABLE` with the original detail. Test: three child processes open the same
+  database (with `release_attempt` dropped) concurrently; all exit 0, the column exists.
+  Reproduced 3/3 runs (the reviewer saw one raw `duplicate column name` failure in six rounds).
+- **Live database.** Opened once at this boundary: `release_attempt` added (14 columns),
+  metadata unchanged (`policy 4220ccac`, `blueprint f0aed9ba`, `limits 71d5531a`,
+  `human_role lead`), 0 live attempts, 0 active teams.
+- **Contract corrections** (the report's item 4):
+  - §6.2: only `maxTeamsPerOwner` exists; the 2/8/6 per-owner member/assignment quotas are
+    stated as **not implemented**.
+  - §9: rebind validates topology, creator agents, retire scope and the limits digest — the
+    non-existent "quotas, proposed-intent creators" claim is gone.
+  - §10: composition is retained and tested, but the shipped configuration uses a single
+    profile, so it is not exercised by it.
+  - §11: hygiene scans `src`, `skills`, `tests`, `examples` and the shipped profiles; docs
+    are covered by the Markdown gate.
+  - §13/plan: the per-owner quota is marked proposed-not-implemented; the plan states the
+    shipped lead permissions (`compose` pm/pm-work/eng, `scale` every template scope `all`).
+- **CAS message test** added (a rewritten release intent reports the intent change).
+
+Executed: `npm run check` passed; `npm test` 355 pass, 1 opt-in NATS skip, 0 failed (356).
+
