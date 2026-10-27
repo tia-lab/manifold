@@ -238,7 +238,17 @@ projection keeps its own unbounded rule, so an unreconciled row still holds a se
 reconciled or relaunched. This is not a lease: an agent that dies after assignment still
 stalls, and an attempt row that never ended counts as `live` (remedy: release or reconcile).
 
-## 16. Removal (exact, high level)
+## 16. Self-describe (whoami)
+
+`whoami` is a read that answers, for the bound agent: identity and role; effective permissions
+(compose templates/topologies, scale templates/scope, mayAssign, mayDispatch, retireOwn); the
+agent's active member teams with its role and converger flag; its non-terminal assignments
+(limit 20) with `nextAction`; and capacity — active teams vs the global cap, the per-owner
+quota `null` for the human-facing role (bounded by the global cap), seats vs
+`maxActiveAttempts` plus the human-facing reserve, and the agents whose launches are
+unreconciled. It writes nothing. `status` and `whoami` expose the binding; other reads do not.
+
+## 17. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

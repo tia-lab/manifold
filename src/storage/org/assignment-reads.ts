@@ -19,7 +19,7 @@ export function readAssignment(database: Database, id: string): Assignment {
 }
 
 // Derived guidance only: mutations still enforce identity, topology and current phase.
-function nextAction(a: Assignment, actor: string) {
+export function nextAction(a: Assignment, actor: string) {
   if (['completed', 'failed', 'cancelled'].includes(a.state)) return 'none' as const;
   if (a.assignee === actor && a.state === 'assigned') return 'report' as const;
   if (a.assigner === actor && ['reported', 'completion_sent'].includes(a.state)) return 'finalize' as const;

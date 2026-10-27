@@ -88,7 +88,9 @@ export default function manifold(pi: ExtensionAPI,
           throw new ManifoldError('INACTIVE', 'Activate with --manifold-agent and a trusted manifest.');
         }
         const result = { ...currentStore.execute(currentBinding, request), transport: pump?.state ?? 'stopped',
-          attention: attention?.state, ...(request.op === 'status' ? { watchdog: watchdog?.state ?? null } : {}) };
+          attention: attention?.state, ...(request.op === 'status' ? { watchdog: watchdog?.state ?? null } : {}),
+          // The binding is Store-level; whoami is the one op that reports it.
+          ...(request.op === 'whoami' ? { binding: currentBinding } : {}) };
         refreshStatus();
         return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
       } catch (error) {

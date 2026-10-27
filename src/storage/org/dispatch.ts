@@ -13,6 +13,7 @@ export class OrgStorage extends OrgCore {
   execute(actor: string, request: Request) {
     this.assertCurrent()
     switch (request.op) {
+      case 'whoami': return { ok: true, ...reads.whoami(this, actor) }
       case 'org.status': return { ok: true, ...reads.status(this) }
       case 'org.teams.config': return { ok: true, ...reads.blueprintSummary(this) }
       case 'org.teams': return { ok: true, ...reads.teamPage(this, request) }

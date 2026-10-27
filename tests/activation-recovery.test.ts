@@ -218,3 +218,20 @@ test('a refused broker preflight activates nothing and writes no attempt', async
   assert.equal(rows(f.root, 'SELECT COUNT(*) AS n FROM attempts')[0].n, 0);
   assert.deepEqual(liveAttempts(f.root), []);
 });
+
+test('whoami carries the binding and transport; other ops do not', async t => {
+  const f = fixture(t);
+  const manifoldInstance = instance();
+  const ctx = context(f.root, 'whoami-shape');
+  await manifoldInstance.activate('human', f.root, ctx);
+  const who = await manifoldInstance.op({ op: 'whoami' }, ctx) as
+    { details: { agent: string; binding?: { agentId: string; attemptId: string }; transport?: string } };
+  assert.equal(who.details.agent, 'human');
+  assert.equal(who.details.binding?.agentId, 'human');
+  assert.equal(typeof who.details.binding?.attemptId, 'string');
+  assert.equal(typeof who.details.transport, 'string');
+  // `status` already exposes the binding (Store-level); `org.status` does not.
+  const org = await manifoldInstance.op({ op: 'org.status' }, ctx) as { details: Record<string, unknown> };
+  assert.equal(org.details.binding, undefined);
+  await manifoldInstance.shutdown(ctx);
+});

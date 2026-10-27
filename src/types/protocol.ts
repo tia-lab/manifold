@@ -94,6 +94,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit }),
   z.strictObject({ op: z.literal('inbox'), ...page }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional() }), SendSchema, AckSchema,
+  z.strictObject({ op: z.literal('whoami') }),
   z.strictObject({ op: z.literal('org.status') }),
   z.strictObject({ op: z.literal('org.teams.config') }),
   z.strictObject({ op: z.literal('org.teams'), ...orgPage }),

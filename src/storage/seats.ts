@@ -48,3 +48,10 @@ export function reachable(database: LivenessReader, agent: string, now = Date.no
   const state = assigneeState(database, agent, now)
   return state === 'live' || state === 'pending'
 }
+
+export function unreconciledAgents(database: LivenessReader, now = Date.now()): string[] {
+  const agents = new Set(database.all(
+    "SELECT DISTINCT agent FROM launches WHERE state IN ('requested','launching','launched','uncertain')",
+  ).map(row => String(row.agent)))
+  return [...agents].filter(agent => assigneeState(database, agent, now) === 'unreconciled').sort()
+}

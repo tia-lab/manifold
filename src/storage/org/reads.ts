@@ -1,8 +1,11 @@
 import type { OrgCore } from './core.ts'
+import { readAssignment, nextAction } from './assignment-reads.ts'
+import { seatAgents, unreconciledAgents } from '../seats.ts'
+import { converger } from '../../teams.ts'
 import { ACTIVE, parseStoredJson } from './core.ts'
 import { requireThat } from '../../errors.ts'
 import { taskTemplate, teamsBlueprintSummary as summary } from '../../teams-blueprint.ts'
-import type { Task, TaskState } from '../../types/org.ts'
+import type { Permission, Task, TaskState } from '../../types/org.ts'
 import { TaskSchema } from '../../types/org.ts'
 import type { Request } from '../../types/protocol.ts'
 
@@ -77,3 +80,55 @@ export function readyTaskPage(host: OrgCore, request: Extract<Request, { op: 'or
   return {
     items: taskRows(host, window).map(task => ({ ...task, template: taskTemplate(host.teamsBlueprint!, task.kind).id })),
     next: rows.length > request.limit ? window.at(-1)!.id : null}}
+
+// One self-describe call: who am I, what may I do, what is mine, what is left.
+export function whoami(host: OrgCore, actor: string) {
+  const role = host.agentRole(actor)
+  const humanFacing = role === host.policy.humanFacingRole
+  const permission: Permission | undefined = host.teamsBlueprint?.permissions[role]
+  const caps = host.teamsBlueprint?.caps
+  const activeStates = "('proposed','forming','active','draining')"
+  const teams = host.database.all(
+    'SELECT t.id,t.template,t.name,t.state,t.topology_json,m.role AS my_role FROM teams t' +
+    ' JOIN team_members m ON m.team=t.id WHERE m.agent=? AND m.left_at IS NULL AND t.state IN ' + activeStates +
+    ' ORDER BY t.id', actor)
+  const assignments = host.database.all(
+    "SELECT id FROM assignments WHERE state IN ('assigned','reported','finalized','completion_sent')" +
+    ' AND (assigner=? OR assignee=?) ORDER BY id LIMIT 20', actor, actor)
+  const seats = seatAgents(host.database)
+  const owned = Number((host.database.get(
+    'SELECT COUNT(*) AS n FROM teams WHERE created_by=? AND state IN ' + activeStates, actor) as { n: number }).n)
+  const active = Number((host.database.get(
+    'SELECT COUNT(*) AS n FROM teams WHERE state IN ' + activeStates) as { n: number }).n)
+  const convergerOf = (json: unknown): string | undefined => {
+    try { return converger(JSON.parse(String(json))) } catch { return undefined }
+  }
+  return {
+    agent: actor, role, humanFacing,
+    permissions: {
+      mayAssign: permission?.mayAssign ?? false,
+      mayDispatch: permission?.mayDispatch ?? false,
+      composeTemplates: permission?.compose?.templates ?? [],
+      composeTopologies: permission?.compose?.topologies ?? null,
+      scaleTemplates: permission?.scale?.templates ?? [],
+      scaleScope: permission?.scale?.scope ?? 'none',
+      retireOwn: permission?.retireOwn ?? 'none',
+    },
+    teams: teams.map(row => ({
+      id: String(row.id), template: String(row.template), name: String(row.name), state: String(row.state),
+      role: String(row.my_role), converger: String(row.my_role) === convergerOf(row.topology_json),
+    })),
+    assignments: assignments.map(row => {
+      const assignment = readAssignment(host.database, String(row.id))
+      return { ...assignment, nextAction: nextAction(assignment, actor) }
+    }),
+    capacity: {
+      teams: { active, max: caps?.maxTeams ?? null },
+      // The human-facing authority is bounded by the global cap, not the per-owner quota.
+      owned: humanFacing ? null : { active: owned, max: caps?.maxTeamsPerOwner ?? null },
+      seats: { committed: seats.size, max: host.limits.maxActiveAttempts,
+        reserved: humanFacing ? host.limits.reservedAttempts : 0 },
+      unreconciled: unreconciledAgents(host.database),
+    },
+  }
+}

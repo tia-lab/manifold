@@ -319,3 +319,16 @@ still-relevant `.dev/ISSUES.md` items. Implemented so far:
 
 Executed: `npm run check` passed; `npm test` 376 tests, 375 pass, 1 opt-in NATS skip, 0 failed.
 
+
+### Item 3 (P-A/I2) — `whoami`, committed
+
+New read op `whoami`: identity/role, effective permissions from the active blueprint, the
+agent's active member teams (role + converger flag), its non-terminal assignments (limit 20)
+with `nextAction`, and capacity — global teams, per-owner quota `null` for the human-facing
+role (bounded by the global cap), seats vs `maxActiveAttempts` plus the reserve, and the
+agents with unreconciled launches. Store-level binding is added only by the ticket's owning
+layer (the extension), and `status` already exposed it. Tests: `tests/whoami.test.ts` (five
+cases: permissions, human-facing quota/reserve, mine filters, purity, unreconciled capacity)
+and an extension-shape test asserting `whoami` carries the binding while `org.status` does
+not. Contract §16; skill op list updated.
+
