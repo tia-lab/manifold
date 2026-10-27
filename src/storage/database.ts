@@ -203,7 +203,7 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       requireThat(pendingLaunches === 0, 'CONFLICT', 'Policy rebind requires zero pending or uncertain launches.');
       const waitingExpectations = count("SELECT COUNT(*) AS n FROM expectations WHERE state='waiting'");
       requireThat(waitingExpectations === 0, 'CONFLICT', 'Policy rebind requires zero waiting expectations.');
-      const activeTeams = database.prepare("SELECT id,template,created_by FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string; created_by: string }>;
+      const activeTeams = database.prepare("SELECT id,template,created_by,topology_json FROM teams WHERE state IN ('proposed','forming','active','draining') ORDER BY id").all() as Array<{ id: string; template: string; created_by: string; topology_json: string }>;
       const resolvedTemplates = teams ? resolveTemplates(teams) : undefined;
       // Retire authority is per team: full scope, or ownership of that team.
       const mayRetireFor = (createdBy: string) => manifest.agents.filter(agent => {
@@ -214,6 +214,16 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         const template = resolvedTemplates?.get(team.template);
         requireThat(template, 'CONFLICT',
           'Policy rebind would orphan team template ' + team.template + '.');
+        // A composed team stores its own topology; the target template must still be
+        // able to satisfy it (hub/mesh need a converger slot in the template).
+        let stored: { mode?: unknown; convergerRole?: unknown } = {};
+        try { stored = JSON.parse(team.topology_json) as typeof stored } catch { stored = {} }
+        const mode = stored.mode;
+        requireThat(mode === 'sequential' || mode === 'relay' ||
+          (typeof stored.convergerRole === 'string' &&
+            template.memberSlots.some(slot => slot.role === stored.convergerRole)),
+          'CONFLICT', 'Policy rebind would leave team ' + team.id +
+            ' with a stored topology the template cannot satisfy.');
         const members = database.prepare('SELECT agent,role,profile FROM team_members WHERE team=? AND left_at IS NULL').all(team.id) as Array<{ agent: string; role: string; profile: string | null }>;
         for (const member of members) {
           const agent = manifest.agents.find(candidate => candidate.id === member.agent);

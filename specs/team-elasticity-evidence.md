@@ -213,3 +213,30 @@ for adoption of an orphaned planned intent, and the W6 residual (a crash between
 external close and the record transaction undercounts the attempt audit) is unchanged
 from the team-retire path.
 
+
+## Stage E — reconcile authority and stored-topology validation (executed 2026-10-27)
+
+Implemented:
+
+- `LaunchService.reconcile` now accepts the **intent creator** as well as the owner:
+  a non-owner must have created the intent and must still hold compose/scale authority
+  for that intent's purpose. A stranger is
+  `DENIED: Only the intent creator or owner may reconcile this launch.`
+- Rebind validates each active team's **stored topology** against the target template:
+  `sequential`/`relay` always pass; `hub`/`mesh` require the stored `convergerRole` to
+  exist as a template member slot. Otherwise the rebind is refused with
+  `CONFLICT: ... stored topology the template cannot satisfy` before any metadata write.
+
+Executed evidence:
+
+- `tests/creation-3c.test.ts`: new case proves a non-owner composer reconciles its own
+  uncertain launch while a stranger is refused with the creator/owner message.
+- `tests/rebind-blueprint.test.ts`: new case composes a hub team and rebinds to a
+  template whose slots no longer carry the stored converger role → `CONFLICT`, no audit
+  row written.
+- `npm run check` — passed.
+- `npm test` — **320 passed, 1 opt-in NATS skip, 0 failed** (321).
+
+Deliberately deferred: the plane identity check before closing a member (kept as the
+provisioned-id trust boundary) and the journal-level `fromHumanFacingRole` capture.
+

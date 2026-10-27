@@ -22,6 +22,12 @@ function teamsBlueprint() {
   return {
     version: 1,
     templates: {
+      crew: {
+        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
+        topology: { mode: 'hub', convergerRole: 'lead' },
+        bounds: { minMembers: 1, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
       pipeline: {
         memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
         topology: { mode: 'sequential' },
@@ -32,7 +38,7 @@ function teamsBlueprint() {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'crew'] }, scale: { templates: ['pipeline', 'crew'], scope: 'all' }, retireOwn: 'all' },
       lead: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
   };
@@ -155,12 +161,12 @@ function context(root: string, notices: string[] = []): ExtensionContext {
   return fake as unknown as ExtensionContext;
 }
 
-function withTeam(f: ReturnType<typeof fixture>, memberProfile?: string) {
+function withTeam(f: ReturnType<typeof fixture>, memberProfile?: string, template = 'pipeline') {
   const store = f.open();
   const binding = store.bind('human', 'team-fixture');
   try {
     return OrgMutationEnvelopeSchema.parse(store.execute(binding, {
-      op: 'team.compose', requestId: 'team-' + (memberProfile ?? 'plain'), template: 'pipeline',
+      op: 'team.compose', requestId: 'team-' + (memberProfile ?? 'plain'), template,
       size: 2, reason: 'guard fixture', launch: false,
     })).result.team!;
   } finally { store.release(binding); store.close(); }
@@ -406,4 +412,16 @@ test('operator command rebinds the loaded profile under the shared operator lock
   assert.equal(auditRows(f.root).length, 1);
   assert.equal(existsSync(operatorLockPath(f.root)), false);
   assert.match(notices.at(-1)!, /policy rebound/);
+});
+
+test('rebind refuses a team whose stored topology the target template cannot satisfy', t => {
+  const f = teamRoot(t);
+  withTeam(f, undefined, 'crew');
+  const targetTeams = teamsBlueprint();
+  targetTeams.templates.crew.memberSlots = [{ role: 'worker', count: 2 }];
+  targetTeams.templates.crew.topology = { mode: 'hub', convergerRole: 'worker' };
+  const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, targetTeams));
+  assert.throws(() => rebindPolicyTo(f.root, target, 'stored topology'),
+    { code: 'CONFLICT', message: /stored topology/ });
+  assert.equal(auditRows(f.root).length, 0);
 });

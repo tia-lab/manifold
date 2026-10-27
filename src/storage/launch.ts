@@ -206,9 +206,15 @@ export class LaunchService {
       () => this.prepare(actor, request));
   }
   reconcile(actor: string, request: TeamReconcile): OrgMutationResult {
-    return this.env.mutate(actor, request, () => requireThat(this.env.isOwner(actor), 'DENIED',
-      'Only the owner/operator may reconcile launches.'),
-      () => this.reconcileWork(actor, request));
+    return this.env.mutate(actor, request, () => {
+      if (this.env.isOwner(actor)) return
+      // A delegate reconciles only the intent it created, and only with current
+      // compose/scale authority for that intent's purpose.
+      const intent = this.intent(request.intent)
+      requireThat(intent.proposedBy === actor, 'DENIED',
+        'Only the intent creator or owner may reconcile this launch.')
+      this.permissionFor(actor, intent, this.rows(intent.id)[0]?.purpose ?? 'create')
+    }, () => this.reconcileWork(actor, request));
   }
   prepare(actor: string, request: TeamLaunch): OrgMutationResult {
     requireThat(this.env.teamsBlueprint, 'DENIED', 'No owner blueprint is active.');

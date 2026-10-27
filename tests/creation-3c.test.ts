@@ -48,6 +48,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
+    { id: 'lead2', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
     { id: 'worker3', role: 'worker', team: 'main' },
@@ -195,4 +196,18 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
   assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'missing-profile',
     template: 'broken', size: 2, reason: 'bad', launch: true }),
   { code: 'INVALID_REQUEST' });
+});
+
+test('the intent creator may reconcile its own launch; a stranger may not', t => {
+  const f = orgFixture(t), fake = new FakeLauncher(), store = f.open(fake);
+  const lead = store.bind('lead1', 'lead-session');
+  const worker = store.bind('worker2', 'worker');
+  fake.mode = 'uncertain';
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(lead, create('creator-intent'))).result;
+  assert.equal(store.database.get('SELECT proposed_by FROM creation_intents WHERE id=?', created.intent!)!.proposed_by, 'lead1');
+  assert.throws(() => store.execute(worker, reconcile('stranger-reconcile', created.intent!, created.launches![0])),
+    { code: 'DENIED', message: /intent creator or owner/ });
+  const reconciled = OrgMutationEnvelopeSchema.parse(store.execute(lead,
+    reconcile('creator-reconcile', created.intent!, created.launches![0]))).result;
+  assert.equal(reconciled.team!.state, 'active');
 });
