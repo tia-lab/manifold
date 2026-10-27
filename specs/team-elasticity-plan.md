@@ -137,22 +137,18 @@ UPDATE teams SET created_by = COALESCE((
    `effectiveMax=min(bounds.maxMembers,caps.maxMembersPerTeam,slotMax)` and
    `slotMax=sum(maxCount ?? count)`. Outside is `INVALID_REQUEST: Compose size is
    outside the template capacity.`
-2. **Actor/converger.** For effective hub/mesh, the actor must be a declared
-   agent whose role is a template slot and must occupy `convergerRole`;
-   allocation reserves that slot first. Otherwise `DENIED: Composing actor must
-   occupy the topology converger role.` This applies to the lead too: full scope
-   grants template permission, not a converger exemption. Explain: hub finalize
-   requires a current converger (`src/teams.ts`) and finalize requires the
-   assigner (`src/storage/org/assignments.ts`); a lexical PM-1 choice would
-   make PM-2 unable to finalize (`DENIED: Hub aggregation is exclusive to the hub
-   role.`). For sequential/relay the actor is optional; prefer it if its role
-   fits.
+2. **Actor/converger.** For effective hub/mesh the composer need not occupy
+   `convergerRole`: the pool fills the slot and the composer is preferred only when
+   its role is that converger. Hub finalize still requires a current converger
+   assigner (`src/teams.ts`, `src/storage/org/assignments.ts`), so allocation must
+   leave the slot to a real member. For sequential/relay the actor is optional;
+   prefer it if its role fits.
 3. **Pool.** Only declared `policy.agents` (`src/types/policy.ts`); no mint.
-   Exclude members of proposed/forming/active/draining teams and agents with live
-   attempts, except the actor. Reserve members in unreconciled
-   `creation_intents.members_json` (`src/storage/org/assignments.ts`,
-   `src/coordination.ts`); add `reservedAgents()` and include it in
-   `suggestMembers`/dispatch allocation. Exhaustion:
+   Membership never exhausts a seat: allocation prefers an agent in no team and
+   shares an already-committed agent when the pool has no free one (the PM layout
+   relies on sharing). When launching, agents with a live attempt are excluded
+   (the composer excepted); agents reserved by open creation intents are always
+   excluded (`creation_intents.members_json`, read by `compose.ts`). Exhaustion:
    `LIMIT: No available agent fills template role <role>.`
    **Owner-mode safety:** before insert, if the template's `retirePolicy.mode`
    is `owner` and the actor can neither retire by role (human-facing) nor by permission
@@ -166,8 +162,8 @@ UPDATE teams SET created_by = COALESCE((
 5. **launch true** creates the active team and launch rows; `Store.execute`
    finishes launches (`src/storage/store.ts`). Inside the composing
    transaction, preflight the shared `attemptProjection` from §6.1: distinct live
-   agents + launch rows in `requested/launching/uncertain` + `launched` rows whose
-   agent has no live attempt (deduped by agent; a launched+live pair counts once)
+   agents + launch rows in `requested/launching/uncertain` + `launched`/`uncertain`
+   rows with no attempt started at or after their `requested_at` (deduped by agent)
    + agents reserved by other open intents + new unbound members. Cap is
    `limits.maxActiveAttempts`, plus the reserve only when the **new team includes
    the human-facing identity or the actor is human-facing**—not merely because
@@ -193,7 +189,7 @@ UPDATE teams SET created_by = COALESCE((
    `DENIED: Only the intent creator or owner may reconcile this launch.`
    `proposed_by` is protected by the new immutable trigger (§3).
 9. **Researcher profile.** Current PM profile has no researcher profile
-   (`.pi/manifold/profiles/pm-managed.json:331-384`); `profileFor` requires it
+   (`.pi/manifold/profiles/pm-managed.json`); `profileFor` requires it
    for every unbound member (`src/storage/launch.ts`). The rewritten
    profile adds
    `researcher = {kind:"pi", executable:"/home/tia/.bun/bin/pi",
@@ -219,15 +215,15 @@ effectiveMax = min(bounds.maxMembers, caps.maxMembersPerTeam, slotMax)
   slotMax>max is accepted (total bound wins). Tests cover both.
 - `validateTeamMembers` (`src/coordination.ts`) uses per-role
   `maxCount ?? count` and total `bounds.minMembers..effectiveMax`.
-- `validateScale` remove (`src/coordination.ts`) adds: cannot remove the
-  last effective hub/mesh converger (`CONFLICT: Cannot remove the last converger
-  for this topology.`).
+- `validateScale` remove (`src/coordination.ts`) refuses removing the last
+  effective hub/mesh converger (`CONFLICT: Cannot remove the last <role> member;
+  the team could no longer finalize.`).
 - Example: `research-elastic` slots pm 1, architect 1, researcher 2..3, reviewer
   1; `slotMax=6`; bounds 4..6 (not 4..7). Existing fixed templates remain
   `max=min`.
-- `team.scale add` uses `effectiveMax` and at least one role's
-  `maxCount ?? count` headroom; otherwise `LIMIT: Template member cap already
-  reached.` (`src/storage/org/teams.ts`).
+- `team.scale add` uses `effectiveMax` and one role's `maxCount ?? count`
+  headroom; otherwise `LIMIT: Template role slot is full.` or
+  `CONFLICT: Too many team members.` (`src/storage/org/teams.ts`).
 
 ## 6. Limits, caps and per-owner quota
 
@@ -317,7 +313,7 @@ implemented; do not describe or test them as enforced.
 - Refusals (implemented): `LIMIT: Per-owner team quota reached (<n>/<max>).`
   Proposed only: `LIMIT: Per-owner member quota reached (<n>/<max>).` and
   `LIMIT: Per-owner active-assignment quota reached (<n>/<max>).`
-- Global caps first: `maxTeams` (`src/storage/org/teams.ts`),
+- Global caps first: `maxTeams` (`src/storage/org/compose.ts`),
   `maxMembersPerTeam` (`src/coordination.ts`), `maxActiveAssignments`
   (`src/storage/org/assignments.ts`), `maxClaimsPerAssignment`
   (`:22-23`). Attempts are separately governed by project `limits` (§6.1),
@@ -330,12 +326,10 @@ implemented; do not describe or test them as enforced.
 - Override only at compose; `compose.topologies` absent denies an explicit
   override. Template/topology/converger immutable after create
   (`src/storage/schema.ts`).
-- Report/finalize currently use `template.topology`
-  (`src/storage/org/assignments.ts`, `:165-169`); change to
-  `team.topology`. **NEW** topology validation in rebind must be inserted after
-  template resolution at `src/storage/database.ts`: current
-  `:209-232` validates template/member/profile/retire only, not stored topology.
-  Tests must assert this new path.
+- Report/finalize use the stored `team.topology`
+  (`src/storage/org/assignments.ts`); the template supplies only the compose
+  default. Rebind validates the stored topology, active creators, retire scope and
+  the limits digest (`src/storage/database.ts`); tests assert that path.
 - **Proposal ops are removed.** `team.propose-change` and its advisory history
   path (`src/storage/org/teams.ts`) are deleted; no proposal table, no
   capacity reservation, no rebind authority. There is no advisory proposal
@@ -440,12 +434,10 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
   (current `src/storage/database.ts` does not validate topology); validate
   `created_by` against declared agents, retire scope, quotas, proposed-intent
   creators and the new limits digest. No null-owner branch.
-- **humanFacingRole is strict.** Composition is removed, so it cannot change
-  there. Normal rebind requires `RebindTarget.fromHumanFacingRole`
-  (`src/storage/database.ts`), captured from
-  `loadActiveConfiguration` before `applyForward`, and carried in the journal
-  (`src/loader/commands/journal.ts`,
-  `src/loader/commands/shared.ts`, call sites
+- **humanFacingRole is strict.** Composition is retained but cannot change it.
+  The stored role is adopted once while empty and every later change is refused;
+  the adoption is written into the rebind audit reason
+  (`src/storage/database.ts`).
   `src/loader/commands/profiles.ts`). `rebindPolicyTo`
   refuses a change with
   `CONFLICT: Policy rebind cannot change the human-facing role; use the
@@ -457,7 +449,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 - `org.blueprint` is renamed to `org.teams.config` with no alias; old op is
   `INVALID_REQUEST`. Update `src/types/protocol.ts`,
   `src/storage/org/dispatch.ts`, `src/storage/org/reads.ts`,
-  `skills/manifold/SKILL.md:85`, README/USAGE/specs/tests.
+  `skills/manifold/SKILL.md`, README/USAGE/specs/tests.
 
 ## 10. Exact file list
 
@@ -512,7 +504,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 | `src/storage/store.ts` | Load `limits`/`limitsDigest`; bind rule `maxActiveAttempts + humanFacing reserve` (76-113). |
 | `.pi/manifold/profiles/pm-managed.json` | **Stage B:** rewrite in the same atomic change as schema field removal (tests copy this real profile); new permissions, pool, elastic templates, researcher profile; remove `maxActiveAttempts`; caps 8/8/16/4/3. No Stage F edit. |
 | `.pi/manifold/project.json` | **Stage B atomic config rewrite:** add required `limits:{maxActiveAttempts:20,reservedAttempts:1}`; retain/add composed single-agent pool profiles and `allow_multi_profile`/`active_profiles`; remove only legacy `manifold`/`research` entries. This is the same change as schema field removal; only live DB/project activation is Stage F. |
-| `tests/helpers.ts`, all org fixtures and `tests/team-*.test.ts`, `tests/creation-3c.test.ts`, `tests/teams-blueprint.test.ts`, `tests/topology.test.ts`, `tests/migration-v2.test.ts`, `tests/policy-rebind.test.ts`, `tests/profile-*.test.ts`, `tests/teams-selector.test.ts` | Rewrite fixtures for no-legacy permissions, project limits, removed ops, mandatory creator, version 3; **keep composition tests**. Remove profile `maxActiveAttempts` in `tests/watchdog.test.ts:36`, `tests/termination-idempotency.test.ts:33`, `tests/coordination-3b.test.ts:30`, `tests/escalation-dedupe.test.ts:32`, `tests/provision-3e.test.ts:56`; grep all tests; remove `team.propose-change` in `coordination-3b:191-212`. |
+| `tests/helpers.ts`, all org fixtures and `tests/team-*.test.ts`, `tests/creation-3c.test.ts`, `tests/teams-blueprint.test.ts`, `tests/topology.test.ts`, `tests/migration-v2.test.ts`, `tests/policy-rebind.test.ts`, `tests/profile-*.test.ts`, `tests/teams-selector.test.ts` | Rewrite fixtures for no-legacy permissions, project limits, removed ops, mandatory creator, version 3; **keep composition tests**. Remove profile `maxActiveAttempts` in `tests/watchdog.test.ts`, `tests/termination-idempotency.test.ts`, `tests/coordination-3b.test.ts`, `tests/escalation-dedupe.test.ts`, `tests/provision-3e.test.ts`; grep all tests; remove `team.propose-change` in `tests/coordination-3b.test.ts`. |
 | `docs/layer2-organization.md` | Remove `org.blueprint` at line 164; no old op in docs. |
 
 ## 11. Test matrix (named, negatives and absence)
@@ -603,9 +595,10 @@ per-owner quotas remain PROPOSED/not approved.** `project.json` limits:
 agents (current 7 + arch-2/3 + eng-3..8 + rev-2/3 + research-1..8); role/team
 `researcher`/`research`; researcher launch profile. Templates
 `research-elastic`/`eng-elastic` (pm 1, architect 1, researcher/engineer 2..3,
-reviewer 1; bounds 4..6; hub converger `pm`; idle retire); every launched slot
-carries an approved profile (`pm`, `architect`, `researcher` or `engineer`,
-`reviewer`); all five launch profiles exist, and a missing role profile is
+reviewer 1; bounds 4..6; hub converger `pm`; idle retire); every slot a launch
+seats carries an approved profile (`pm`, `architect`, `researcher`, `engineer`,
+`reviewer`); the `pm`/`eng` lead slot has none because the composing lead is
+seated and skipped. All five profiles exist; a missing role profile is
 `INVALID_REQUEST`. The team quota `maxTeamsPerOwner` (shipped 2) is implemented; the
 per-owner member/assignment quotas `8/6` are proposed, not implemented. Shipped lead:
 `compose` on `pm`/`pm-work`/`eng`, `scale` every template scope `all`, retireOwn `all`;
@@ -643,8 +636,8 @@ PM-composable.** PM: compose/scale those two, scale scope `own`, retireOwn `own`
 | Removed | Exact current surface | Replacement |
 | --- | --- | --- |
 | `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/`mayProposeTemplate` | `src/types/org.ts`; every profile/test fixture | `compose`/`scale`/`retireOwn` only. |
-| `team.create`, `team.propose`, `team.propose-change` + dispatch auto-proposal | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/teams.ts`; `src/storage/org/assignments.ts`; `tests/coordination-3b.test.ts:191-212`; now-unused `TeamProposal`/`ProposalKind`/`proposal` result | `team.compose` only; **team.propose-change is deleted final; no replacement op**; no proposal types. Capacity/scale requests travel as ordinary messages/assignments. |
-| `org.blueprint` | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/reads.ts`; `skills/manifold/SKILL.md:85`; tests/docs | `org.teams.config`; no alias. |
+| `team.create`, `team.propose`, `team.propose-change` + dispatch auto-proposal | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/teams.ts`; `src/storage/org/assignments.ts`; `tests/coordination-3b.test.ts`; now-unused `TeamProposal`/`ProposalKind`/`proposal` result | `team.compose` only; **team.propose-change is deleted final; no replacement op**; no proposal types. Capacity/scale requests travel as ordinary messages/assignments. |
+| `org.blueprint` | `src/types/protocol.ts`; `src/storage/org/dispatch.ts`; `src/storage/org/reads.ts`; `skills/manifold/SKILL.md`; tests/docs | `org.teams.config`; no alias. |
 | Nullable/empty-owner path | `src/types/org.ts`; `src/storage/org/core.ts`; null-owner branches | NOT NULL, backfill, creator trigger; no null fallback. |
 | Optional human-role journal parse | `src/loader/commands/journal.ts` | Required field; old journal CONFLICT; recover/discard. |
 | **Retained composition** (not removed) | `src/loader/compose.ts`, `src/loader/selected.ts`, `src/loader/load.ts`, `src/loader/commands/shared.ts`, composition tests/docs | Keep `allow_multi_profile`/`active_profiles`; single-agent profiles are selected/composed at activation to form the 25-agent pool. Cost: merge/conflict/digest/rebind semantics; exact profile partition is an open lead decision. |

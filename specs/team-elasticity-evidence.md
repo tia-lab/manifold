@@ -676,3 +676,31 @@ the ensureColumn branch test passed; the plan still overclaimed and stale citati
 
 Executed: `npm run check` passed; `npm test` 364 pass, 1 opt-in NATS skip, 0 failed (365).
 
+
+## Independent review — eleventh pass, findings fixed (2026-10-27)
+
+Eleventh report: `/tmp/review-report-11.md`. The citation test under-proved its claim and the
+plan still described designs the code does not implement.
+
+- **Citations.** The remaining 9 line-suffixed plan citations, the contract's
+  `src/policy.ts:40-65` and the `coordination-3b:191-212` shorthand are gone; neither spec now
+  contains a `file:line` reference. `tests/spec-citations.test.ts` now asserts four rules:
+  no citation carries a line number; every plan citation exists unless it is in the explicit
+  `PLANNED` (four proposed suites) or `REMOVED` (four deleted files) sets or is a glob; every
+  contract citation exists (same allowlist); the plan references the contract one-way. §12
+  states exactly those rules and that symbols are not checked.
+- **Plan overclaims corrected:** the actor need not occupy the converger slot (pool fills it);
+  the pool prefers free agents and shares committed ones (no "exclude occupied teams");
+  `reservedAgents()`/`suggestMembers` replaced by the actual reserved-intent read; the seat
+  projection is the S1 predicate (no attempt at/after `requested_at`); scale refusals use the
+  implemented messages; report/finalize already use `team.topology`; rebind validates the
+  stored topology, active creators, retire scope and limits digest (no `fromHumanFacingRole`
+  journal, no "composition is removed"); every slot a launch *seats* carries a profile, with
+  the inert `pm`/`eng` lead slot named; `maxTeams` citation points at `compose.ts`.
+- **Contract overclaims corrected:** allocation no longer claims to exclude occupied teams or
+  live attempts unconditionally (free-first, sharing, launch-only live exclusion, composer
+  exempt); the release CAS is described as the decision lease check plus the record CAS on
+  actor/request; "creator agents" is scoped to still-active teams.
+
+Executed: `npm run check` passed; `npm test` 365 pass, 1 opt-in NATS skip, 0 failed (366).
+

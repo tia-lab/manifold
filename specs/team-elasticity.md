@@ -43,7 +43,7 @@ retry. No NULL/empty-owner path, no global fallback for null. `created_by` is
 immutable; a creator trigger rejects empty. `TeamSchema.createdBy` is required.
 
 The `<=1` distinct human-facing-agent rule is enforced in `validatePolicy`
-(`src/policy.ts:40-65`), not only composition: two distinct agents with
+(`src/policy.ts`), not only composition: two distinct agents with
 `humanFacingRole` are `INVALID_REQUEST: More than one human-facing agent.` A
 plain-policy test covers one accepted and two rejected without composition.
 `creation_intents.proposed_by`/members are immutable for reconcile authority.
@@ -61,9 +61,12 @@ plain-policy test covers one accepted and two rejected without composition.
   both idle-retire.** `pm`, `pm-work` and `eng` are lead-only create and
   owner-retire; no owner-mode template is composable by a PM. A PM compose of any
   other template is `DENIED`; owner-mode refusal remains as defense.
-- Only declared `policy.agents` are allocated; no minting. Exclude occupied
-  teams, live attempts, and members reserved by open creation intents (dispatch
-  intents store `members_json`, not `team_members`). Exhaustion:
+- Only declared `policy.agents` are allocated; no minting. Membership never
+  exhausts a seat: allocation prefers an agent in no team and shares an
+  already-committed agent when no free one fits (the PM layout relies on it). When
+  launching, agents with a live attempt are excluded, the composer excepted;
+  agents reserved by open creation intents are always excluded (dispatch intents
+  store `members_json`, not `team_members`). Exhaustion:
   `LIMIT: No available agent fills template role <role>.`
 - Compose of an owner-mode template requires the owner channel: the human-facing
   role, or any role granted `retireOwn: 'all'` so the composer can retire what it
@@ -135,7 +138,8 @@ candidate set and effective request, sets `left_at`, closes panes, ends the
 attempt, records `coordinator_releases` and one receipt/history row.
 
 Adoption after a lost request is allowed only after the lease expires, with no
-receipt, via CAS on `(release_actor,release_request,release_lease_until)`;
+receipt, via the decision's lease check and the record's CAS on
+`(release_actor,release_request)`;
 concurrent losers and old requests fail `CONFLICT`. During the lease adoption is
 `CONFLICT: Member release is in progress; wait for its lease.` The caller's own
 live attempt is refused. W6 crash-window attempt-audit undercount is closed by the durable
@@ -155,7 +159,8 @@ requires zero live attempts, backfills from history, fails closed naming
 unattributable teams, drops/recreates the immutable team trigger, and sets
 version 3. No pool/proposal table. Rebind still requires zero live attempts,
 assignments, claims, pending launches and waiting expectations; it validates
-topology, creator agents, retire scope and the limits digest. v3 is forward-only;
+topology, the creator of every still-active team (it must stay declared), retire
+scope and the limits digest. v3 is forward-only;
 never reset.
 
 `humanFacingRole` cannot change through composition or normal rebind. The stored
@@ -189,10 +194,10 @@ shipped profiles; README/USAGE/docs/specs are line-capped, not content-scanned.
 ## 12. Acceptance invariants
 
 The contract is satisfied only when both implementation files remain <=700 lines
-(`npm run check`), every **implementation** citation resolves and the plan references this
-contract one-way (`tests/spec-citations.test.ts`; test-suite names in the plan are proposals
-until those suites exist), absence/hygiene/negative tests exist, and the two-file split has
-no content loss (review checklist). No connection,
+(`npm run check`); no citation in either spec carries a line number; every cited file exists
+unless `tests/spec-citations.test.ts` lists it as planned or removed; the plan references this
+contract one-way; absence/hygiene/negative tests exist; and the two-file split has no content
+loss (review checklist — the test checks paths, not symbols). No connection,
 acknowledgment, progress or plan document is proof of runtime behavior or owner
 acceptance. Retained history/audit/phases/receipts and the shared-session guard
 remain binding.
