@@ -84,7 +84,7 @@ test('omitting teams is communication only and supplied teams use blueprint defa
   assert.deepEqual(withDefaults.teams!.taskKinds, {});
   assert.deepEqual(withDefaults.teams!.caps, {
     maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64,
-    maxClaimsPerAssignment: 8, meshMaxRounds: 3,
+    maxTeamsPerOwner: 4, maxClaimsPerAssignment: 8, meshMaxRounds: 3,
   });
   assert.deepEqual(withDefaults.teams!.permissions, {});
   assert.equal(withDefaults.teams!.launchProfiles, undefined);

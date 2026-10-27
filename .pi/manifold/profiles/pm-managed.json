@@ -85,6 +85,18 @@
           "scope": "project"
         }
       ]
+    },
+    "researcher": {
+      "sendTo": [
+        {
+          "role": "pm",
+          "scope": "project"
+        },
+        {
+          "role": "lead",
+          "scope": "project"
+        }
+      ]
     }
   },
   "teamIds": [
@@ -133,6 +145,54 @@
       "role": "pm",
       "team": "pm",
       "parentId": "lead"
+    },
+    {
+      "id": "arch-2",
+      "role": "architect",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-3",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "eng-4",
+      "role": "engineer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "rev-2",
+      "role": "reviewer",
+      "team": "eng",
+      "parentId": "pm-1"
+    },
+    {
+      "id": "research-1",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-2",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-3",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
+    },
+    {
+      "id": "research-4",
+      "role": "researcher",
+      "team": "pm",
+      "parentId": "pm-2"
     }
   ],
   "connection": {
@@ -246,6 +306,86 @@
         "retirePolicy": {
           "mode": "owner"
         }
+      },
+      "research-elastic": {
+        "memberSlots": [
+          {
+            "role": "pm",
+            "count": 1
+          },
+          {
+            "role": "architect",
+            "count": 1
+          },
+          {
+            "role": "researcher",
+            "count": 2,
+            "maxCount": 3
+          },
+          {
+            "role": "reviewer",
+            "count": 1
+          }
+        ],
+        "topology": {
+          "mode": "hub",
+          "convergerRole": "pm"
+        },
+        "bounds": {
+          "minMembers": 4,
+          "maxMembers": 6,
+          "maxConcurrentAssignments": 3
+        },
+        "acceptedTaskKinds": [
+          "workstream",
+          "verification",
+          "fix",
+          "task",
+          "design",
+          "review"
+        ],
+        "retirePolicy": {
+          "mode": "idle"
+        }
+      },
+      "eng-elastic": {
+        "memberSlots": [
+          {
+            "role": "pm",
+            "count": 1
+          },
+          {
+            "role": "architect",
+            "count": 1
+          },
+          {
+            "role": "engineer",
+            "count": 2,
+            "maxCount": 3
+          },
+          {
+            "role": "reviewer",
+            "count": 1
+          }
+        ],
+        "topology": {
+          "mode": "hub",
+          "convergerRole": "pm"
+        },
+        "bounds": {
+          "minMembers": 4,
+          "maxMembers": 6,
+          "maxConcurrentAssignments": 3
+        },
+        "acceptedTaskKinds": [
+          "fix",
+          "task",
+          "design",
+          "review"
+        ],
+        "retirePolicy": {
+          "mode": "idle"
+        }
       }
     },
     "taskKinds": {
@@ -275,9 +415,10 @@
       }
     },
     "caps": {
-      "maxTeams": 4,
-      "maxMembersPerTeam": 6,
-      "maxActiveAssignments": 8,
+      "maxTeams": 8,
+      "maxMembersPerTeam": 8,
+      "maxActiveAssignments": 16,
+      "maxTeamsPerOwner": 2,
       "maxClaimsPerAssignment": 4,
       "meshMaxRounds": 3
     },
@@ -305,9 +446,20 @@
       "pm": {
         "mayAssign": true,
         "mayDispatch": true,
+        "compose": {
+          "templates": [
+            "research-elastic",
+            "eng-elastic"
+          ],
+          "topologies": [
+            "hub"
+          ]
+        },
         "scale": {
           "templates": [
-            "pm-work"
+            "pm-work",
+            "research-elastic",
+            "eng-elastic"
           ],
           "scope": "own"
         },
@@ -378,6 +530,18 @@
           ".pi/manifold/profiles/pm-managed/SKILL.md",
           "--append-system-prompt",
           ".pi/manifold/profiles/pm-managed/SKILL.md"
+        ],
+        "newTab": false,
+        "timeoutMs": 60000
+      },
+      "researcher": {
+        "kind": "pi",
+        "executable": "/home/tia/.bun/bin/pi",
+        "model": "deepseek/deepseek-flash",
+        "cwd": ".",
+        "arguments": [
+          "--thinking",
+          "high"
         ],
         "newTab": false,
         "timeoutMs": 60000

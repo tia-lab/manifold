@@ -143,3 +143,37 @@ Executed evidence:
 - `npm test` — **324 passed, 1 opt-in NATS skip, 0 failed** (325).
 - Live database still v2 and stale at the zero-work boundary.
 
+
+## Stage C1 — `team.compose` (executed 2026-10-27)
+
+Scope: the new creation op exists beside the legacy ones; the op swap and the
+removal of `team.create`/`propose`/`propose-change` land in C2.
+
+Executed:
+
+- `src/types/protocol.ts`: `TeamComposeSchema { template, name?, size?, topology?, reason, launch:true }`;
+  `team.compose` added to the mutation union.
+- `src/storage/org/compose.ts` (new): slot demand with per-role `maxCount` headroom;
+  effective max = `min(bounds.maxMembers, caps.maxMembersPerTeam, slotMax)`;
+  size validated against `minMembers..effectiveMax`; explicit topology override
+  requires `compose.topologies`; hub/mesh require the actor to occupy the
+  converger role; pool = declared agents only, excluding occupied teams, live
+  attempts and agents reserved by open creation intents; per-owner quota against
+  `caps.maxTeamsPerOwner`; the global team cap still applies.
+- `src/types/org.ts`: `MemberSlotSchema.maxCount`, `CapsSchema.maxTeamsPerOwner` (default 4).
+- Profile: `research-elastic` and `eng-elastic` templates (idle retire, hub/pm
+  converger, slots pm 1, architect 1, researcher/engineer 2..3, reviewer 1),
+  `researcher` role and launch profile, additional pool agents, PM scope
+  `compose: {templates: [research-elastic, eng-elastic], topologies: ['hub']}`
+  and `scale` on its own elastic teams, `retireOwn: 'own'`.
+
+Executed evidence:
+
+- `npm run check` — passed.
+- `npm test` — **324 passed, 1 opt-in NATS skip, 0 failed** (325).
+- Live database still v2 and stale at the zero-work boundary.
+
+Not executed in C1 (C2): deleting `team.create`/`team.propose`/`team.propose-change`,
+removing dispatch auto-proposal and proposal types, and the attempt-projection
+preflight (launch rows in `launched` without a bound attempt).
+

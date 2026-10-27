@@ -59,7 +59,7 @@ function compactProfile(team: string, overrides: Record<string, unknown> = {}): 
         },
       },
       taskKinds: { [team + '-task']: { template: team } },
-      caps: { maxTeams: 2, maxMembersPerTeam: 2, maxActiveAssignments: 2,
+      caps: { maxTeams: 2, maxMembersPerTeam: 2, maxActiveAssignments: 2, maxTeamsPerOwner: 4,
         maxClaimsPerAssignment: 2, meshMaxRounds: 1 },
       permissions: team === 'alpha'
         ? { lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['alpha'] }, scale: { templates: ['alpha'], scope: 'all' }, retireOwn: 'all' }, alpha: {} }

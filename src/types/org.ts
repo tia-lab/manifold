@@ -24,6 +24,8 @@ export const TopologySchema: z.ZodType<Topology> = z.lazy(() => z.strictObject({
 export const MemberSlotSchema = z.strictObject({
   role: Id,
   count: z.number().int().min(1).max(16).default(1),
+  /** Optional per-role expansion ceiling; must not undercut count. */
+  maxCount: z.number().int().min(1).max(16).optional(),
   profile: z.string().min(1).max(128).optional(),
 });
 const BoundFields = {
@@ -102,6 +104,7 @@ export const CapsSchema = z.strictObject({
   maxTeams: z.number().int().min(1).max(64).default(64),
   maxMembersPerTeam: z.number().int().min(1).max(16).default(16),
   maxActiveAssignments: z.number().int().min(1).max(64).default(64),
+  maxTeamsPerOwner: z.number().int().min(1).max(64).default(4),
   maxClaimsPerAssignment: z.number().int().min(1).max(8).default(8),
   meshMaxRounds: z.number().int().min(1).max(3).default(3),
 });
@@ -131,7 +134,7 @@ export const TeamsBlueprintSchema = z.strictObject({
     .refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 64, '1..64 templates required.'),
   taskKinds: z.record(Id, TaskKindSchema)
     .refine(value => Object.keys(value).length <= 64, 'At most 64 task kinds.').default({}),
-  caps: CapsSchema.default({ maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64, maxClaimsPerAssignment: 8, meshMaxRounds: 3 }),
+  caps: CapsSchema.default({ maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64, maxTeamsPerOwner: 4, maxClaimsPerAssignment: 8, meshMaxRounds: 3 }),
   permissions: z.record(Id, PermissionSchema).refine(value => Object.keys(value).length <= 64, 'At most 64 role permissions.').default({}),
   launchProfiles: LaunchProfilesSchema.optional(),
   deadlines: DeadlinesSchema.optional(),

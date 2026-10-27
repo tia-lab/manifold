@@ -44,7 +44,7 @@ test('teamsBlueprint is strict, versioned, bounded and defaults caps fail-closed
   const defaults = teamsBlueprint(); delete (defaults as Record<string, unknown>).caps;
   assert.deepEqual(validateTeamsBlueprint(defaults).caps, {
     maxTeams: 64, maxMembersPerTeam: 16, maxActiveAssignments: 64,
-    maxClaimsPerAssignment: 8, meshMaxRounds: 3,
+    maxTeamsPerOwner: 4, maxClaimsPerAssignment: 8, meshMaxRounds: 3,
   });
   const example = JSON.parse(readFileSync(new URL('../examples/02-engineering-workflow/project.json', import.meta.url), 'utf8'));
   const { projectId, limits: _limits, ...compact } = example;

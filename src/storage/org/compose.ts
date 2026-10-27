@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto'
+import { requireThat } from '../../errors.ts'
+import { assertTeamTransition } from '../../teams.ts'
+import { resolveTemplate } from '../../teams-blueprint.ts'
+import type { MemberInput, Team } from '../../types/org.ts'
+import type { Request } from '../../types/protocol.ts'
+import type { OrgCore } from './core.ts'
+
+type Compose = Extract<Request, { op: 'team.compose' }>
+const ACTIVE_STATES = "('proposed','forming','active','draining')"
+
+// Slot demand: declared counts first, then any per-role headroom (maxCount) until
+// the requested size is reached. No implicit role invention.
+export function slotDemand(slots: Array<{ role: string; count: number; maxCount?: number }>, size: number):
+  Array<{ role: string }> {
+  const demand: Array<{ role: string }> = []
+  for (const slot of slots) for (let i = 0; i < slot.count; i += 1) demand.push({ role: slot.role })
+  let progressed = true
+  while (demand.length < size && progressed) {
+    progressed = false
+    for (const slot of slots) {
+      const expansion = Math.max(1, slot.maxCount ?? slot.count)
+      const used = demand.filter(entry => entry.role === slot.role).length
+      if (used < expansion && demand.length < size) { demand.push({ role: slot.role }); progressed = true }
+    }
+  }
+  requireThat(demand.length === size, 'LIMIT', 'Template member cap already reached.')
+  return demand
+}
+
+export function composeTeam(host: OrgCore, actor: string, request: Compose) {
+  return host.mutate(actor, request, () => host.requireCompose(actor, request.template), () => {
+    const template = resolveTemplate(host.teamsBlueprint!, request.template)
+    const caps = host.teamsBlueprint!.caps
+    const slotMax = template.memberSlots.reduce(
+      (total, slot) => total + (slot.maxCount ?? slot.count), 0)
+    const effectiveMax = Math.min(template.bounds.maxMembers, caps.maxMembersPerTeam, slotMax)
+    const defaultSize = Math.max(template.bounds.minMembers, template.memberSlots.length)
+    const size = request.size ?? defaultSize
+    requireThat(size >= template.bounds.minMembers && size <= effectiveMax, 'INVALID_REQUEST',
+      'Compose size is outside the template capacity.')
+
+    // Topology: an explicit override needs declared compose.topologies; otherwise the
+    // template topology applies unchanged.
+    const permission = host.teamsBlueprint!.permissions[host.agentRole(actor)]
+    const topology = request.topology ?? template.topology
+    if (request.topology && topology.mode !== template.topology.mode)
+      requireThat(Boolean(permission?.compose?.topologies?.includes(topology.mode)), 'DENIED',
+        'Role cannot compose with topology ' + topology.mode + '.')
+
+    // Authoritative topology rules are identical to the template path.
+    const demand = slotDemand(template.memberSlots, size)
+    const convergerRole = topology.mode === 'hub' || topology.mode === 'mesh' ? topology.convergerRole : undefined
+    if (convergerRole) {
+      requireThat(host.agentRole(actor) === convergerRole, 'DENIED',
+        'Composing actor must occupy the topology converger role.')
+      requireThat(demand.some(entry => entry.role === convergerRole), 'INVALID_REQUEST',
+        'Template has no slot for the converger role.')
+    }
+
+    // Pool: declared agents only. Occupied teams, live attempts and agents reserved by
+    // an open creation intent are unavailable.
+    const occupied = new Set(host.database.all(
+      'SELECT agent FROM team_members WHERE left_at IS NULL AND team IN ' +
+      "(SELECT id FROM teams WHERE state IN " + ACTIVE_STATES + ')').map((row: any) => String(row.agent)))
+    const live = new Set(host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL')
+      .map((row: any) => String(row.agent)))
+    const reserved = new Set<string>()
+    for (const row of host.database.all("SELECT members_json FROM creation_intents WHERE state IN ('proposed','launch_requested')")) {
+      try {
+        for (const member of JSON.parse(String(row.members_json)) as MemberInput[]) reserved.add(member.agent)
+      } catch { throw new Error('STORAGE_UNAVAILABLE: corrupt creation intent') }
+    }
+    const chosen: MemberInput[] = []
+    const take = (role: string): MemberInput => {
+      const candidate = host.policy.agents.find(agent => agent.role === role
+        && !occupied.has(agent.id) && !live.has(agent.id) && !reserved.has(agent.id)
+        && !chosen.some(entry => entry.agent === agent.id))
+      requireThat(candidate, 'LIMIT', 'No available agent fills template role ' + role + '.')
+      const profile = template.memberSlots.find(slot => slot.role === role)?.profile
+      return { agent: candidate!.id, role, ...(profile ? { profile } : {}) }
+    }
+    if (convergerRole) {
+      const actorAgent = host.policy.agents.find(agent => agent.id === actor)!
+      const profile = template.memberSlots.find(slot => slot.role === convergerRole)?.profile
+      chosen.push({ agent: actorAgent.id, role: convergerRole, ...(profile ? { profile } : {}) })
+    }
+    for (const entry of demand) {
+      if (convergerRole && entry.role === convergerRole
+        && chosen.some(member => member.role === convergerRole)) continue
+      chosen.push(take(entry.role))
+    }
+
+    // Per-owner quota sits under the global team cap.
+    const owned = Number(host.database.get(
+      'SELECT COUNT(*) AS n FROM teams WHERE created_by=? AND state IN ' + ACTIVE_STATES, actor)!.n)
+    requireThat(owned < caps.maxTeamsPerOwner, 'LIMIT',
+      'Per-owner team quota reached (' + owned + '/' + caps.maxTeamsPerOwner + ').')
+    const active = Number(host.database.get('SELECT COUNT(*) AS n FROM teams WHERE state IN ' + ACTIVE_STATES)!.n)
+    requireThat(active < caps.maxTeams, 'LIMIT', 'Team cap reached.')
+
+    const id = randomUUID(), now = Date.now()
+    const name = request.name ?? request.template + '-' + id.slice(0, 8)
+    requireThat(!host.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT',
+      'Team name is already used.')
+    host.database.run(
+      'INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+      id, request.template, name, JSON.stringify(topology), 'forming', host.hash, actor, now)
+    for (const member of chosen)
+      host.database.run('INSERT INTO team_members(team,agent,role,profile,joined_at) VALUES(?,?,?,?,?)',
+        id, member.agent, member.role, member.profile ?? null, now)
+    assertTeamTransition('forming', 'active')
+    host.database.run('UPDATE teams SET state=? WHERE id=?', 'active', id)
+    const team = host.team(id)
+    const recorded = host.launchService.recordCreate(actor, team, request.template, chosen, request.launch)
+    host.history(id, 'created', request.reason, actor, request)
+    return {
+      accepted: true as const, op: 'team.compose' as const, id, team,
+      intent: recorded.intent, ...(recorded.launches.length ? { launches: recorded.launches } : {})}
+  }) as unknown as { accepted: true; op: 'team.compose'; id: string; team: Team; intent: string; launches?: unknown[] }
+}

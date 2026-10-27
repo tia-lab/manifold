@@ -91,6 +91,7 @@ export class OrgCore {
     requireThat(scope !== 'none', 'DENIED', 'Role cannot drain or retire teams.')
     requireThat(scope === 'all' || team.createdBy === actor, 'DENIED',
       'Only the team creator may retire this team.')}
+  agentRole(actor: string): string { return findAgent(this.policy, actor).role }
   isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole}
   parse<T>(schema: ZodType<T>, value: unknown): T {
