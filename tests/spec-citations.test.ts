@@ -14,8 +14,8 @@ const PLANNED = new Set([
 ]);
 // Files the plan describes as removed; they must not be cited as present.
 const REMOVED = new Set([
-  '.pi/manifold/config.json', 'profiles/manifold.json', 'profiles/research.json',
-  'profiles/research/SKILL.md',
+  '.pi/manifold/config.json', '.pi/manifold/teams.json', 'profiles/manifold.json',
+  'profiles/research.json', 'profiles/research/SKILL.md', 'teams.json',
 ]);
 const citations = (text: string): Array<{ path: string; planned: boolean }> =>
   [...text.matchAll(CITED)].map(match => {

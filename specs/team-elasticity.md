@@ -105,7 +105,8 @@ Arithmetic: baseline 7 + research 5 + engineering 5 = 17 steady; +3 headroom =
 `No available agent fills template role` is distinct from attempt
 `Active-attempt limit reached`. Bind/compose share one projection:
 deduped live attempts + unresolved requested/launching/uncertain launches +
-launched-unbound rows + intent reservations + compose new members; bind excludes
+`launched`/`uncertain` rows with no attempt at or after their `requested_at` + intent
+reservations + compose new members; bind excludes
 the binding agent's own launch row, then counts it once. Reserve only for the
 human-facing binding/new actor, never merely because the lead is in baseline.
 Ladder 20→24→40 only after live evidence and zero-work rebind; never mid-flight.
@@ -194,10 +195,11 @@ shipped profiles; README/USAGE/docs/specs are line-capped, not content-scanned.
 ## 12. Acceptance invariants
 
 The contract is satisfied only when both implementation files remain <=700 lines
-(`npm run check`); no citation in either spec carries a line number; every cited file exists
-unless `tests/spec-citations.test.ts` lists it as planned or removed; the plan references this
-contract one-way; absence/hygiene/negative tests exist; and the two-file split has no content
-loss (review checklist — the test checks paths, not symbols). No connection,
+(`npm run check`); neither spec carries a `.<ext>:<line>` citation; every slash-containing
+citation resolves unless `tests/spec-citations.test.ts` lists it as planned or removed
+(slashless mentions and symbols are not checked); the plan references this contract one-way;
+absence/hygiene/negative tests exist; and the two-file split has no content loss (review
+checklist). No connection,
 acknowledgment, progress or plan document is proof of runtime behavior or owner
 acceptance. Retained history/audit/phases/receipts and the shared-session guard
 remain binding.
@@ -205,7 +207,7 @@ remain binding.
 ## 13. Decided vs owner-only
 
 Decided: single model; mandatory created_by/backfill; policy uniqueness; limits
-20/1 and caps 8/8/16/4/3; pool 25; one projection with launched-unbound handling;
+20/1 and caps 8/8/16/4/3; pool 25; one projection with attempt-anchored seat release;
 human-only reserve; two-transaction scale release/lease; composition retained;
 hygiene gates split; no legacy.
 
