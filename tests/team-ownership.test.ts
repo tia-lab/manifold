@@ -33,10 +33,14 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [] };
   f.manifest.roles.pm = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'pm1', role: 'pm', team: 'main' },
+    // a second free seat per role: the suite composes a team per actor
+    { id: 'lead2', role: 'lead', team: 'main' },
+    { id: 'worker2', role: 'worker', team: 'main' },
   );
   f.setTeams(teams());
   return f;

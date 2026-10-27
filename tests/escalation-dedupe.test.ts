@@ -31,6 +31,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },

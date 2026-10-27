@@ -28,13 +28,16 @@ function teamsBlueprint(): any {
     caps: { maxTeams: 8, maxMembersPerTeam: 3, maxActiveAssignments: 8, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
       owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'] }, scale: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'], scope: 'all' }, retireOwn: 'all' },
-      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'none' },
+      lead: { mayAssign: true, mayDispatch: true,
+        compose: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'] },
+        scale: { templates: ['pipeline', 'mesh', 'hub', 'relay', 'mixed'], scope: 'all' }, retireOwn: 'all' },
     },
   };
 }
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -68,7 +71,7 @@ function fail(store: Store, binding: Binding, requestId: string, assignment: str
 test('sequential permits only the current pipeline holder to report', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead'), worker = store.bind('worker1', 'worker');
-  const team = createTeam(store, owner, 'pipeline', 'team');
+  const team = createTeam(store, lead, 'pipeline', 'team');
   const task = createTask(store, owner, 'implement', 'task');
   const wrongHolder = assign(store, owner, 'assign-wrong', task.id, team.id, 'worker1');
   assert.throws(() => store.execute(worker, {
@@ -89,7 +92,7 @@ test('sequential permits only the current pipeline holder to report', t => {
 test('mesh round cap requires the converger closure and denies a non-converger assigner', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead');
-  const team = createTeam(store, owner, 'mesh', 'team');
+  const team = createTeam(store, lead, 'mesh', 'team');
   const task = createTask(store, owner, 'discuss', 'task');
   const nonConverger = assign(store, owner, 'assign-owner', task.id, team.id);
   store.execute(lead, { op: 'report', requestId: 'report-one', assignment: nonConverger.id, evidence: 'round' });
@@ -109,7 +112,7 @@ test('mesh round cap requires the converger closure and denies a non-converger a
 test('hub aggregation is exclusive to the hub role while workers may report', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead');
-  const team = createTeam(store, owner, 'hub', 'team');
+  const team = createTeam(store, lead, 'hub', 'team');
   const task = createTask(store, owner, 'aggregate', 'task');
   const ownerAssign = assign(store, owner, 'assign-owner', task.id, team.id);
   store.execute(lead, { op: 'report', requestId: 'report-owner', assignment: ownerAssign.id, evidence: 'worker' });
@@ -129,7 +132,7 @@ test('hub aggregation is exclusive to the hub role while workers may report', t 
 test('relay rejects a successor that bypasses the predecessor chain', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead'), worker = store.bind('worker1', 'worker');
-  const team = createTeam(store, owner, 'relay', 'team');
+  const team = createTeam(store, lead, 'relay', 'team');
   const task = createTask(store, owner, 'relay-work', 'task');
   const broken = assign(store, owner, 'assign-broken', task.id, team.id, 'worker1');
   assert.throws(() => store.execute(worker, {
@@ -147,7 +150,7 @@ test('relay rejects a successor that bypasses the predecessor chain', t => {
 test('mixed topology applies the phase override instead of the base shape', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead'), worker = store.bind('worker1', 'worker');
-  const team = createTeam(store, owner, 'mixed', 'team');
+  const team = createTeam(store, lead, 'mixed', 'team');
   const task = createTask(store, owner, 'mixed', 'task');
   const assignment = assign(store, lead, 'assign', task.id, team.id, 'worker1');
   const reported = OrgMutationEnvelopeSchema.parse(store.execute(worker, {
