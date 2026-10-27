@@ -38,6 +38,10 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
     { id: 'worker2', role: 'worker', team: 'main' },
+    // a second free seat per role: this suite composes two teams
+    { id: 'lead2', role: 'lead', team: 'main' },
+    { id: 'worker3', role: 'worker', team: 'main' },
+    { id: 'worker4', role: 'worker', team: 'main' },
   );
   f.setTeams(teamsBlueprint());
   return f;
@@ -50,7 +54,8 @@ type Binding = ReturnType<Store['bind']>;
 
 function team(store: Store, owner: Binding, template = 'pipeline', requestId = 'team') {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId, template, members, reason: 'rework probe',
+    op: 'team.compose', requestId, template, size: members.length,
+    reason: 'rework probe', launch: false,
   })).result.team!;
 }
 function task(store: Store, owner: Binding, requestId = 'task', kind = 'implement') {
@@ -170,19 +175,22 @@ test('a full peer inbox does not block rework or closure', t => {
 test('a reworked non-first sequential or relay assignee can report with rationale', t => {
   const f = orgFixture(t), store = f.open();
   const human = store.bind('human', 'owner');
-  const lead = store.bind('lead1', 'lead');
-  const worker1 = store.bind('worker1', 'w1');
-  const worker2 = store.bind('worker2', 'w2');
   const cases = [
-    { template: 'pipeline', kind: 'implement', label: 'seq', otherAgent: 'worker1', otherBinding: worker1 },
-    { template: 'relay', kind: 'relay-work', label: 'relay', otherAgent: 'worker2', otherBinding: worker2 },
+    { template: 'pipeline', kind: 'implement', label: 'seq' },
+    { template: 'relay', kind: 'relay-work', label: 'relay' },
   ] as const;
   for (const item of cases) {
+    // Allocation decides the members; assertions follow the team, never a fixed id.
     const teamValue = team(store, human, item.template, 'team-' + item.label);
+    const leadAgent = teamValue.members.find(member => member.role === 'lead')!.agent;
+    const workers = teamValue.members.filter(member => member.role === 'worker').map(member => member.agent);
+    const lead = store.bind(leadAgent, 'lead-' + item.label);
+    const otherAgent = workers[0]!;
+    const otherBinding = store.bind(otherAgent, 'w-' + item.label);
     const work = task(store, human, 'task-' + item.label, item.kind);
     const assignment = OrgMutationEnvelopeSchema.parse(store.execute(human, {
       op: 'assign', requestId: 'assign-' + item.label, task: work.id, team: teamValue.id,
-      assignee: 'lead1', goal: 'probe', acceptance: 'evidence',
+      assignee: leadAgent, goal: 'probe', acceptance: 'evidence',
     })).result.assignment!;
     store.execute(lead, { op: 'report', requestId: 'report-1-' + item.label, assignment: assignment.id, evidence: 'first' });
     const rationale = 'fix the ' + item.label + ' output';
@@ -199,15 +207,15 @@ test('a reworked non-first sequential or relay assignee can report with rational
     const otherTask = task(store, human, 'other-task-' + item.label, item.kind);
     const other = OrgMutationEnvelopeSchema.parse(store.execute(human, {
       op: 'assign', requestId: 'assign-other-' + item.label, task: otherTask.id, team: teamValue.id,
-      assignee: item.otherAgent, goal: 'probe', acceptance: 'evidence',
+      assignee: otherAgent, goal: 'probe', acceptance: 'evidence',
     })).result.assignment!;
-    assert.throws(() => store.execute(item.otherBinding, {
+    assert.throws(() => store.execute(otherBinding, {
       op: 'report', requestId: 'report-other-' + item.label, assignment: other.id, evidence: 'too early',
     }), { code: 'DENIED' }, 'first report ordering remains enforced');
 
     // Simulate a roster order change that leaves the same assignee non-first.
     const maxRow = Number(store.database.get('SELECT MAX(rowid) AS row FROM team_members')!.row);
-    store.database.run('UPDATE team_members SET rowid=? WHERE team=? AND agent=?', maxRow + 1, teamValue.id, 'lead1');
+    store.database.run('UPDATE team_members SET rowid=? WHERE team=? AND agent=?', maxRow + 1, teamValue.id, leadAgent);
     store.execute(lead, { op: 'report', requestId: 'report-2-' + item.label, assignment: assignment.id, evidence: 'second' });
     assert.throws(() => store.execute(human, {
       op: 'finalize', requestId: 'accept-rationale-' + item.label, assignment: assignment.id,
@@ -221,4 +229,3 @@ test('a reworked non-first sequential or relay assignee can report with rational
     assert.equal(store.database.get('SELECT state FROM tasks WHERE id=?', work.id)!.state, 'done');
   }
 });
-
