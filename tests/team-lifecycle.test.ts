@@ -31,6 +31,7 @@ function teamsBlueprint(): any {
 function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.manifest.roles.lead = { sendTo: [{ role: 'owner', scope: 'project' }] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -42,46 +43,47 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
 function team(store: ReturnType<ReturnType<typeof orgFixture>['open']>, binding: ReturnType<ReturnType<typeof orgFixture>['open']>['bind'] extends (...args: never[]) => infer B ? B : never) {
   return OrgMutationEnvelopeSchema.parse(store.execute(binding, {
-    op: 'team.create', requestId: 'create-main', template: 'pipeline', members, reason: 'bounded workload',
+    op: 'team.compose', requestId: 'create-main', template: 'pipeline', size: members.length,
+    reason: 'bounded workload', launch: false,
   })).result;
 }
 
 test('team lifecycle is permission-checked, scoped by caps and idempotent', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const created = team(store, owner);
-  assert.equal(created.op, 'team.create');
   assert.equal(created.team!.state, 'active');
   assert.equal(created.team!.memberCount, 2);
   assert.equal(store.database.get("SELECT detail FROM teams_history WHERE team=? AND event='created'", created.team!.id)!.detail, 'bounded workload');
+  // Identical replay reuses the result; different input for the same id conflicts.
   assert.deepEqual(OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'create-main', template: 'pipeline', members, reason: 'bounded workload',
+    op: 'team.compose', requestId: 'create-main', template: 'pipeline', size: members.length,
+    reason: 'bounded workload', launch: false,
   })).result.team!.id, created.team!.id);
   assert.throws(() => store.execute(owner, {
-    op: 'team.create', requestId: 'create-main', template: 'pipeline', members, reason: 'changed',
+    op: 'team.compose', requestId: 'create-main', template: 'pipeline', size: 1,
+    reason: 'bounded workload', launch: false,
   }), { code: 'CONFLICT' });
+  // Size outside the template capacity is refused before any effect.
   assert.throws(() => store.execute(owner, {
-    op: 'team.create', requestId: 'duplicate-member', template: 'pipeline',
-    members: [members[0], members[0]], reason: 'bad',
-  }), { code: 'INVALID_REQUEST' });
-  assert.throws(() => store.execute(owner, {
-    op: 'team.create', requestId: 'unknown-role', template: 'pipeline',
-    members: [{ agent: 'human', role: 'owner' }, members[1]], reason: 'bad',
+    op: 'team.compose', requestId: 'size-too-large', template: 'pipeline', size: 5,
+    reason: 'bad', launch: false,
   }), { code: 'INVALID_REQUEST' });
   const worker = f.open().bind('worker2', 'worker');
   assert.throws(() => store.execute(worker, {
-    op: 'team.create', requestId: 'worker-create', template: 'pipeline', members, reason: 'denied',
+    op: 'team.compose', requestId: 'worker-create', template: 'pipeline', size: 2,
+    reason: 'denied', launch: false,
   }), { code: 'DENIED' });
   const second = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'create-second', template: 'pipeline',
-    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker2', role: 'worker' }], reason: 'second',
+    op: 'team.compose', requestId: 'create-second', template: 'pipeline', size: 2,
+    reason: 'second', launch: false,
   }));
   assert.equal(second.result.team!.state, 'active');
   assert.throws(() => store.execute(owner, {
-    op: 'team.create', requestId: 'create-third', template: 'pipeline', members, reason: 'cap',
+    op: 'team.compose', requestId: 'create-third', template: 'pipeline', size: 2,
+    reason: 'cap', launch: false,
   }), { code: 'LIMIT' });
   assert.equal(TeamPageSchema.parse(store.execute(owner, { op: 'org.teams' })).items.length, 2);
 });
-
 test('scale adds/removes active members within template bounds and active work blocks removal', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const created = team(store, owner).team!;

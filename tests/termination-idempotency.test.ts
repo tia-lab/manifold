@@ -11,7 +11,8 @@ function blueprint(root: string): any {
     version: 1,
     templates: {
       pipeline: {
-        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
+        memberSlots: [{ role: 'lead', count: 1, profile: 'provisioned' },
+          { role: 'worker', count: 1, profile: 'provisioned' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
@@ -32,6 +33,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker');
   f.manifest.agents.push({ id: 'lead1', role: 'lead', team: 'main' }, { id: 'worker1', role: 'worker', team: 'main' });
   f.setTeams(blueprint(realpathSync(f.root)));
   return f;
@@ -67,8 +69,8 @@ class FakeTerminator implements SessionTerminator {
 }
 const roster = [{ agent: 'lead1', role: 'lead', profile: 'provisioned' },
   { agent: 'worker1', role: 'worker', profile: 'provisioned' }];
-const create = (requestId: string) => ({ op: 'team.create', requestId, template: 'pipeline',
-  members: roster, reason: 'termination-idempotency probe', launch: true } as const);
+const create = (requestId: string) => ({ op: 'team.compose', requestId, template: 'pipeline',
+  size: roster.length, reason: 'termination-idempotency probe', launch: true } as const);
 const panesFor = (store: any, team: string) => store.database
   .all('SELECT pane,closed_at,closed_by,close_request FROM provisioned_panes WHERE team=? ORDER BY pane', team)
   .map((row: any) => ({ pane: String(row.pane), closedAt: row.closed_at === null ? null : Number(row.closed_at),
