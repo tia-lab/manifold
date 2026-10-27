@@ -14,6 +14,10 @@ export interface OpenPane {
   pane: string;
   tab: string;
 }
+export interface MemberReleasePlan {
+  target: CloseTarget;
+  attempt?: string;
+}
 export interface ReleasedAttempt {
   agent: string;
   attempt: string;
@@ -94,9 +98,53 @@ export class TerminationService {
       'SELECT pane FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
     return { rows, attempts, target: { panes, tabs } };
   }
+
+  // --- Member release (scale-down) -------------------------------------------------
+  // Guarded candidate set for one member. Runs inside the caller's decision
+  // transaction and performs no external process calls.
+  planMember(team: string, agent: string): MemberReleasePlan {
+    const row = this.env.database.get(
+      'SELECT pane,tab FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL', team, agent,
+    ) as { pane?: string; tab?: string } | undefined;
+    if (!row?.pane) return { target: { panes: [], tabs: [] } };
+    const pane = String(row.pane), tab = String(row.tab ?? '');
+    requireThat(!this.env.database.get(
+      'SELECT team FROM provisioned_panes WHERE pane=? AND team<>? AND closed_at IS NULL LIMIT 1', pane, team),
+      'CONFLICT', 'A provisioned pane is also open for another team; refusing to close it or record a false closure.');
+    const sharedTab = Boolean(this.env.database.get(
+      'SELECT team FROM provisioned_panes WHERE tab=? AND team<>? AND closed_at IS NULL LIMIT 1', tab, team));
+    const live = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
+      | { id?: string } | undefined;
+    return { target: { panes: [pane], tabs: sharedTab || !tab ? [] : [tab] },
+      ...(live?.id ? { attempt: String(live.id) } : {}) };
+  }
+  // Record transaction for one member: close the pane, end the attempt, audit.
+  recordMemberClosed(actor: string, request: { requestId: string }, team: string, agent: string,
+    plan: MemberReleasePlan): { closedPanes: number; closedTabs: number; ended: boolean } {
+    let closedPanes = 0;
+    for (const pane of plan.target.panes) {
+      const changed = this.env.database.run(
+        "UPDATE provisioned_panes SET closed_at=?,closed_by=?,close_request=?,release_state='closed',release_lease_until=NULL" +
+        ' WHERE team=? AND agent=? AND pane=? AND closed_at IS NULL',
+        Date.now(), actor, request.requestId, team, agent, pane);
+      requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Provisioned pane was already closed.');
+      closedPanes += 1;
+    }
+    let ended = false;
+    if (plan.attempt) {
+      const changed = this.env.database.run(
+        'UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND ended_at IS NULL', Date.now(), plan.attempt, agent);
+      if (Number(changed.changes) === 1) {
+        ended = true;
+        this.recordRelease({ agent, attempt: plan.attempt }, team, actor, request.requestId, 'member release', Date.now());
+      }
+    }
+    return { closedPanes, closedTabs: plan.target.tabs.length, ended };
+  }
+
   // External process control only. Callers must invoke this outside every write
   // transaction; it performs no database writes.
-  execute(plan: TerminationPlan): CloseTarget {
+  execute(plan: { target: CloseTarget }): CloseTarget {
     if (plan.target.panes.length === 0 && plan.target.tabs.length === 0) return plan.target;
     return this.closeWithAbsence(plan.target);
   }

@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
+import { fixture } from './helpers.ts';
+import type { CloseTarget, Launcher, LaunchInput, PaneProvider, SessionTerminator } from '../src/types/org.ts';
+
+function teams(root: string): any {
+  return {
+    version: 1,
+    templates: {
+      pipeline: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'provisioned' },
+          { role: 'worker', count: 1, profile: 'provisioned' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 1, maxMembers: 2, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
+      },
+    },
+    taskKinds: { implement: { template: 'pipeline' } },
+    caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxTeamsPerOwner: 4,
+      maxClaimsPerAssignment: 2, meshMaxRounds: 1 },
+    permissions: {
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] },
+        scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, retireOwn: 'none' },
+      worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
+    },
+    launchProfiles: { provisioned: { kind: 'pi', executable: 'pi', model: 'openai-codex/gpt-6.1-sol',
+      cwd: root, arguments: [], timeoutMs: 30000 } },
+  };
+}
+class FakePanes implements PaneProvider {
+  calls = 0;
+  provide(): { pane: string; tab: string } { this.calls += 1; return { pane: 'w9:p' + (90 + this.calls), tab: 'w9:t' + (90 + this.calls) }; }
+  renameTab() { /* not exercised here */ }
+}
+class FakeLaunch implements Launcher {
+  launch(input: LaunchInput) { return { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'idle' }; }
+}
+class FakeTerminator implements SessionTerminator {
+  calls: CloseTarget[] = [];
+  fail = false;
+  close(target: CloseTarget) {
+    if (this.fail) throw new Error('simulated close failure');
+    this.calls.push(target);
+  }
+}
+function orgFixture(t: Parameters<typeof fixture>[0]) {
+  const f = fixture(t);
+  f.manifest.roles.lead = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker');
+  f.manifest.agents.push(
+    { id: 'lead1', role: 'lead', team: 'main' },
+    { id: 'worker1', role: 'worker', team: 'main' },
+  );
+  f.setTeams(teams(f.root));
+  return f;
+}
+const compose = (requestId: string) => ({ op: 'team.compose' as const, requestId, template: 'pipeline',
+  size: 2, reason: 'scale release probe', launch: true });
+
+test('removing a member closes its pane, ends the attempt and audits the release', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const lead = store.bind('lead1', 'lead-session');
+  assert.equal(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'shrink',
+    team: team.id, remove: 'lead1', reason: 'demand fell' }));
+  store.release(lead);
+  const row = store.database.get('SELECT closed_at,closed_by,close_request FROM provisioned_panes WHERE team=? AND agent=?',
+    team.id, 'lead1')!;
+  assert.notEqual(row.closed_at, null);
+  assert.equal(row.closed_by, 'human');
+  assert.equal(row.close_request, 'shrink');
+  assert.notEqual(store.database.get('SELECT ended_at FROM attempts WHERE agent=? ORDER BY started_at DESC LIMIT 1', 'lead1')!.ended_at, null);
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM coordinator_releases WHERE team=?', team.id)!.n), 1);
+  // Only the released member's pane is closed; the remaining member keeps its pane.
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL', team.id, 'lead1')!.n), 0);
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND closed_at IS NULL', team.id)!.n), 1);
+  assert.match(String(store.database.get("SELECT detail FROM teams_history WHERE team=? AND event='scale_remove'", team.id)!.detail),
+    /closed 1 pane\(s\)/);
+});
+
+test('a pane shared with another team is never closed by a member release', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  store.release(owner);
+  store.close();
+  const database = new DatabaseSync(join(f.root, '.pi/manifold/state/manifold.sqlite'));
+  try {
+    database.prepare('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run('team-other', 'pipeline', 'other', '{"mode":"sequential"}', 'active', 'digest', 'human', Date.now());
+    const pane = String(database.prepare('SELECT pane FROM provisioned_panes WHERE team=? LIMIT 1').get(team.id)!.pane);
+    database.prepare('INSERT INTO provisioned_panes(team,agent,pane,tab,created_at) VALUES(?,?,?,?,?)')
+      .run('team-other', 'ghost', pane, 'w9:tForeign', Date.now());
+  } finally { database.close(); }
+  const reopened = f.open(new FakeLaunch(), panes, terminator), owner2 = reopened.bind('human', 'owner-two');
+  assert.throws(() => reopened.execute(owner2, { op: 'team.scale', requestId: 'shared',
+    team: team.id, remove: 'lead1', reason: 'shared pane' }), { code: 'CONFLICT', message: /also open for another team/ });
+  assert.equal(terminator.calls.length, 0);
+});
+
+test('a failing close leaves the pane open and records nothing', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  terminator.fail = true;
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'fail-close',
+    team: team.id, remove: 'lead1', reason: 'terminator down' }), { code: 'STORAGE_UNAVAILABLE' });
+  assert.equal(terminator.calls.length, 0);
+  assert.equal(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM coordinator_releases WHERE team=?', team.id)!.n), 0);
+  terminator.fail = false;
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'retry-close',
+    team: team.id, remove: 'lead1', reason: 'retry' }));
+  assert.equal(terminator.calls.length, 1);
+  assert.notEqual(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
+});

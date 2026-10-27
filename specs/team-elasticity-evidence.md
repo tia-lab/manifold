@@ -177,3 +177,39 @@ Not executed in C1 (C2): deleting `team.create`/`team.propose`/`team.propose-cha
 removing dispatch auto-proposal and proposal types, and the attempt-projection
 preflight (launch rows in `launched` without a bound attempt).
 
+
+## Stage D — scale-down member release (executed 2026-10-27)
+
+Scope: `team.scale remove` no longer just sets `left_at`. It now releases the member's
+provisioned pane/tab and ends the member's attempt, in two transactions around the
+external close.
+
+Implemented:
+
+- `TerminationService.planMember(team, agent)` — guarded candidate set: refuses a pane
+  also open for another team; keeps a tab open when another team still owns a pane in
+  it; returns the attempt to end. No external calls.
+- `TerminationService.recordMemberClosed(actor, request, team, agent, plan)` — closes
+  the pane with a write-once CAS (`closed_at IS NULL`), ends the attempt, records
+  `coordinator_releases`, clears the planned release intent.
+- `src/storage/org/teams.ts`: `scaleTeam` split into `addMember` (one transaction) and
+  `releaseMember` (decision transaction with a durable `release_state='planned'` intent
+  and a 60 s lease → external close → record transaction). Replay is checked in the
+  decision transaction; the record transaction revalidates the team id.
+- `TerminationService.execute` accepts any `{ target }` plan, so member and team
+  releases share one close path (including named-absence tolerance).
+
+Executed evidence:
+
+- `tests/team-scale-release.test.ts` (new, 3 cases): removal closes only the released
+  member's pane, ends its attempt, writes one `coordinator_releases` row and a
+  `scale_remove` history line; a pane shared with another team is refused before any
+  close; a failing terminator fails closed with nothing recorded and a retry succeeds.
+- `npm run check` — passed.
+- `npm test` — **317 passed, 1 opt-in NATS skip, 0 failed** (318).
+
+Deliberately deferred (recorded, not hidden): the lease is written but not yet enforced
+for adoption of an orphaned planned intent, and the W6 residual (a crash between the
+external close and the record transaction undercounts the attempt audit) is unchanged
+from the team-retire path.
+

@@ -1,12 +1,12 @@
 import { resolveTemplate } from '../../teams-blueprint.ts'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import { digest } from '../../policy.ts'
-import type { Launch, Team } from '../../types/org.ts'
+import type { Team } from '../../types/org.ts'
 import { assertTeamTransition } from '../../teams.ts'
 import { validateScale } from '../../coordination.ts'
 import type { OrgMutationResult, Request } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
-import type { TerminationPlan } from '../terminate.ts'
+import type { MemberReleasePlan, TerminationPlan } from '../terminate.ts'
 import type { OrgCore } from './core.ts'
 import { ACTIVE } from './core.ts'
 
@@ -17,43 +17,6 @@ type AnyTeam = {
   id: string
   team: Team}
 
-export function scaleTeam(host: OrgCore, actor: string, request: ScaleTeam) {
-  return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
-      requireThat(Boolean(request.add) !== Boolean(request.remove), 'INVALID_REQUEST', 'team.scale requires exactly one add or remove.')
-      const team = host.team(request.team)
-      const template = resolveTemplate(host.teamsBlueprint!, team.template)
-      const action = request.add ? { kind: 'add' as const, member: request.add } : { kind: 'remove' as const, agent: request.remove! }
-      validateScale(team, template, action, host.policy, host.teamsBlueprint!.caps.maxMembersPerTeam)
-      const now = Date.now()
-      if (request.add) {
-        const existing = host.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, request.add.agent
-        ) as { role: string; profile: string | null } | undefined
-        if (existing) {
-          requireThat(existing.role === request.add.role && existing.profile === (request.add.profile ?? null), 'CONFLICT',
-            'A removed member cannot rejoin with a different role or profile.')
-          host.database.run('UPDATE team_members SET left_at=NULL WHERE team=? AND agent=?', team.id, request.add.agent)} else
-          host.database.run('INSERT INTO team_members(team,agent,role,profile,joined_at) VALUES(?,?,?,?,?)', team.id, request.add.agent,
-            request.add.role, request.add.profile ?? null, now)} else {
-        const active = host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE,
-          request.remove!) as { id: string } | undefined
-        requireThat(!active, 'CONFLICT', 'Cannot remove a member with an active assignment.')
-        host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL', now, team.id,
-          request.remove!)}
-      requireThat(!(request.remove && request.launch), 'INVALID_REQUEST', 'team.scale launch applies only to an added member.')
-      const updated = host.team(team.id)
-      const recorded = request.add && request.launch ? host.launchService.recordScale(actor, updated, team.template, request.add, true
-            ) : undefined
-      host.history(team.id, request.add ? 'scale_add' : 'scale_remove', request.reason, actor, request)
-      return {
-        accepted: true, op: 'team.scale', id: team.id, team: updated,
-        ...(recorded ? { intent: recorded.intent } : {}),...(recorded?.launches.length ? { launches: recorded.launches } : {})}}) as {
-    accepted: true
-    op: 'team.scale'
-    id: string
-    team: Team
-    intent?: string
-    launches?: Launch[]}}
-
 function replayResult(host: OrgCore, actor: string, request: { requestId: string }): OrgMutationResult | undefined {
   const row = host.database.get('SELECT digest,result FROM org_operations WHERE actor=? AND request_id=?',
     actor, request.requestId) as { digest?: string; result?: string } | undefined
@@ -63,6 +26,77 @@ function replayResult(host: OrgCore, actor: string, request: { requestId: string
   requireThat(row.digest === digest(request), 'CONFLICT', 'Request ID already has different canonical input.')
   try { return host.parse(OrgMutationResultSchema, JSON.parse(row.result)) } catch {
     throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt organization result; preserve history.') }
+}
+
+export function scaleTeam(host: OrgCore, actor: string, request: ScaleTeam) {
+  requireThat(Boolean(request.add) !== Boolean(request.remove), 'INVALID_REQUEST', 'team.scale requires exactly one add or remove.')
+  requireThat(!(request.remove && request.launch), 'INVALID_REQUEST', 'team.scale launch applies only to an added member.')
+  return request.remove ? releaseMember(host, actor, request) : addMember(host, actor, request)
+}
+
+function addMember(host: OrgCore, actor: string, request: ScaleTeam) {
+  return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
+      const team = host.team(request.team)
+      const template = resolveTemplate(host.teamsBlueprint!, team.template)
+      validateScale(team, template, { kind: 'add', member: request.add! }, host.policy,
+        host.teamsBlueprint!.caps.maxMembersPerTeam)
+      const now = Date.now()
+      const existing = host.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, request.add!.agent
+      ) as { role: string; profile: string | null } | undefined
+      if (existing) {
+        requireThat(existing.role === request.add!.role && existing.profile === (request.add!.profile ?? null), 'CONFLICT',
+          'A removed member cannot rejoin with a different role or profile.')
+        host.database.run('UPDATE team_members SET left_at=NULL WHERE team=? AND agent=?', team.id, request.add!.agent)
+      } else host.database.run('INSERT INTO team_members(team,agent,role,profile,joined_at) VALUES(?,?,?,?,?)', team.id,
+        request.add!.agent, request.add!.role, request.add!.profile ?? null, now)
+      const updated = host.team(team.id)
+      const recorded = request.launch
+        ? host.launchService.recordScale(actor, updated, team.template, request.add!, true)
+        : undefined
+      host.history(team.id, 'scale_add', request.reason, actor, request)
+      return {
+        accepted: true, op: 'team.scale' as const, id: team.id, team: updated,
+        ...(recorded ? { intent: recorded.intent } : {}), ...(recorded?.launches.length ? { launches: recorded.launches } : {})}
+    }) as AnyTeam
+}
+
+// Member release is two transactions around external process control: a decision
+// transaction that validates and records a durable intent, the close itself, then a
+// record transaction that closes the pane, ends the attempt and audits it.
+const RELEASE_LEASE_MS = 60_000
+function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
+  const agent = request.remove!
+  const decision = host.database.transaction((): { replay: OrgMutationResult } | { plan: MemberReleasePlan; team: string } => {
+    host.requireScale(actor, host.team(request.team))
+    const replay = replayResult(host, actor, request)
+    if (replay) return { replay }
+    const team = host.team(request.team)
+    const template = resolveTemplate(host.teamsBlueprint!, team.template)
+    validateScale(team, template, { kind: 'remove', agent }, host.policy,
+      host.teamsBlueprint!.caps.maxMembersPerTeam)
+    const active = host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, agent)
+    requireThat(!active, 'CONFLICT', 'Cannot remove a member with an active assignment.')
+    const plan = host.terminations.planMember(team.id, agent)
+    const now = Date.now()
+    host.database.run(
+      "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
+      'release_lease_until=? WHERE team=? AND agent=? AND closed_at IS NULL',
+      now, actor, request.requestId, now + RELEASE_LEASE_MS, team.id, agent)
+    return { plan, team: team.id }
+  })
+  if ('replay' in decision) return decision.replay as AnyTeam
+  // External process control runs outside every write transaction.
+  host.terminations.execute(decision.plan)
+  return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
+      const team = host.team(request.team)
+      requireThat(team.id === decision.team, 'CONFLICT', 'Member release target changed; nothing recorded.')
+      const closed = host.terminations.recordMemberClosed(actor, request, team.id, agent, decision.plan)
+      host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
+        Date.now(), team.id, agent)
+      host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
+        closed.closedTabs + ' tab(s); attempt ended: ' + closed.ended, actor, request)
+      return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}
+    }) as AnyTeam
 }
 
 type RetirePlan = { team: Team; termination: TerminationPlan; nonProvisioned: string[] }
@@ -81,9 +115,7 @@ function prepareRetire(host: OrgCore, actor: string, request: Extract<Request, {
     requireThat(host.isOwner(actor), 'DENIED', 'This template requires the owner path to retire.')
   const termination = host.terminations.plan(team.id)
   requireThat(!termination.attempts.some(entry => entry.agent === actor), 'CONFLICT',
-    'Refusing to end the caller\'s own live attempt during retirement; stop this session after handing off.')
-  // W15: only provisioned panes are coordinator-terminated. A live member with no
-  // open provisioned pane is surfaced in history, never silently ended or refused.
+    "Refusing to end the caller's own live attempt during retirement; stop this session after handing off.")
   const nonProvisioned = host.database.all(
     'SELECT a.agent FROM attempts a JOIN team_members m ON m.agent=a.agent AND m.team=? AND m.left_at IS NULL ' +
     'WHERE a.ended_at IS NULL AND NOT EXISTS (SELECT 1 FROM provisioned_panes p ' +
@@ -98,7 +130,6 @@ const sameClosureTarget = (a: TerminationPlan, b: TerminationPlan) =>
   a.target.tabs.length === b.target.tabs.length &&
   a.target.tabs.every((tab, index) => tab === b.target.tabs[index])
 
-// Self-inflicted ends are tolerated; a new or rebound live attempt is not.
 const attemptsSubset = (plan: TerminationPlan, current: TerminationPlan) =>
   current.attempts.every(entry => plan.attempts.some(
     planned => planned.agent === entry.agent && planned.attempt === entry.attempt))
