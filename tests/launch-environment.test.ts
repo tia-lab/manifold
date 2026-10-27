@@ -15,13 +15,14 @@ function teamsBlueprint(root: string): any {
     version: 1,
     templates: {
       pipeline: {
-        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 2 }],
+        memberSlots: [{ role: 'lead', count: 1, profile: 'provisioned' },
+          { role: 'worker', count: 2, profile: 'provisioned' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
       solo: {
-        memberSlots: [{ role: 'worker', count: 1 }],
+        memberSlots: [{ role: 'worker', count: 1, profile: 'provisioned' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 1, maxMembers: 1, maxConcurrentAssignments: 1 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
@@ -73,7 +74,7 @@ class FakeLaunch implements Launcher {
 
 function createTeam(store: Store, owner: ReturnType<Store['bind']>) {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId: 'create-env', template: 'pipeline', members: roster,
+    op: 'team.compose', requestId: 'create-env', template: 'pipeline', size: roster.length,
     reason: 'launch environment probe', launch: true,
   })).result;
 }
@@ -172,8 +173,7 @@ test('activation carries an explicit servers value to the real launch seam and a
       ...(servers ? { servers } : {}) }), ctx);
   };
   const createSolo = async (requestId: string) => {
-    const response = await activeTool.execute(requestId, { op: 'team.create', requestId, template: 'solo',
-      members: [{ agent: 'worker1', role: 'worker', profile: 'provisioned' }],
+    const response = await activeTool.execute(requestId, { op: 'team.compose', requestId, template: 'solo', size: 1,
       reason: 'activation env probe', launch: true }, undefined, undefined, ctx) as
       { details: { result: { launches?: Array<{ state: string }> } } };
     return response.details.result;

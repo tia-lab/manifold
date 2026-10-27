@@ -14,17 +14,25 @@ function teamsBlueprint(root: string): any {
     version: 1,
     templates: {
       pipeline: {
-        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 3 }],
+        memberSlots: [{ role: 'lead', count: 1, profile: 'provisioned' },
+          { role: 'worker', count: 3, profile: 'provisioned' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 4, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
+      pinned: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'pinned' },
+          { role: 'worker', count: 2, profile: 'pinned' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
     },
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 4, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'pinned'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'pinned'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     launchProfiles: {
@@ -39,6 +47,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'lead2', role: 'lead', team: 'main' },
@@ -95,8 +104,8 @@ class ProbeTerminator implements SessionTerminator {
     this.calls += 1;
   }
 }
-const createTeam = (requestId: string, members = roster) => ({ op: 'team.create', requestId,
-  template: 'pipeline', members, reason: '3f probe', launch: true } as const);
+const createTeam = (requestId: string, members = roster, template = 'pipeline') => ({ op: 'team.compose', requestId,
+  template, size: members.length, reason: '3f probe', launch: true } as const);
 const rows = (store: any, team: string) => store.database
   .all('SELECT pane,tab,closed_at,closed_by,close_request FROM provisioned_panes WHERE team=? ORDER BY pane', team)
   .map((row: any) => ({ pane: String(row.pane), tab: String(row.tab),
@@ -136,7 +145,7 @@ test('a pinned-pane profile is never closed by termination', t => {
   const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
   const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
   const members = roster.map(member => ({ ...member, profile: 'pinned' }));
-  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, createTeam('create-pinned-3f', members))).result;
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, createTeam('create-pinned-3f', members, 'pinned'))).result;
   const team = created.team!.id;
   assert.equal(panes.calls.length, 0);
   store.execute(owner, { op: 'team.drain', requestId: 'drain-pinned-3f', team });

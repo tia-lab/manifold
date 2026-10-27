@@ -91,17 +91,10 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
       const profile = template.memberSlots.find(slot => slot.role === role)?.profile
       return { agent: candidate!.id, role, ...(profile ? { profile } : {}) }
     }
-    // Reserve the composer's own slot when its role fits the template.
-    const remaining = [...demand]
-    const actorRole = host.agentRole(actor)
-    const actorSlot = template.memberSlots.find(slot => slot.role === actorRole)
-    if (actorSlot) {
-      chosen.push({ agent: actor, role: actorRole,
-        ...(actorSlot.profile ? { profile: actorSlot.profile } : {}) })
-      const index = remaining.findIndex(entry => entry.role === actorRole)
-      if (index >= 0) remaining.splice(index, 1)
-    }
-    for (const entry of remaining) chosen.push(take(entry.role))
+    // Pure pool allocation: the composer is a member only if the pool selects it.
+    // That keeps membership predictable and never injects the (possibly bound) composer
+    // into a slot the caller did not ask for.
+    for (const entry of demand) chosen.push(take(entry.role))
 
     // Per-owner quota sits under the global team cap.
     // The quota bounds delegates, not the single human-facing authority, which stays

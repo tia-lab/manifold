@@ -14,17 +14,25 @@ function teamsBlueprint(root: string): any {
     version: 1,
     templates: {
       pipeline: {
-        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 2 }],
+        memberSlots: [{ role: 'lead', count: 1, profile: 'pi' },
+          { role: 'worker', count: 2, profile: 'pi' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
+      broken: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'unapproved' },
+          { role: 'worker', count: 1, profile: 'unapproved' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
     },
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 3, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'broken'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'broken'] }, scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     launchProfiles: {
@@ -37,6 +45,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -60,8 +69,8 @@ class FakeLauncher implements Launcher {
     return { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'idle' };
   }
 }
-const create = (requestId = 'create', launch = true) => ({ op: 'team.create', requestId,
-  template: 'pipeline', members: roster, reason: '3c launch probe', launch } as const);
+const create = (requestId = 'create', launch = true) => ({ op: 'team.compose', requestId,
+  template: 'pipeline', size: roster.length, reason: '3c launch probe', launch } as const);
 const reconcile = (requestId: string, intent: string, launchRow: { name: string; pane: string }) => ({
   op: 'team.reconcile', requestId, intent, outcome: 'success' as const,
   observedName: launchRow.name, observedPane: launchRow.pane, evidence: 'observed in Herdr',
@@ -224,7 +233,7 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
   store.execute(owner, { op: 'team.create', requestId: 'no-launch', template: 'pipeline',
     members: roster, reason: 'no launch requested', launch: false });
   assert.equal(fake.calls.length, 0);
-  assert.throws(() => store.execute(owner, { op: 'team.create', requestId: 'missing-profile',
-    template: 'pipeline', members: roster.map(member => ({ ...member, profile: undefined })), reason: 'bad', launch: true }),
+  assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'missing-profile',
+    template: 'broken', size: 2, reason: 'bad', launch: true }),
   { code: 'INVALID_REQUEST' });
 });

@@ -16,19 +16,27 @@ function teamsBlueprint(root: string): any {
     version: 1,
     templates: {
       pipeline: {
-        memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 2 }],
+        memberSlots: [{ role: 'lead', count: 1, profile: 'provisioned' },
+          { role: 'worker', count: 2, profile: 'provisioned' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+      },
+      pinned: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'pinned' },
+          { role: 'worker', count: 2, profile: 'pinned' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
       squad: {
-        memberSlots: [{ role: 'worker', count: 5 }],
+        memberSlots: [{ role: 'worker', count: 5, profile: 'provisioned' }],
         topology: { mode: 'mesh', rounds: 2, convergerRole: 'worker' },
         bounds: { minMembers: 5, maxMembers: 5, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
       },
       crew: {
-        memberSlots: [{ role: 'worker', count: 5 }],
+        memberSlots: [{ role: 'worker', count: 5, profile: 'provisioned' }],
         topology: { mode: 'mesh', rounds: 2, convergerRole: 'worker' },
         bounds: { minMembers: 4, maxMembers: 5, maxConcurrentAssignments: 2 },
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
@@ -37,8 +45,8 @@ function teamsBlueprint(root: string): any {
     taskKinds: { implement: { template: 'pipeline' } },
     caps: { maxTeams: 4, maxMembersPerTeam: 6, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
-      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew', 'pinned'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'squad', 'crew', 'pinned'] }, scale: { templates: ['pipeline', 'squad', 'crew'], scope: 'all' }, retireOwn: 'all' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
     },
     launchProfiles: {
@@ -55,6 +63,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   const f = fixture(t);
   f.limits.maxActiveAttempts = 12;
   for (const role of ['lead', 'worker']) f.manifest.roles[role] = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker')
   f.manifest.agents.push(
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
@@ -199,8 +208,8 @@ test('a foreign creation response is never accepted as a launch pane', () => {
 test('launching a created team provisions and records one team-scoped pane per unbound member', t => {
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-3e', template: 'pipeline', members: roster, reason: '3e probe', launch: true })).result;
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-3e', template: 'pipeline', size: roster.length, reason: '3e probe', launch: true })).result;
   const team = result.team!.id;
   assert.equal(result.team!.state, 'active');
   assert.deepEqual(panes.calls.map(call => call.label).sort(), ['lead', 'team-' + result.team!.name].sort());
@@ -228,8 +237,8 @@ test('launch layout follows the policy humanFacingRole instead of the literal le
     agent.id === 'worker1' || agent.role !== 'worker' ? agent : { ...agent, role: 'lead' });
   f.save();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-policy-lead', template: 'pipeline', members: roster, reason: 'policy lead probe', launch: true })).result;
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-policy-lead', template: 'pipeline', size: roster.length, reason: 'policy lead probe', launch: true })).result;
   const byAgent = new Map(result.launches!.map(row => [row.agent, row]));
   assert.equal(byAgent.get('worker1')!.name, launchName(result.team!.name, 'worker1', true));
   assert.equal(byAgent.get('lead1')!.name, launchName(result.team!.name, 'lead1', false));
@@ -240,8 +249,8 @@ test('launch layout follows the policy humanFacingRole instead of the literal le
 test('a profile that pins a pane never provisions and keeps the 3c launch path', t => {
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-pinned', template: 'pipeline', members: roster.map(member => ({ ...member, profile: 'pinned' })),
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-pinned', template: 'pinned', size: roster.length,
     reason: 'pinned pane', launch: true })).result;
   assert.equal(panes.calls.length, 0);
   assert.ok(result.launches!.every(row => row.pane === 'w9:p2' && row.state === 'launched'));
@@ -250,8 +259,8 @@ test('a profile that pins a pane never provisions and keeps the 3c launch path',
 test('scaling a team provisions the added member with its layout hint', t => {
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-scale', template: 'pipeline', members: roster, reason: 'no launch yet', launch: false })).result;
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-scale', template: 'pipeline', size: roster.length, reason: 'no launch yet', launch: false })).result;
   assert.equal(panes.calls.length, 0);
   const scaled = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale',
     requestId: 'scale-3e', team: created.team!.id, add: { agent: 'worker2', role: 'worker', profile: 'freshTab' },
@@ -270,8 +279,8 @@ test('scaling a team provisions the added member with its layout hint', t => {
 test('a launch is never provisioned twice, on replay or on a late retry', t => {
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  const request = { op: 'team.create', requestId: 'create-once', template: 'pipeline',
-    members: roster, reason: 'one provisioning', launch: true } as const;
+  const request = { op: 'team.compose', requestId: 'create-once', template: 'pipeline',
+    size: roster.length, reason: 'one provisioning', launch: true } as const;
   const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, request)).result;
   assert.equal(panes.calls.length, 2);
   const replay = OrgMutationEnvelopeSchema.parse(store.execute(owner, request)).result;
@@ -286,8 +295,8 @@ test('a provisioning failure is a definite pre-effect failure and is never retri
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
   panes.mode = 'fail';
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-fail', template: 'pipeline', members: roster, reason: 'fail closed', launch: true })).result;
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-fail', template: 'pipeline', size: roster.length, reason: 'fail closed', launch: true })).result;
   assert.ok(result.launches!.every(row => row.state === 'failed' && row.pane === ''));
   assert.ok(result.launches!.every(row => /Pane provisioning failed/.test(row.detail!)));
   assert.equal(launcher.calls.length, 0);
@@ -311,9 +320,9 @@ test('a launch profile either pins a pane or provisions one, never both', () => 
 
 test('without an injected pane provider a provisioned profile fails closed', t => {
   const f = orgFixture(t);
-  const store = f.open(), lead = store.bind('lead1', 'lead');
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(lead, { op: 'team.create',
-    requestId: 'create-bare', template: 'pipeline', members: roster, reason: 'no provider', launch: true })).result;
+  const store = f.open(), owner = store.bind('human', 'owner');
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-bare', template: 'pipeline', size: roster.length, reason: 'no provider', launch: true })).result;
   assert.ok(result.launches!.every(row => row.state === 'failed' && row.pane === ''));
   assert.ok(result.launches!.every(row => /No pane provider is configured/.test(row.detail!)));
   assert.equal(store.database.get('SELECT reconciled_outcome FROM creation_intents WHERE id=?', result.intent!)!.reconciled_outcome, 'failed');
@@ -344,8 +353,8 @@ test('a named five-member team gets x-of-y tabs and exact 2x2 page hints', t => 
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
   const members = [1, 2, 3, 4, 5].map(index =>
     ({ agent: 'worker' + index, role: 'worker', profile: 'provisioned' }));
-  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-pages', template: 'squad', name: 'small-squad', members,
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-pages', template: 'squad', name: 'small-squad', size: members.length,
     reason: 'five-member page probe', launch: true })).result;
   assert.equal(result.team!.name, 'small-squad');
   assert.equal(panes.calls.length, 5);
@@ -356,8 +365,8 @@ test('a named five-member team gets x-of-y tabs and exact 2x2 page hints', t => 
   assert.deepEqual(result.launches!.map(row => row.name).sort(), [1, 2, 3, 4, 5]
     .map(index => 'team-small-squad-worker' + index).sort());
   assert.ok(result.launches!.every(row => row.state === 'launched'));
-  assert.throws(() => store.execute(owner, { op: 'team.create', requestId: 'duplicate-name',
-    template: 'squad', name: 'small-squad', members, reason: 'duplicate', launch: false }),
+  assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'duplicate-name',
+    template: 'squad', name: 'small-squad', size: members.length, reason: 'duplicate', launch: false }),
   /Team name is already used/);
 });
 
@@ -368,8 +377,8 @@ test('the store forwards only the manifest server reference to launch panes', t 
   else process.env.MANIFOLD_TEST_NATS = previous; });
   const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
-  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create', requestId: 'create-env',
-    template: 'pipeline', members: roster, reason: 'env probe', launch: true }));
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose', requestId: 'create-env',
+    template: 'pipeline', size: roster.length, reason: 'env probe', launch: true }));
   assert.deepEqual(panes.calls[0].env, { MANIFOLD_TEST_NATS: 'nats://127.0.0.1:4222' });
 });
 
@@ -379,8 +388,8 @@ test('scaling a four-member team relabels its page and starts -2-of-2', t => {
   const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
   const four = [1, 2, 3, 4].map(index =>
     ({ agent: 'worker' + index, role: 'worker', profile: 'provisioned' }));
-  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-crew', template: 'crew', name: 'crew-four', members: four,
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-crew', template: 'crew', name: 'crew-four', size: four.length,
     reason: 'four-member page', launch: true })).result;
   assert.equal(created.team!.name, 'crew-four');
   assert.equal(panes.calls.filter(call => call.label === 'team-crew-four').length, 4);
