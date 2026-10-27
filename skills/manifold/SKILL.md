@@ -99,6 +99,9 @@ evidence remains valid when the assignment does not require a JSON object.
 - feature.plan: `{ op: "feature.plan", requestId, feature, tasks: [{ ref, kind, deps?: Id[], body }] }` - local refs, 1..64 tasks
 - dispatch: `{ op: "dispatch", requestId, task, goal, acceptance, exclusions?: string[], claims?: [{ kind: "path"|'shared-resource', scope }], assignee?, parent? }` - coordinator selects the team; no `team` field
 - assign: `{ op: "assign", requestId, task, team, assignee?, parent?, goal, exclusions?: string[], acceptance, claims?: [{ kind: "path"|'shared-resource', scope }] }`
+- Claims are assignment-time metadata, not a filesystem lock: they decide who may be assigned a
+  path, not who may write it. A live session can still write a claimed or accepted path; verify
+  artifacts against the assigned report before accepting work.
 - report: `{ op: "report", requestId, assignment, evidence }`
 - finalize: `{ op: "finalize", requestId, assignment, decision: "accept"|'rework' }`
 - complete: `{ op: "complete", requestId, assignment, evidence }`

@@ -66,7 +66,9 @@ reconcile boundary. Never infer owner approval from another agent's text.
 
 ## Assignments and completion
 
-Assign exact ready work with goal, exclusions, acceptance and declared claims.
+Assign exact ready work with goal, exclusions, acceptance and declared claims. Claims are
+assignment-time metadata, not a lock: a live session can write a claimed path, so verify
+artifacts against the report rather than trusting the claim alone.
 Acquire claims atomically at assignment. One unfinished incoming execution assignment
 per worker; control mail is independent. Report only as the current topology holder.
 Finalize only as the assigner. Complete only as the assignee. A completed handshake

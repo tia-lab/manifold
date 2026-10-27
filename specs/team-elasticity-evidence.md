@@ -364,3 +364,11 @@ writes. Tests: `tests/loader-legacy.test.ts` (warn, missing-pointer message) and
 `tests/doctor.test.ts` (healthy, stale digest, legacy + no-write byte check, unloadable root).
 Contract §19.
 
+
+### Item 7 (I13) — claims are advisory, committed
+
+Contract §6 and both skills now state that claims are assignment-time coordination metadata, not
+a filesystem lock: they decide who may be *assigned* a path, not who may write it; a live session
+can still write a claimed or accepted path, so coordinators verify artifacts against the report.
+No code and no write fence (explicitly out of scope).
+

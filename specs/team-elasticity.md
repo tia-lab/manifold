@@ -100,6 +100,11 @@ agents (current 7 + arch-2/3 + eng-3..8 + rev-2/3 + research-1..8); role/team
 profiles are selected/composed at activation to form the pool; exact partition is
 an open lead decision. No runtime minting.
 
+Claims are **assignment-time coordination metadata, not a filesystem lock**: a claim decides
+who may be *assigned* a path, not who may write it. A live session can write a claimed or
+accepted path without any conflict, and Manifold keeps no file-level audit. Coordinators must
+verify artifacts against the assigned report; the one-writer rule is a conduct obligation.
+
 Arithmetic: baseline 7 + research 5 + engineering 5 = 17 steady; +3 headroom =
 20; +1 human reserve = 21 absolute. No 18th attempt; pool exhaustion
 `No available agent fills template role` is distinct from attempt
