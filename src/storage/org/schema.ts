@@ -65,10 +65,21 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
         String(row.version) + ' versus running ' + SCHEMA_VERSION + '); do not reset history.')
     requireThat(row.project === project && row.root === root, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored project/root ' +
         String(row.project) + ' ' + String(row.root) + ' versus running ' + project + ' ' + root + '); do not reset history.')
-    requireThat(row.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile before migration.')
     database.exec('BEGIN IMMEDIATE')
-    const live = database.prepare('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL').get() as { n: number }
-    requireThat(Number(live.n) === 0, 'STALE_ATTEMPT', 'Schema v3 upgrade requires zero live attempts.')
+    const count = (sql: string) => Number((database!.prepare(sql).get() as { n: number }).n)
+    requireThat(count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL') === 0, 'STALE_ATTEMPT',
+      'Schema v3 upgrade requires zero live attempts.')
+    // A schema upgrade may legitimately coincide with a policy change (limits moved
+    // into project.json). That is only safe at the full release boundary; the caller
+    // must rebind immediately afterwards. Work in flight still refuses the upgrade.
+    if (row.policy !== policy) {
+      const pending = count("SELECT COUNT(*) AS n FROM assignments WHERE state IN ('assigned','reported','finalized','completion_sent')")
+        + count('SELECT COUNT(*) AS n FROM claims WHERE released_at IS NULL')
+        + count("SELECT COUNT(*) AS n FROM expectations WHERE state='waiting'")
+        + count("SELECT COUNT(*) AS n FROM launches WHERE state IN ('requested','launching','uncertain')")
+      requireThat(pending === 0, 'STALE_POLICY',
+        'Stored policy differs and work is in flight; reconcile before migration.')
+    }
     // Columns must exist before ORG_SCHEMA runs: its `teams_created_by` index targets one.
     addTeamsBlueprintColumn(database)
     addV3Columns(database)

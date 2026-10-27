@@ -4,7 +4,8 @@ import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BASE_SCHEMA, ORG_SCHEMA } from '../src/storage/schema.ts';
-import { loadActiveConfiguration } from '../src/loader/index.ts';
+import { loadActiveConfiguration } from '../src/loader/index.ts'
+import { rebindPolicyTo } from '../src/storage/database.ts';
 import { fixture } from './helpers.ts';
 
 const statePath = (f: { root: string }) => join(f.root, '.pi/manifold/state/manifold.sqlite');
@@ -101,4 +102,39 @@ test('a fresh database is created at v3 with empty limits and the creator column
   assert.equal(String(store.database.get('SELECT limits FROM metadata')!.limits), loadActiveConfiguration(f.root).limitsDigest);
   assert.equal(columns(f, 'teams').includes('created_by'), true);
   store.close();
+});
+
+test('a policy change migrates at the zero-work boundary and then requires a rebind', t => {
+  const f = fixture(t);
+  createV2(f, { teams: [{ id: 'team-a', actor: 'lead' }] });
+  const fake = 'f'.repeat(64);
+  const database = new DatabaseSync(statePath(f));
+  try { database.prepare('UPDATE metadata SET policy=? WHERE singleton=1').run(fake); }
+  finally { database.close(); }
+  // The upgrade is allowed because nothing is in flight, but the open then refuses:
+  // the stored policy no longer matches the running configuration.
+  assert.throws(f.open, { code: 'STALE_POLICY' });
+  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 3);
+  assert.equal(String((scalar(f, 'SELECT policy FROM metadata') as { policy: string }).policy), fake);
+  // Rebinding at the same boundary completes the cutover.
+  rebindPolicyTo(f.root, loadActiveConfiguration(f.root), 'policy change at the release boundary');
+  const store = f.open();
+  assert.equal(String(store.database.get('SELECT policy FROM metadata')!.policy),
+    loadActiveConfiguration(f.root).policyDigest);
+  store.close();
+});
+
+test('a policy change with work in flight refuses the migration', t => {
+  const f = fixture(t);
+  createV2(f, { teams: [{ id: 'team-a', actor: 'lead' }] });
+  const database = new DatabaseSync(statePath(f));
+  try {
+    database.prepare('UPDATE metadata SET policy=? WHERE singleton=1').run('f'.repeat(64));
+    database.prepare('INSERT INTO tasks(id,feature,kind,deps_json,body,state,created_at) VALUES(?,?,?,?,?,?,?)')
+      .run('task-a', 'feature', 'implement', '[]', 'work', 'assigned', Date.now());
+    database.prepare('INSERT INTO assignments(id,parent,task,feature_revision,assigner,assignee,team,goal,exclusions,acceptance,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run('assign-a', null, 'task-a', 'rev', 'human', 'lead1', 'team-a', 'goal', '[]', 'acceptance', 'assigned', Date.now(), Date.now());
+  } finally { database.close(); }
+  assert.throws(f.open, { code: 'STALE_POLICY' });
+  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 2);
 });
