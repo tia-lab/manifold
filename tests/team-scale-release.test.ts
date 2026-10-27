@@ -42,8 +42,10 @@ class FakeLaunch implements Launcher {
 class FakeTerminator implements SessionTerminator {
   calls: CloseTarget[] = [];
   fail = false;
+  onClose?: () => void;
   close(target: CloseTarget) {
     if (this.fail) throw new Error('simulated close failure');
+    this.onClose?.();
     this.calls.push(target);
   }
 }
@@ -141,5 +143,50 @@ test('a member release waits for a live lease and adopts an expired one', t => {
   OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'lease-expired',
     team: team.id, remove: 'lead1', reason: 'adopt expired lease' }));
   assert.notEqual(store.database.get('SELECT closed_at FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1')!.closed_at, null);
+  store.close();
+});
+
+test('a second member release on the same team waits behind a live lease', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  store.database.run(
+    "UPDATE provisioned_panes SET release_state='planned', release_actor='other', release_request='other-1'," +
+    ' release_lease_until=? WHERE team=? AND agent=?', Date.now() + 60_000, team.id, 'worker1');
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'other-member',
+    team: team.id, remove: 'lead1', reason: 'different member' }),
+  { code: 'CONFLICT', message: /Another member release/ });
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
+  store.close();
+});
+
+test('a pane that appears during the close refuses the record and leaves the member in place', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  terminator.onClose = () => store.database.run(
+    "INSERT INTO provisioned_panes (team,agent,pane,tab,created_at)" +
+    " SELECT team,agent,'w9:p0','w9:t0',created_at FROM provisioned_panes WHERE team=? AND agent=?",
+    team.id, 'lead1');
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'extra-pane',
+    team: team.id, remove: 'lead1', reason: 'pane appeared' }),
+  { code: 'CONFLICT', message: /candidates changed/ });
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
+  store.close();
+});
+
+test('an attempt rebound during the close refuses the record', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  terminator.onClose = () => {
+    store.database.run('UPDATE attempts SET ended_at=? WHERE agent=? AND ended_at IS NULL', Date.now(), 'lead1');
+    store.database.run("INSERT INTO attempts (id,agent,session,started_at) VALUES ('rebound-1','lead1','s-rebound',?)",
+      Date.now());
+  };
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'rebound',
+    team: team.id, remove: 'lead1', reason: 'attempt rebound' }),
+  { code: 'CONFLICT', message: /candidates changed/ });
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
   store.close();
 });

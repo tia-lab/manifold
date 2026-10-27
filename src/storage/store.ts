@@ -87,9 +87,13 @@ export class Store {
     this.database = new Database(this.root, this.policy.projectId, this.policyHash, this.limitsHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
     // Adopt the running human-facing role only while it is still unknown, so a later
-    // rebind can never move the owner channel silently.
-    this.database.run("UPDATE metadata SET human_role=? WHERE singleton=1 AND human_role=''",
-      this.policy.humanFacingRole);
+    // rebind can never move the owner channel silently. Read first: a no-op UPDATE still
+    // opens a write transaction, which made every activation wait on (and lose to) any
+    // concurrent writer.
+    const adopted = this.database.get("SELECT human_role FROM metadata WHERE singleton=1") as { human_role?: string } | undefined;
+    if (adopted && !adopted.human_role)
+      this.database.run("UPDATE metadata SET human_role=? WHERE singleton=1 AND human_role=''",
+        this.policy.humanFacingRole);
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = options?.servers ?? process.env[serverKey];

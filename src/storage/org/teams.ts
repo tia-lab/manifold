@@ -89,6 +89,13 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
     const now = Date.now()
     requireThat(!inFlight || Number(inFlight.release_lease_until ?? 0) <= now, 'CONFLICT',
       'Member release is in progress; wait for its lease.')
+    // Scale is one-at-a-time per team: a planned release for another member would make
+    // pane accounting ambiguous, so add/drain/remove all refuse while its lease is live.
+    const otherInFlight = host.database.get(
+      "SELECT agent FROM provisioned_panes WHERE team=? AND agent<>? AND release_state='planned'" +
+      ' AND closed_at IS NULL AND release_lease_until > ? LIMIT 1', team.id, agent, now)
+    requireThat(!otherInFlight, 'CONFLICT',
+      'Another member release is in progress on this team; wait for its lease.')
     const plan = host.terminations.planMember(team.id, agent, actor)
     host.database.run(
       "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
@@ -118,9 +125,14 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       requireThat(!host.database.get(
         "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team.id, agent),
         'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
-      // Re-plan: the pane/tab candidate set itself must be unchanged.
+      // Re-plan: the whole candidate set (targets *and* attempt) must be unchanged, and a
+      // member must not have gained a second open pane the plan cannot close.
+      const open = host.database.get(
+        'SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND agent=? AND closed_at IS NULL',
+        team.id, agent) as { n: number };
+      requireThat(Number(open.n) <= 1, 'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
       const current = host.terminations.planMember(team.id, agent, actor)
-      requireThat(JSON.stringify(current.target) === JSON.stringify(decision.plan.target), 'CONFLICT',
+      requireThat(JSON.stringify(current) === JSON.stringify(decision.plan), 'CONFLICT',
         'Scale-down candidates changed; nothing is recorded as closed.')
       const closed = host.terminations.recordMemberClosed(actor, request, team.id, agent, decision.plan)
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',

@@ -65,9 +65,10 @@ plain-policy test covers one accepted and two rejected without composition.
   teams, live attempts, and members reserved by open creation intents (dispatch
   intents store `members_json`, not `team_members`). Exhaustion:
   `LIMIT: No available agent fills template role <role>.`
-- Non-owner compose of an owner-mode template is
-  `DENIED: Non-owner cannot compose an owner-mode template.` Owner-mode retire
-  policy remains; no stranded team.
+- Compose of an owner-mode template requires the owner channel: the human-facing
+  role, or any role granted `retireOwn: 'all'` so the composer can retire what it
+  creates. Everything else is `DENIED: Delegate cannot compose an owner-mode
+  template it cannot retire.` Owner-mode retire policy remains; no stranded team.
 - `launch:true` creates the active team/launch rows. `launch:false` is active
   with members and a reconciled active intent, no launch rows/attempts; it cannot
   relaunch (`CONFLICT: Creation intent is already reconciled`). No third path.

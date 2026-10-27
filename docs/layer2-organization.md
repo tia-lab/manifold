@@ -163,7 +163,7 @@ replayable, never emergent-only.
 
 ```
 org.status / org.teams / org.teams.config / org.tasks
-team.create / team.scale / team.drain / team.retire
+team.compose / team.scale / team.drain / team.retire
 task.create / task.deps
 assign / report / finalize / complete / fail
 ```

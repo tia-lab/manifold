@@ -78,11 +78,14 @@ export class Database {
   private checkMetadata(root: string, project: string, policy: string, limits: string): void {
     const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get();
     // Report observed-versus-expected so the operator can tell an old runtime from a foreign root.
+    // A stale limits digest is a policy-level mismatch, not a corrupt database: it is
+    // reconciled by a rebind, exactly like a stale policy digest.
+    requireThat(String(row?.limits ?? '') === limits, 'STALE_POLICY',
+      'Stored limits differ; rebind at a release boundary.');
     const mismatches = [
       row?.version === SCHEMA_VERSION ? '' : 'stored version ' + String(row?.version) + ' versus running ' + SCHEMA_VERSION,
       row?.project === project ? '' : 'stored project ' + String(row?.project) + ' versus running ' + project,
       row?.root === root ? '' : 'stored root ' + String(row?.root) + ' versus running ' + root,
-      String(row?.limits ?? '') === limits ? '' : 'stored limits ' + String(row?.limits ?? '') + ' versus running ' + limits,
     ].filter(Boolean);
     requireThat(mismatches.length === 0, 'STORAGE_UNAVAILABLE',
       'Incompatible database (' + mismatches.join('; ') + '); do not reset history.');
@@ -172,9 +175,14 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       const fromBlueprint = String(metadata.blueprint ?? '');
       const fromLimits = String(metadata.limits ?? '');
       const fromHumanRole = String(metadata.human_role ?? '');
-      // One owner channel: the stored role may be adopted on the first rebind, never replaced.
+      // One owner channel: an unrecorded role is adopted on the first rebind (the migration
+      // path out of v3 databases that predate the column), and that adoption is written into
+      // the audit reason. Once recorded it can never be replaced.
       requireThat(fromHumanRole === '' || fromHumanRole === manifest.humanFacingRole, 'CONFLICT',
         'Policy rebind cannot change the human-facing role (' + fromHumanRole + ' to ' + manifest.humanFacingRole + ').')
+      const adoptedRole = fromHumanRole === '' ? manifest.humanFacingRole : '';
+      const auditReason = adoptedRole === '' ? request.reason
+        : request.reason + ' [adopted human-facing role ' + adoptedRole + ']';
       requireThat(fromPolicy.length > 0, 'STORAGE_UNAVAILABLE', 'Stored policy digest is missing; preserve history.');
       const count = (sql: string, ...args: SQLInputValue[]) =>
         Number((database.prepare(sql).get(...args) as { n: number }).n);
@@ -198,7 +206,7 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       if (prior) {
         requireThat(prior.root === root && prior.from_policy === fromPolicy && prior.to_policy === toPolicy &&
           prior.from_blueprint === fromBlueprint && prior.to_blueprint === toBlueprint &&
-          prior.reason === request.reason, 'CONFLICT', 'Request ID already has different canonical input.');
+          prior.reason === auditReason, 'CONFLICT', 'Request ID already has different canonical input.');
         throw new ManifoldError('STORAGE_UNAVAILABLE',
           'Rebind audit already exists for this transition; preserve history.');
       }
@@ -290,7 +298,7 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       const at = Date.now();
       database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,from_limits,to_limits,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, 'operator', requestId, request.reason,
+        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, 'operator', requestId, auditReason,
         SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams.length, pendingMessages, at);
       database.exec('COMMIT');
       return PolicyRebindResultSchema.parse({

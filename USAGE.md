@@ -70,7 +70,7 @@ Omitted fields use the schema defaults:
 | `roles`                 | 1..64 role entries. `sendTo` is default-deny; each route is `{ "role": "...", "scope": "same-team" }` or `"project"`.                                  |
 | `teamIds`               | 1..64 declared team names.                                                                                                                             |
 | `agents`                | 1..256 agents: `id`, `role`, `team`, optional `parentId`. Roles and teams must resolve.                                                                |
-| `maxActiveAttempts`     | Optional, default `8`, range 1..256.                                                                                                                   |
+| *(activation limits)*   | Not a profile field: `project.json` `limits` carry `maxActiveAttempts` (default `8`, range 1..256) and the reserved-attempt budget.                       |
 | `connection.serversEnv` | Name of the environment variable holding NATS server URLs. Only the name is stored.                                                                    |
 | `connection.auth`       | `{"mode":"none"}`, `{"mode":"token","tokenEnv":"..."}` or `{"mode":"creds","fileEnv":"..."}`. Credentials stay in the environment/file, never in JSON. |
 | `teams`                 | Optional team-management object. Omit it for communication only.                                                                                       |
@@ -273,8 +273,8 @@ it. There is no implicit all-profiles mode.
 
 Both named profiles are compact clone files. They declare the same `lead`,
 `engineer` and `researcher` roles and the same connection; shared definitions
-must be identical. They differ in `teamIds`, agents and their primary-global
-`maxActiveAttempts`:
+must be identical. They differ in `teamIds`, agents and the activation `limits`
+of their project files:
 
 `.pi/manifold/profiles/core.json`:
 

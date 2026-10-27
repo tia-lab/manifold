@@ -86,6 +86,20 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   return f;
 }
 
+test('a rebind on an unrecorded role adopts it and says so in the audit', t => {
+  const f = fixture(t);
+  const store = f.open();
+  store.database.run("UPDATE metadata SET human_role='' WHERE singleton=1");
+  store.close();
+  addAgent(f);
+  const result = rebind(f.root, 'adopt on first rebind');
+  assert.equal(result.changed, true);
+  assert.equal(String(rows(f.root, 'SELECT human_role FROM metadata WHERE singleton=1')[0].human_role),
+    f.manifest.humanFacingRole);
+  const audit = auditRows(f.root).at(-1) as { reason: string };
+  assert.match(String(audit.reason), /\[adopted human-facing role /);
+});
+
 test('rebind succeeds, preserves history, audits once and then is already-current', t => {
   const f = fixture(t), store = f.open(), sender = store.bind('human', 'sender');
   store.execute(sender, { op: 'send', requestId: 'keep', to: 'worker', conversationId: 'c', body: 'KEEP_ME' });

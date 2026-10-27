@@ -334,9 +334,11 @@ hygiene), 2 CHALLENGE, 2 partial, plus three new defects in the fixes themselves
 Fixed in this batch:
 
 - **N1 (high, shipped config).** No template slot declared a launch profile, so
-  `team.compose` with its default `launch:true` always failed. Every shipped slot now
-  names its approved profile (`pm`, `architect`, `engineer`, `reviewer`, `researcher`);
-  the live database was rebound to the new blueprint.
+  `team.compose` with its default `launch:true` always failed. Every slot a launch seats
+  now names its approved profile (`pm`, `architect`, `engineer`, `reviewer`, `researcher`);
+  the `lead` slot of `pm`/`eng` carries none because the bound lead is seated by the
+  composer and never launched — a config that grants those templates to another role must
+  declare one. The live database was rebound to the new blueprint.
 - **N2 (owner-mode vs retire).** Compose and retire used different rules, so a delegate
   with `retireOwn: 'all'` could compose an owner-mode team and never retire it. Both now
   use one check: human-facing role or `retireOwn: 'all'`.
@@ -393,4 +395,51 @@ Executed: `npm run check` passed; `npm test` **333 passed, 1 opt-in NATS skip, 0
 
 Remaining limits are unchanged: W6 attempt-audit undercount between external close and
 record (reduced, not removed by adoption), and live launch/termination/watchdog timing.
+
+
+## Independent review — third pass, findings fixed (2026-10-27)
+
+Third report: `/tmp/review-report-3.md`. Verdicts on the second batch: N1/N3/N4 PASS with
+wording challenges, N2 CHALLENGE (contract text), N5 CHALLENGE (claim false for remove),
+N6 PARTIAL (one window fixed, two open), plus one **high** regression of my own.
+
+Fixed in this batch:
+
+- **R-Store (high, regression).** Adopting the owner role ran a no-op `UPDATE` on **every**
+  `Store` open, so activation opened a write transaction, waited out `busy_timeout` and
+  died with a raw `database is locked` under contention (the concurrency suite). Adoption
+  now reads first and writes only while the role is genuinely unrecorded.
+  `tests/store-open-writes.test.ts` installs an aborting `BEFORE UPDATE ON metadata`
+  trigger and opens a store, proving no write occurs once adopoted; `tests/concurrency.test.ts`
+  passed 5/5 consecutive runs.
+- **N6-c (medium).** The record transaction compared only the close *target*, so an attempt
+  rebound during the external close was recorded as closed while the new attempt stayed
+  live. It now compares the whole re-planned candidate set (target **and** attempt) and
+  refuses with `CONFLICT`.
+- **N6-a (medium-low).** A second open pane for the member (sorting before the planned one)
+  was invisible to the single-row plan and was left open for a removed member. The record
+  now refuses when the member has more than one open pane.
+- **N5.** `releaseMember` only honoured the *target* member's lease, so another member's
+  release could start during a planned one. It now refuses while any other member of the
+  same team holds a live release lease; add/drain already refused. The evidence claim is
+  corrected to "while a lease is live" (an expired lease stays adoptable, on purpose).
+- **N4 (challenge).** Reverting adoption was not an option: a v3 database that predates the
+  column could never migrate without it. The adoption now happens once and is written into
+  the rebind audit reason (`[adopted human-facing role X]`), so it is recorded rather than
+  silent; `tests/policy-rebind.test.ts` asserts the audit text. Changing an *already
+  recorded* role remains `CONFLICT`.
+- **R6.** A stale limits digest now reports `STALE_POLICY` (a rebind reconciles it) instead
+  of `STORAGE_UNAVAILABLE`; version/project/root stay storage errors.
+- **R5 (docs).** `USAGE.md` no longer lists `maxActiveAttempts` as a manifest/profile field
+  and `docs/layer2-organization.md` names `team.compose`, not the removed `team.create`.
+- **N1/N2 wording.** The evidence says "every slot a launch seats" and names the inert
+  `lead` slot; the contract now states the shared owner-mode rule (human-facing **or**
+  `retireOwn: 'all'`) instead of the false "non-owner is denied".
+
+Executed: `npm run check` passed; `npm test` 340 tests, 1 opt-in NATS skip, 0 failed;
+concurrency suite 5/5. No digest change, so the live database needs no rebind.
+
+Still open (unchanged, previously reported): R1 last-converger removal, R2 stored topology
+inert, R3 attempt projection, R4 scale-add occupancy, W6 crash window between close and
+record.
 
