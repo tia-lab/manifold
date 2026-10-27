@@ -46,6 +46,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker2', role: 'worker', team: 'main' },
     { id: 'worker3', role: 'worker', team: 'main' },
   );
+  f.manifest.agents = f.manifest.agents.map(agent => agent.id === 'human' ? { ...agent, role: 'lead' } : agent);
+  f.manifest.humanFacingRole = 'lead';
   f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
 }
