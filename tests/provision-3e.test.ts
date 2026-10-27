@@ -367,7 +367,7 @@ test('a named five-member team gets x-of-y tabs and exact 2x2 page hints', t => 
   assert.ok(result.launches!.every(row => row.state === 'launched'));
   assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'duplicate-name',
     template: 'squad', name: 'small-squad', size: members.length, reason: 'duplicate', launch: false }),
-  /Team name is already used/);
+  /is held by team .*pick another name/);
 });
 
 test('the store forwards only the manifest server reference to launch panes', t => {

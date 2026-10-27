@@ -14,7 +14,7 @@ import { ACTIVE } from './core.ts'
 type ScaleTeam = Extract<Request, { op: 'team.scale' }>
 type AnyTeam = {
   accepted: true
-  op: 'team.drain' | 'team.retire'
+  op: 'team.drain' | 'team.retire' | 'team.archive'
   id: string
   team: Team}
 
@@ -246,3 +246,15 @@ export function simpleTeam(host: OrgCore, actor: string, request: Extract<Reques
         accepted: true, op: 'team.retire', id: current.team.id, team: host.team(current.team.id)}}) as AnyTeam
 }
 
+// Archive a retired team: it keeps its history but stops holding its name. Terminal state.
+export function archiveTeam(host: OrgCore, actor: string, request: Extract<Request, { op: 'team.archive' }>) {
+  return host.mutate(actor, request, () => host.requireRetire(actor, host.team(request.team)), () => {
+      const team = host.team(request.team)
+      // Idempotent: an already-archived team is returned without a second history row.
+      if (team.state === 'archived')
+        return { accepted: true, op: 'team.archive', id: team.id, team }
+      requireThat(team.state === 'retired', 'CONFLICT', 'Only a retired team can be archived.')
+      host.database.run('UPDATE teams SET state=?,archived_at=? WHERE id=?', 'archived', Date.now(), team.id)
+      host.history(team.id, 'archived', 'explicit archive; name released', actor, request)
+      return { accepted: true, op: 'team.archive', id: team.id, team: host.team(team.id)}}) as AnyTeam
+}

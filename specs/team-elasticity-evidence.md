@@ -332,3 +332,13 @@ cases: permissions, human-facing quota/reserve, mine filters, purity, unreconcil
 and an extension-shape test asserting `whoami` carries the binding while `org.status` does
 not. Contract §16; skill op list updated.
 
+
+### Item 6 (I7/I6) — `team.archive`, committed
+
+New terminal mutation `retired → archived` with retire authority, `archived_at`, one history
+row, idempotent repeat and requestId replay; only retired teams qualify. Archived teams release
+their name: the compose check excludes archived holders and names the holder id/state for every
+other state, with the archive remedy only when the holder is retired. Tests:
+`tests/team-archive.test.ts` (name reuse, refusals, idempotency, replay, `org.teams`), plus
+`provision-3e` updated to the new message. Contract §17; skill op list updated.
+

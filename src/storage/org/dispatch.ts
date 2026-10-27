@@ -25,6 +25,7 @@ export class OrgStorage extends OrgCore {
       case 'team.compose': return { ok: true, result: compose.composeTeam(this, actor, request) }
       case 'team.scale': return { ok: true, result: teams.scaleTeam(this, actor, request) }
       case 'team.drain': case 'team.retire': return { ok: true, result: teams.simpleTeam(this, actor, request) }
+      case 'team.archive': return { ok: true, result: teams.archiveTeam(this, actor, request) }
       case 'team.launch': return { ok: true, result: this.launchService.launch(actor, request) }
       case 'team.reconcile': return { ok: true, result: this.launchService.reconcile(actor, request) }
       case 'task.create': return { ok: true, result: tasks.createTask(this, actor, request) }

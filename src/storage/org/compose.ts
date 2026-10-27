@@ -144,8 +144,15 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
 
     const id = randomUUID(), now = Date.now()
     const name = request.name ?? request.template + '-' + id.slice(0, 8)
-    requireThat(!host.database.get('SELECT id FROM teams WHERE lower(name)=lower(?)', name), 'CONFLICT',
-      'Team name is already used.')
+    // Archived teams release their name; any other holder blocks it with an actionable message.
+    const holder = host.database.get(
+      'SELECT id,state FROM teams WHERE lower(name)=lower(?) AND state <> ?', name, 'archived') as
+      { id?: string; state?: string } | undefined
+    requireThat(!holder, 'CONFLICT',
+      holder?.state === 'retired'
+        ? 'Team name ' + name + ' is held by retired team ' + holder.id + '; archive it or pick another name.'
+        : 'Team name ' + name + ' is held by team ' + String(holder?.id) + ' (state ' + String(holder?.state) +
+          '); pick another name.')
     host.database.run(
       'INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
       id, request.template, name, JSON.stringify(topology), 'forming', host.hash, actor, now)

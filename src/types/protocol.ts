@@ -52,6 +52,7 @@ export const TeamReconcileSchema = z.strictObject({
 });
 export const TeamDrainSchema = z.strictObject({ op: z.literal('team.drain'), requestId: Id, team: Id });
 export const TeamRetireSchema = z.strictObject({ op: z.literal('team.retire'), requestId: Id, team: Id });
+export const TeamArchiveSchema = z.strictObject({ op: z.literal('team.archive'), requestId: Id, team: Id });
 export const TaskCreateSchema = z.strictObject({
   op: z.literal('task.create'), requestId: Id, feature: Id, kind: Id,
   deps: z.array(Id).max(64).default([]), body: z.string().min(1).max(65536),
@@ -108,7 +109,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.ready'), ...orgPage }),
   z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
-  TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema,
+  TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema, TeamArchiveSchema,
   TeamLaunchSchema, TeamReconcileSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
   AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
@@ -117,7 +118,7 @@ export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
 });
 export const OrgMutationOpSchema = z.enum([
-  'team.compose', 'team.scale', 'team.drain', 'team.retire',
+  'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.archive',
   'team.launch', 'team.reconcile',
   'task.create', 'task.deps', 'feature.plan', 'dispatch',
   'assign', 'report', 'finalize', 'complete', 'fail',

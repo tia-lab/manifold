@@ -248,7 +248,17 @@ quota `null` for the human-facing role (bounded by the global cap), seats vs
 `maxActiveAttempts` plus the human-facing reserve, and the agents whose launches are
 unreconciled. It writes nothing. `status` and `whoami` expose the binding; other reads do not.
 
-## 17. Removal (exact, high level)
+## 17. Team archive
+
+`team.archive` is the only transition out of `retired` (terminal). It requires retire authority
+(`own` for the creator, `all` for the owner channel), sets `archived_at`, writes one history
+row and returns the team; a second archive returns the team without another row, and the same
+`requestId` replays. Only a retired team can be archived. Archived teams release their name:
+the compose name check ignores archived holders and, for any other holder, names the holder id
+and state with the remedy (`archive it or pick another name` for a retired holder, `pick
+another name` otherwise). Archived teams count toward no quota and never return to service.
+
+## 18. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

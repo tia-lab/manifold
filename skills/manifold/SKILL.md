@@ -91,6 +91,7 @@ evidence remains valid when the assignment does not require a JSON object.
 - team.compose: `{ op: "team.compose", requestId, template, size?, topology?, name?, reason, launch?: boolean }` - the only creation path; members are allocated from the declared pool and the actor needs the compose permission for that template
 - team.scale: `{ op: "team.scale", requestId, team, add?: { agent, role, profile? }, remove?: Id, reason, launch?: boolean }`
 - team.drain / team.retire: `{ op: "team.drain"|'team.retire', requestId, team }`
+- team.archive: `{ op: "team.archive", requestId, team }` - retired teams only; releases the name
 - team.launch: `{ op: "team.launch", requestId, intent }`
 - team.reconcile: `{ op: "team.reconcile", requestId, intent, outcome: "success"|'failed', observedName?, observedPane?, agent?, evidence? }` - owner/operator, or the intent creator with current compose/scale authority
 - task.create: `{ op: "task.create", requestId, feature, kind, deps?: Id[], body }`
