@@ -69,6 +69,15 @@ of two strict shapes:
   profiles live in `.pi/manifold/profiles/NAME.json`; fetched `use` profiles are
   pinned in `.pi/manifold/lock.json` and the content-addressed cache.
 
+Reference/catalog form may opt into explicit composition with
+`allow_multi_profile: true` and `active_profiles: [...]` (the primary `active`
+first). Selected clone/use profiles are loaded through the existing
+cache/lock/path checks and composed into one validated manifest/blueprint;
+conflicting duplicate ids fail closed. Composition is off by default and
+default-off single-profile behavior is unchanged. See
+[profile composition](specs/profile-composition.md) for the exact selection,
+merge, primary-global budget and command rules.
+
 Manifold does not read `.pi/manifold/config.json` or `.pi/manifold/teams.json`,
 has no legacy fallback, and refuses mixed or unknown fields. If `project.json`
 is absent, activation fails closed even when legacy files exist.
@@ -179,6 +188,11 @@ as a second runtime configuration source.
 - Permission enforcement is at the Manifold API; it is not a filesystem sandbox.
 - The `org.blueprint` op (teams-config summary) retains its historical name
   because `org.teams` is the paged team-list op.
+- Profile composition is opt-in and reference/catalog only. A composed policy
+  has at most one distinct agent with the human-facing role. Selected profiles
+  cannot be updated, cloned or removed through catalog commands while composed;
+  `use` and `switch` are also refused. Change the selection in `project.json`
+  and rebind at a safe boundary.
 
 ## What not to infer
 
@@ -211,5 +225,6 @@ Opt into the live transport test with
 - [Specification index](specs/README.md), [product](specs/product.md),
   [runtime](specs/runtime.md), [communication](specs/communication.md),
   [organization](specs/organization.md), [engineering](specs/engineering.md),
-  [structure](specs/structure.md), [acceptance](specs/acceptance.md).
+  [structure](specs/structure.md), [profile composition](specs/profile-composition.md),
+  [acceptance](specs/acceptance.md).
 - [Architecture](docs/architecture.md), [layer-2 organization](docs/layer2-organization.md).

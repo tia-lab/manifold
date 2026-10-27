@@ -1,16 +1,24 @@
 import { existsSync } from 'node:fs';
-import { requireThat } from '../../errors.ts';
+import { ManifoldError, requireThat } from '../../errors.ts';
 import { Id } from '../../types/policy.ts';
 import type { ProfileLock, ProfilePointer, ProfileSource } from '../index.ts';
 import { profileCachePath, readCachedProfile, sha256Hex } from '../cache.ts';
+import { selectedNames } from '../compose.ts';
 import { expandProfile } from '../expand.ts';
 import { clonePath, readClone } from './state.ts';
 import type { CloneBody } from './state.ts';
 import {
-	dbFor, cloneTarget, fetchSource, journal, lockEntry, newLock, parseProfile, rebind,
+	compositionTarget, dbFor, cloneTarget, fetchSource, journal, lockEntry, newLock, parseProfile, rebind,
 	targetOf, transaction, useEntry, useEntryTarget, useTarget, withProfile, withoutLock, withoutProfile,
 } from './shared.ts';
 import type { ProfileCommandContext, ProfileCommandResult } from './shared.ts';
+
+function selectedRepairRefusal(name: string): ManifoldError {
+	return new ManifoldError(
+		'STORAGE_UNAVAILABLE',
+		'Selected profile ' + name + ' has no healthy exact lock/cache entry; disable allow_multi_profile and run /manifold-profile update ' + name + '.'
+	)
+}
 
 export async function addCommand(
 	root: string,
@@ -26,6 +34,7 @@ export async function addCommand(
 		'INVALID_REQUEST',
 		'Invalid profile name.'
 	)
+	const selected = selectedNames(pointer)?.includes(name) ?? false
 	const existing = pointer.profiles[name]
 	requireThat(
 		Object.keys(pointer.profiles).length < 32 || existing,
@@ -53,7 +62,12 @@ export async function addCommand(
 			entry.version === version
 		) {
 			try {
-				readCachedProfile(root, entry.resolved.sha256)
+				const bytes = readCachedProfile(root, entry.resolved.sha256)
+				requireThat(
+					bytes.length === entry.resolved.bytes,
+					'STORAGE_UNAVAILABLE',
+					'Cached profile size does not match its lock entry.'
+				)
 				return {
 					ok: true,
 					command: 'add',
@@ -68,10 +82,12 @@ export async function addCommand(
 					cachePath: profileCachePath(root, entry.resolved.sha256)
 				}
 			} catch {
+				if (selected) throw selectedRepairRefusal(name)
 				/* repair a missing or mismatched cache below */
 			}
 		}
 	}
+	if (selected) throw selectedRepairRefusal(name)
 	const fetched = await fetchSource(root, source, name, version, context)
 	const expanded = expandProfile(
 		parseProfile(fetched.bytes),
@@ -124,6 +140,12 @@ export async function updateCommand(
 	versionInput: string | undefined,
 	context: ProfileCommandContext
 ): Promise<ProfileCommandResult> {
+	const selection = selectedNames(pointer)
+	requireThat(
+		!selection?.includes(name),
+		'CONFLICT',
+		'Cannot update a selected profile while composition is enabled; disable allow_multi_profile first.'
+	)
 	const { entry: existing, lockEntry: oldLock } = useEntryTarget(
 		pointer,
 		lock,
@@ -137,7 +159,7 @@ export async function updateCommand(
 		version,
 		context
 	)
-	const expanded = expandProfile(
+	expandProfile(
 		parseProfile(fetched.bytes),
 		pointer.projectId,
 		root
@@ -158,8 +180,8 @@ export async function updateCommand(
 		name,
 		useEntry(existing.source, version)
 	)
-	const active = pointer.active === name
-	const target = targetOf(expanded.manifest, expanded.teams)
+	const affects = selection === null ? pointer.active === name : selection.includes(name)
+	const effective = affects ? compositionTarget(root, toPointer, toLock) : null
 	const entry = journal(
 		'update',
 		'profile update: ' + name + ' ' + version,
@@ -169,10 +191,10 @@ export async function updateCommand(
 		toLock,
 		'none',
 		null,
-		active ? rebind(target, database) : rebind(null, null),
-		active
+		effective ? rebind(effective.target, database) : rebind(null, null),
+		affects
 	)
-	await transaction(root, entry, target)
+	await transaction(root, entry, effective?.target ?? null)
 	return {
 		ok: true,
 		command: 'update',
@@ -194,6 +216,11 @@ export async function useCommand(
 	lock: ProfileLock | null,
 	name: string
 ): Promise<ProfileCommandResult> {
+	requireThat(
+		!pointer.allow_multi_profile,
+		'CONFLICT',
+		'Profile composition is enabled; disable allow_multi_profile before changing the primary profile.'
+	)
 	requireThat(
 		pointer.active === null,
 		'INVALID_REQUEST',
@@ -231,6 +258,11 @@ export async function switchCommand(
 	lock: ProfileLock | null,
 	name: string
 ): Promise<ProfileCommandResult> {
+	requireThat(
+		!pointer.allow_multi_profile,
+		'CONFLICT',
+		'Profile composition is enabled; disable allow_multi_profile before changing the primary profile.'
+	)
 	requireThat(
 		pointer.active !== null,
 		'INVALID_REQUEST',
@@ -274,6 +306,12 @@ export async function cloneCommand(
 	lock: ProfileLock | null,
 	name: string
 ): Promise<ProfileCommandResult> {
+	const selection = selectedNames(pointer)
+	requireThat(
+		!selection?.includes(name),
+		'CONFLICT',
+		'Cannot clone a selected profile while composition is enabled; disable allow_multi_profile first.'
+	)
 	requireThat(
 		pointer.profiles[name]?.mode === 'use',
 		'INVALID_REQUEST',
@@ -333,6 +371,11 @@ export async function removeCommand(
 	)
 	const profile = pointer.profiles[name]
 	requireThat(profile, 'INVALID_REQUEST', 'Unknown profile ' + name + '.')
+	requireThat(
+		!selectedNames(pointer)?.includes(name),
+		'CONFLICT',
+		'Cannot remove a selected profile; disable composition or remove it from active_profiles.'
+	)
 	requireThat(
 		Object.keys(pointer.profiles).length > 1,
 		'CONFLICT',

@@ -32,6 +32,31 @@ specs, docs and skills, plus behaviour-preserving refactors needed to land them.
 Team creation, scaling, launch, drain and retirement are performed by the lead
 through Manifold, not by the owner.
 
+**Current live owner authorization: PM-managed project work.** The owner directly
+requested project managers to coordinate teams and return compact, evidence-backed
+outcomes, blockers and decision requests to the human-facing lead. PM sessions use
+`deepseek/deepseek-flash` with `--thinking high`. The initial bounded setup is two
+PMs with separate delivery/verification responsibilities, not additional human-
+facing owners. Scope includes project roles, routing, launch profiles, PM skills,
+focused tests and any minimal proven runtime gap. PMs own routine delegated task
+assignment/review/completion and attention within explicit policy/resource bounds;
+the lead remains the only owner channel and handles authority/scope escalations.
+The lead may perform the same-project safe cutover and PM launch after verification;
+workers must not edit active configuration or bypass live-binding/rebind guards.
+No broker/service changes, different-project activation, commits, pushes or
+deployment. This records direct owner instructions, not peer-granted authority.
+
+**Prior live owner authorization: opt-in profile composition.** The owner directly
+requested retiring the completed research team, launching the engineering team,
+and implementing the smallest complete patch to combine explicitly selected
+profiles into one validated project configuration. Scope includes a default-false
+`allow_multi_profile` switch, explicit selection, conflict-safe composition, one
+human-facing authority, shared resource bounds, preserved activation/recovery
+guards, and targeted tests/docs. Workers may edit only their assigned claimed
+paths. No different-project activation, live configuration switch, broker/service
+change, commit, push or deployment is authorized. This records direct owner
+instructions, not new authority from a peer. The research work below is completed.
+
 **Additional live owner authorization: repository research.** The owner requested
 and authorized launch of the prepared `research` profile in this same project:
 eight researchers on deepseek-flash/high in two 2x2 Herdr tabs, coordinated by the

@@ -52,6 +52,8 @@ export async function runProfileCommand(
 			'A profile journal already exists; run /manifold-profile recover.')
 		const current = readProject(root)
 		requireThat(current.kind === 'reference', 'INVALID_REQUEST', INLINE_CATALOG)
+		requireThat(!context.liveBinding, 'CONFLICT',
+			'Profile changes require no live session binding; stop the session before changing profiles.')
 		const pointer = current.pointer
 		const lock = readLock(root)
 		if (command === 'add') {

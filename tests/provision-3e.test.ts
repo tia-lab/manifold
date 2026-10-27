@@ -63,6 +63,7 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker4', role: 'worker', team: 'main' },
     { id: 'worker5', role: 'worker', team: 'main' },
   );
+  f.manifest.humanFacingRole = 'lead';
   f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
 }
@@ -218,6 +219,20 @@ test('launching a created team provisions and records one team-scoped pane per u
   const recorded = rows[0].pane;
   assert.throws(() => store.database.run("UPDATE launches SET pane='w9:pX' WHERE id=?", rows[0].id));
   assert.equal(store.database.get('SELECT pane FROM launches WHERE id=?', rows[0].id)!.pane, recorded);
+});
+
+test('launch layout follows the policy humanFacingRole instead of the literal lead role', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new FakeLaunch();
+  f.manifest.humanFacingRole = 'worker';
+  f.save();
+  const store = f.open(launcher, panes), owner = store.bind('human', 'owner');
+  const result = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
+    requestId: 'create-policy-lead', template: 'pipeline', members: roster, reason: 'policy lead probe', launch: true })).result;
+  const byAgent = new Map(result.launches!.map(row => [row.agent, row]));
+  assert.equal(byAgent.get('worker1')!.name, launchName(result.team!.name, 'worker1', true));
+  assert.equal(byAgent.get('lead1')!.name, launchName(result.team!.name, 'lead1', false));
+  assert.deepEqual(panes.calls.map(call => call.label).sort(), ['lead', 'team-' + result.team!.name].sort());
+  assert.equal(panes.calls.filter(call => call.label === 'lead').length, 1);
 });
 
 test('a profile that pins a pane never provisions and keeps the 3c launch path', t => {

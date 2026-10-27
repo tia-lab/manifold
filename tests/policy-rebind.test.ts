@@ -228,3 +228,43 @@ test('rebind audit is append-only and retained', t => {
   assert.throws(() => mutate(f.root, 'DELETE FROM policy_rebinds'), /retained policy rebind audit/);
   assert.equal(rows(f.root, 'SELECT * FROM policy_rebinds').length, 1);
 });
+
+test('rebind is not blocked by a pending reserved control assignment notice', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.create', requestId: 'team', template: 'pipeline',
+    members: [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }], reason: 'probe',
+  })).result.team!;
+  const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'task', feature: 'f', kind: 'implement', body: 'work',
+  })).result.task!;
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'assign', requestId: 'assign', task: task.id, team: team.id, goal: 'work', acceptance: 'evidence',
+  })).result.assignment!;
+  // Closing work whose session died leaves the assignment notice unread forever.
+  store.execute(owner, { op: 'fail', requestId: 'cancelled', assignment: assignment.id,
+    outcome: 'cancelled', reason: 'worker session ended; artifacts preserved' });
+  store.release(owner); store.close();
+  const control = () => Number(rows(f.root,
+    "SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender='control'")[0].n);
+  assert.equal(control(), 1);
+  addAgent(f);
+  assert.equal(rebind(f.root, 'control notices are not peer parties').changed, true);
+  assert.equal(control(), 1);
+  assert.equal(policyOf(f.root), loadActiveConfiguration(f.root).policyDigest);
+});
+
+test('rebind still refuses unprocessed peer mail addressed to a removed agent', t => {
+  const f = orgFixture(t);
+  f.manifest.agents.push({ id: 'extra', role: 'worker', team: 'main' });
+  f.save();
+  const store = f.open(), owner = store.bind('human', 'sender');
+  store.execute(owner, { op: 'send', requestId: 'peer', to: 'extra', conversationId: 'c', body: 'PENDING_PEER' });
+  const old = policyOf(f.root);
+  store.release(owner); store.close();
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'extra');
+  f.save();
+  assert.throws(() => rebind(f.root, 'removed mail recipient'),
+    (error: any) => error.code === 'CONFLICT' && /removed agent extra/.test(error.message));
+  assert.equal(policyOf(f.root), old);
+});

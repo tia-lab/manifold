@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { StatementSync, SQLInputValue } from 'node:sqlite';
 import { ManifoldError, requireThat, safeError } from '../errors.ts';
-import { digest, projectRoot, safePath, validatePolicy } from '../policy.ts';
+import { CONTROL_SENDER, digest, projectRoot, safePath, validatePolicy } from '../policy.ts';
 import {
   resolveTemplates, teamsBlueprintDigest, validateTeamsBlueprint, validateTeamsBlueprintPolicy,
 } from '../teams-blueprint.ts';
@@ -265,7 +265,11 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
             'Policy rebind would leave retained task kind ' + task.kind + ' unaccepted by its template.');
         }
       }
-      const endpoints = database.prepare('SELECT DISTINCT agent FROM (SELECT sender AS agent FROM messages WHERE processed_at IS NULL UNION SELECT recipient AS agent FROM messages WHERE processed_at IS NULL) ORDER BY agent').all() as Array<{ agent: string }>;
+      // System control notices are addressed to an assignee and are derivable from assignment
+      // state, so the reserved non-agent sender is not a peer party that a rebind can strand.
+      const endpoints = database.prepare(`SELECT DISTINCT agent FROM (
+        SELECT sender AS agent FROM messages WHERE processed_at IS NULL AND sender<>?
+        UNION SELECT recipient AS agent FROM messages WHERE processed_at IS NULL) ORDER BY agent`).all(CONTROL_SENDER) as Array<{ agent: string }>;
       for (const endpoint of endpoints)
         requireThat(manifest.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
           'Policy rebind would strand unprocessed mail for removed agent ' + endpoint.agent + '.');

@@ -47,7 +47,8 @@ export class OrgCore {
     this.teamsBlueprint = teamsBlueprint
     this.hash = hash
     this.launchService = new LaunchService({
-      database, root, teamsBlueprint, launcher, paneProvider, launchEnv, parse: (schema, value) => this.parse(schema, value),
+      database, root, humanFacingRole: policy.humanFacingRole, teamsBlueprint, launcher, paneProvider, launchEnv,
+      parse: (schema, value) => this.parse(schema, value),
       team: (id) => this.team(id), requireCreate: (actor, template) => this.requireCreate(actor, template),
       requireScale: (actor) => this.requireScale(actor), isOwner: (actor) => this.isOwner(actor),
       history: (team, event, detail, actor, request) => this.history(team, event, detail, actor, request),

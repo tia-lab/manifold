@@ -14,6 +14,7 @@ most permissive text. Project adoption cannot override its existing safety rules
 | [runtime.md](runtime.md) | Proposed v1 data, tool, asynchronous delivery and recovery contract |
 | [architecture.md](../docs/architecture.md) | Component boundaries, deployment and repository organization |
 | [acceptance.md](acceptance.md) | Requirement ledger, observable probes and incremental delivery |
+| [profile-composition.md](profile-composition.md) | Opt-in profile selection, merge/conflict rules, primary-global budgets and command guards |
 | [engineering.md](engineering.md) | Zod/types, semantic modules, size and performance |
 | [structure.md](structure.md) | Full repository layout, including staged additions |
 | [communication.md](communication.md) | Frozen first-slice schemas, limits and recovery |

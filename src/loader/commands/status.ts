@@ -12,7 +12,7 @@ import type { OperatorLock } from '../lock.ts';
 import { trackedModeWarning } from '../paths.ts';
 import { readJournal } from './journal.ts';
 import type { Journal } from './journal.ts';
-import { parseProfile } from './shared.ts';
+import { compositionTarget, parseProfile } from './shared.ts';
 import type { PointerEntry, ProfileCommandResult } from './shared.ts';
 import { clonePath, readClone, readDbMetadata, readLock, readProject } from './state.ts';
 import type { DbMetadata } from './state.ts';
@@ -220,6 +220,8 @@ export function statusCommand(
 			mode: 'inline',
 			projectId: project.profile.projectId,
 			active: null,
+			allowMultiProfile: false,
+			activeProfiles: [],
 			profiles: {},
 			...(inline.policyDigest !== undefined
 				? { policyDigest: inline.policyDigest }
@@ -249,20 +251,42 @@ export function statusCommand(
 			'INVALID_REQUEST',
 			'Unknown profile ' + name + '.'
 		)
-	const selected =
+	const selectedEntries =
 		name === undefined
 			? Object.entries(pointer.profiles)
 			: [[name, pointer.profiles[name]] as const]
 	const profiles: Record<string, ProfileStatus> = {}
-	for (const [id, entry] of selected)
+	for (const [id, entry] of selectedEntries)
 		profiles[id] = profileStatus(root, pointer.projectId, id, entry, lock)
 	const activeStatus = pointer.active ? profiles[pointer.active] : undefined
+	const multi = pointer.allow_multi_profile
+	let effective: {
+		policyDigest?: string
+		blueprintDigest?: string
+		error?: string
+	} = {}
+	if (multi) {
+		try {
+			const composed = compositionTarget(root, pointer, lock)
+			effective = {
+				policyDigest: composed.target.policyDigest,
+				blueprintDigest: composed.target.blueprintDigest
+			}
+		} catch (error) {
+			effective = { error: safeError(error).code }
+		}
+	}
+	const activeSelection = multi
+		? pointer.active_profiles ?? []
+		: pointer.active
+			? [pointer.active]
+			: []
 	const warnings = modeWarnings([
 		join(root, '.pi/manifold/project.json'),
 		join(root, '.pi/manifold/lock.json'),
-		...(pointer.active && pointer.profiles[pointer.active]?.mode === 'clone'
-			? [join(root, '.pi/manifold/profiles/' + pointer.active + '.json')]
-			: [])
+		...activeSelection
+			.filter((id) => pointer.profiles[id]?.mode === 'clone')
+			.map((id) => join(root, '.pi/manifold/profiles/' + id + '.json'))
 	])
 	return {
 		ok: true,
@@ -270,13 +294,22 @@ export function statusCommand(
 		mode: 'profile',
 		projectId: pointer.projectId,
 		active: pointer.active,
+		allowMultiProfile: multi,
+		activeProfiles: activeSelection,
 		profiles,
+		...(multi && effective.policyDigest !== undefined
+			? { policyDigest: effective.policyDigest }
+			: {}),
+		...(multi && effective.blueprintDigest !== undefined
+			? { blueprintDigest: effective.blueprintDigest }
+			: {}),
+		...(multi && effective.error ? { compositionError: effective.error } : {}),
 		db: dbStatus(
 			root,
 			metadata,
 			pointer.projectId,
-			activeStatus?.policyDigest,
-			activeStatus?.blueprintDigest
+			multi ? effective.policyDigest : activeStatus?.policyDigest,
+			multi ? effective.blueprintDigest : activeStatus?.blueprintDigest
 		),
 		...runtimeStatus(journal, operator, cache),
 		trackedModeWarnings: warnings

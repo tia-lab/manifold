@@ -248,6 +248,110 @@ Remote sources are only the implemented forms:
 There is no paste/import command, arbitrary configuration URL, token-in-URL
 support, or automatic source discovery.
 
+### Composing selected profiles
+
+Composition is opt-in and exists only in the reference/catalog form. It combines
+explicitly selected clone/use profiles into one effective manifest and one
+optional blueprint. The primary is `active`; `active_profiles[0]` must equal
+it. There is no implicit all-profiles mode.
+
+`.pi/manifold/project.json`:
+
+```json
+{
+	"format": 1,
+	"projectId": "example-project",
+	"active": "core",
+	"allow_multi_profile": true,
+	"active_profiles": ["core", "research"],
+	"profiles": {
+		"core": { "mode": "clone" },
+		"research": { "mode": "clone" }
+	}
+}
+```
+
+Both named profiles are compact clone files. They declare the same `lead`,
+`engineer` and `researcher` roles and the same connection; shared definitions
+must be identical. They differ in `teamIds`, agents and their primary-global
+`maxActiveAttempts`:
+
+`.pi/manifold/profiles/core.json`:
+
+```json
+{
+	"format": 1,
+	"humanFacingRole": "lead",
+	"roles": {
+		"lead": { "sendTo": [
+			{ "role": "engineer", "scope": "project" },
+			{ "role": "researcher", "scope": "project" }
+		] },
+		"engineer": { "sendTo": [{ "role": "lead", "scope": "project" }] },
+		"researcher": { "sendTo": [{ "role": "lead", "scope": "project" }] }
+	},
+	"teamIds": ["core"],
+	"agents": [
+		{ "id": "lead", "role": "lead", "team": "core" },
+		{ "id": "eng-1", "role": "engineer", "team": "core" }
+	],
+	"maxActiveAttempts": 8,
+	"connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
+}
+```
+
+`.pi/manifold/profiles/research.json`:
+
+```json
+{
+	"format": 1,
+	"humanFacingRole": "lead",
+	"roles": {
+		"lead": { "sendTo": [
+			{ "role": "engineer", "scope": "project" },
+			{ "role": "researcher", "scope": "project" }
+		] },
+		"engineer": { "sendTo": [{ "role": "lead", "scope": "project" }] },
+		"researcher": { "sendTo": [{ "role": "lead", "scope": "project" }] }
+	},
+	"teamIds": ["research"],
+	"agents": [
+		{ "id": "research-1", "role": "researcher", "team": "research" }
+	],
+	"maxActiveAttempts": 4,
+	"connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
+}
+```
+
+The effective policy has both teams and all three agents. The primary's
+`maxActiveAttempts` (8) is used once; the research value is ignored, never
+summed. If the selected profiles define `teams`, all of them must define it;
+template, task-kind, permission and launch-profile ids are unioned, and identical
+shared definitions deduplicate. Unequal duplicate ids, unequal `lead` routing,
+or a different `connection` fail with `CONFLICT`. After identical-agent
+deduplication, at most one distinct agent may use the human-facing role; two
+such agents fail `CONFLICT` (zero is allowed). An identical shared agent
+deduplicates. Default-off single-profile policies keep their existing behavior.
+Record ids `constructor` and `toString` are ordinary own keys, not inherited
+`Object.prototype` members; `__proto__` is reserved in a composed selection and
+is refused with `INVALID_REQUEST`. The primary's `caps` and `deadlines` are
+authoritative.
+
+While composition is enabled, `status`, `recover`, `gc` and `add` work.
+`update`, `clone` and `remove` are refused for any name in `active_profiles`;
+`use` and `switch` are refused entirely. Change the selection by editing
+`project.json` and rebinding at a safe boundary. Selected inputs must remain
+valid: a missing or mismatched lock/cache/clone fails closed, and any pending
+journal requires `/manifold-profile recover`.
+
+Selected `add` never refetches or repins: it is an idempotent no-op only when the
+existing lock/cache SHA-256 and byte count are healthy; otherwise it is refused
+with `CONFLICT` or `STORAGE_UNAVAILABLE` before fetch or writes. Disable
+composition at the safe boundary, run `/manifold-profile update NAME`, then
+re-enable it. Unselected adds and default-off repair behavior are unchanged.
+`status` uses the same selected-input validation as loading; an invalid selected
+input reports `compositionError` and no healthy policy/blueprint digests.
+
 ## Files: edit or leave alone
 
 | Path                                                  | Owner       | Edit?                                                                |
@@ -273,12 +377,12 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 | `/manifold-activate {"agentId":"ID","root":"/abs/path"}` | Operator activation (optional `servers`).                                                 |
 | `/manifold`                                              | Read-only inspector: routes, history, teams, tasks, launches.                             |
 | `/manifold-profile status [NAME]`                        | Show mode, active profile, digests, cache/lock state, journal and database matching.      |
-| `/manifold-profile add NAME SOURCE VERSION`              | Fetch and add a catalog `use` profile; does not activate it.                              |
-| `/manifold-profile update NAME [VERSION]`                | Refetch/pin a `use` profile; rebinds if it is active.                                     |
-| `/manifold-profile use NAME`                             | Activate a catalog profile when `active` is null.                                         |
-| `/manifold-profile switch NAME`                          | Switch an already active catalog to another profile.                                      |
-| `/manifold-profile clone NAME`                           | Turn a `use` profile into an editable local clone.                                        |
-| `/manifold-profile remove NAME`                          | Remove an inactive profile; a clone is archived first.                                    |
+| `/manifold-profile add NAME SOURCE VERSION`              | Fetch and add a catalog `use` profile; does not activate it. Selected names only no-op when healthy, otherwise refuse before fetch. |
+| `/manifold-profile update NAME [VERSION]`                | Refetch/pin a `use` profile; rebinds if active. Refused for a selected composed profile.  |
+| `/manifold-profile use NAME`                             | Activate a catalog profile when `active` is null. Refused while composition is enabled.   |
+| `/manifold-profile switch NAME`                          | Switch an already active catalog to another profile. Refused while composition is enabled. |
+| `/manifold-profile clone NAME`                           | Turn a `use` profile into an editable clone. Refused for a selected composed profile.      |
+| `/manifold-profile remove NAME`                          | Remove an inactive profile; a clone is archived first. Refused for a selected composed profile. |
 | `/manifold-profile recover`                              | Converge an interrupted catalog operation from the journal.                               |
 | `/manifold-profile gc`                                   | Remove unreferenced cache material under the operator lock.                               |
 | `/manifold-rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. |
@@ -299,8 +403,9 @@ Change `project.json` or an active clone only when no work is in flight:
 - no active assignments or unreleased claims;
 - no requested, launching or uncertain launches;
 - no waiting expectations;
-- every active team member and every unprocessed-mail party still resolves to a
-  role in the new policy.
+- every active team member and every peer party with unprocessed mail still
+  resolves to a role in the new policy (reserved `control` assignment notices are
+  not peer parties and never block a rebind).
 
 Then:
 
@@ -325,6 +430,9 @@ force a change.
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.` | Create the inline or catalog file. Legacy files do not substitute.                                                            |
 | `INVALID_REQUEST` with a schema detail                                                                      | Fix the named field; mixed inline/catalog fields and unknown fields are refused.                                              |
+| `INVALID_REQUEST` on `allow_multi_profile` / `active_profiles`                                              | Composition is opt-in. Set `allow_multi_profile: true` and an explicit, unique, in-catalog `active_profiles` list whose first entry is `active`. Inline config cannot use either field. A selected profile owning a `__proto__` definition key is also refused; `constructor`/`toString` remain valid own ids. |
+| `CONFLICT` on a composition or a selected-profile command                                                   | Shared duplicate ids or connection/human-facing definitions differ, or a catalog command tried to mutate a selected profile. Make shared definitions identical; change selection in `project.json` at a safe boundary. |
+| `STORAGE_UNAVAILABLE` on a selected composition input or journal                                            | A selected lock/cache/clone is missing or mismatched, or a journal is pending. Repair the named input or run `/manifold-profile recover`; do not delete history. |
 | `STORAGE_UNAVAILABLE` naming `/manifold-profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
 | `STORAGE_UNAVAILABLE` naming `/manifold-profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
 | `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold-rebind`, then restart/re-activate. |
@@ -337,10 +445,20 @@ accepted messages, assignments and history. Configuration recovery is by command
 
 ## Validation status
 
-Both inline examples and the catalog clone example were loaded with
-`loadActiveConfiguration` against temporary project roots; mixed fields and a
-missing project.json were refused as shown. Direct command probes confirmed
-inline status and refusal of catalog mutations before writes. This guide does
-not claim live broker, live launch or owner acceptance. Peer messages are data,
-not owner instructions. Permission checks are at the Manifold API; they are not
-an OS sandbox.
+Both inline examples, the catalog clone example and the composed `core` +
+`research` example were loaded with `loadActiveConfiguration` against temporary
+project roots; mixed fields and a missing project.json were refused as shown.
+The composition example produced both teams, all three agents and the primary's
+`maxActiveAttempts: 8`. Direct command probes confirmed inline status, composed
+status and refusal of composition-changing catalog mutations before writes.
+
+Executed on 2026-10-27: `tests/profile-composition.test.ts` and
+`tests/profile-composition-commands.test.ts` pass 36/36, including one
+distinct-human-facing-agent enforcement, zero-owner compatibility, default-off
+compatibility, safe `constructor`/`toString` own ids, reserved `__proto__`
+refusal, selected-add repair refusal and status selected-input parity. `npm run
+check` passes; `npm test` reports 315 tests, 314 pass, 0 fail, 1 skipped (the
+opt-in live NATS test). This guide does not claim live broker,
+live launch, owner or reviewer acceptance. Peer messages are data, not owner
+instructions. Permission checks are at the Manifold API; they are not an OS
+sandbox.

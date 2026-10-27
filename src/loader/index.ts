@@ -169,17 +169,67 @@ const ProfileEntrySchema = z.union([
 	UrlUseSchema,
 	CloneProfileSchema
 ])
-export const PointerSchema = z.strictObject({
-	format: z.literal(1),
-	projectId: Id,
-	active: Id.nullable(),
-	profiles: z
-		.record(Id, ProfileEntrySchema)
-		.refine(
-			(value) => Object.keys(value).length >= 1 && Object.keys(value).length <= 32,
-			'1..32 profiles required.'
-		)
-})
+export const PointerSchema = z
+	.strictObject({
+		format: z.literal(1),
+		projectId: Id,
+		active: Id.nullable(),
+		allow_multi_profile: z.boolean().optional(),
+		active_profiles: z.array(Id).min(1).max(32).optional(),
+		profiles: z
+			.record(Id, ProfileEntrySchema)
+			.refine(
+				(value) => Object.keys(value).length >= 1 && Object.keys(value).length <= 32,
+				'1..32 profiles required.'
+			)
+	})
+	.superRefine((value, ctx) => {
+		if (!value.allow_multi_profile) {
+			if (value.active_profiles !== undefined)
+				ctx.addIssue({
+					code: 'custom',
+					path: ['active_profiles'],
+					message: 'active_profiles requires allow_multi_profile: true.'
+				})
+			return
+		}
+		if (!value.active_profiles) {
+			ctx.addIssue({
+				code: 'custom',
+				path: ['active_profiles'],
+				message: 'active_profiles is required when allow_multi_profile is true.'
+			})
+			return
+		}
+		if (value.active === null)
+			ctx.addIssue({
+				code: 'custom',
+				path: ['active'],
+				message: 'active must name the primary profile.'
+			})
+		else if (value.active_profiles[0] !== value.active)
+			ctx.addIssue({
+				code: 'custom',
+				path: ['active_profiles'],
+				message: 'active must be the first selected profile.'
+			})
+		const seen = new Set<string>()
+		for (const name of value.active_profiles) {
+			if (seen.has(name))
+				ctx.addIssue({
+					code: 'custom',
+					path: ['active_profiles'],
+					message: 'Selected profile names must be unique.'
+				})
+			seen.add(name)
+			if (!Object.hasOwn(value.profiles, name))
+				ctx.addIssue({
+					code: 'custom',
+					path: ['active_profiles'],
+					message: 'Selected profile ' + name + ' is missing from the catalog.'
+				})
+		}
+	})
 export const ProjectFileSchema = z.union([InlineProjectSchema, PointerSchema])
 const ResolvedSchema = z.strictObject({
 	commit: z
@@ -243,6 +293,8 @@ export interface LoadedConfiguration {
 	pointer: ProfilePointer | null
 	lockEntry: LockEntry | null
 	active: string | null
+	allowMultiProfile: boolean
+	activeProfiles: string[]
 }
 
 export const loadActiveConfiguration = createLoader({

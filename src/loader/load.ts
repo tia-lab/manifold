@@ -4,18 +4,18 @@ import { digest, projectRoot } from '../policy.ts';
 import { teamsBlueprintDigest } from '../teams-blueprint.ts';
 import type { InlineProject } from '../types/profile.ts';
 import type { ErrorCode } from '../types/protocol.ts';
-import { PROFILE_LIMIT_BYTES, readCachedProfile, sha256Hex } from './cache.ts';
+import { sha256Hex } from './cache.ts';
+import { composeExpanded, compositionSourceDigest, selectedNames } from './compose.ts';
 import { expandProfile } from './expand.ts';
 import type {
   JsonValue, LoadedConfiguration, LoaderSchemas, LockEntry, ProfileLock, ProfilePointer, ProjectFile,
 } from './index.ts';
 import { readOptionalRegularFile } from './paths.ts';
-import { validateProfile } from './schema.ts';
+import { assertSelectedLockConsistency, assertUseEntry, readSelected } from './selected.ts';
 
 const POINTER_PATH = '.pi/manifold/project.json';
 const LOCK_PATH = '.pi/manifold/lock.json';
 const JOURNAL_PATH = '.pi/manifold/journal.json';
-const CLONE_DIR = '.pi/manifold/profiles';
 const POINTER_LIMIT = 64 * 1024;
 const LOCK_LIMIT = 128 * 1024;
 const JOURNAL_LIMIT = 512 * 1024;
@@ -77,37 +77,15 @@ function readJournalState(root: string): { present: boolean; affectsActive: bool
   const journal = value as Record<string, JsonValue>;
   requireThat(journal.format === 1 && typeof journal.affectsActive === 'boolean',
     'STORAGE_UNAVAILABLE', 'Invalid profile journal.');
-  if (journal.affectsActive) {
-    throw new ManifoldError('STORAGE_UNAVAILABLE',
-      'Interrupted profile operation affects the active profile; run /manifold-profile recover.');
-  }
-  return { present: true, affectsActive: false };
-}
-
-function readCloneProfile(root: string, name: string): Buffer {
-  const bytes = readOptionalRegularFile(root, CLONE_DIR + '/' + name + '.json',
-    PROFILE_LIMIT_BYTES);
-  requireThat(bytes, 'STORAGE_UNAVAILABLE',
-    'Clone profile is missing; restore it or switch profiles.');
-  return bytes;
-}
-
-function assertUseEntry(name: string,
-  entry: Extract<ProfilePointer['profiles'][string], { mode: 'use' }>,
-  lockEntry: LockEntry | undefined): void {
-  requireThat(lockEntry, 'STORAGE_UNAVAILABLE',
-    'Profile lock entry is missing for ' + name + '; run /manifold-profile update ' + name + '.');
-  requireThat(lockEntry.source.kind === entry.source.kind &&
-    lockEntry.source.url === entry.source.url && lockEntry.version === entry.version,
-    'STORAGE_UNAVAILABLE',
-    'Profile pointer and lock disagree for ' + name + '; run /manifold-profile update ' + name + '.');
-  requireThat(entry.source.kind === 'git'
-    ? lockEntry.resolved.commit !== null : lockEntry.resolved.commit === null,
-    'STORAGE_UNAVAILABLE', 'Profile lock commit does not match source kind for ' + name + '.');
+  return { present: true, affectsActive: journal.affectsActive };
 }
 
 function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null,
-  active: string, allowInactiveInconsistency: boolean): void {
+  active: string, allowInactiveInconsistency: boolean, selected: string[] | null): void {
+  if (selected !== null) {
+    assertSelectedLockConsistency(pointer, lock, selected);
+    return;
+  }
   const lockProfiles = lock?.profiles ?? {};
   if (allowInactiveInconsistency) {
     const entry = Object.hasOwn(pointer.profiles, active) ? pointer.profiles[active] : undefined;
@@ -137,12 +115,11 @@ function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null
   }
 }
 
-function expandBytes(root: string, pointer: ProfilePointer, active: string, bytes: Buffer,
-  sourceDigest: string, lockEntry: LockEntry | null): LoadedConfiguration {
-  const profile = validateProfile(parseJson(bytes, 'INVALID_REQUEST', 'Compact profile'));
-  const expanded = expandProfile(profile, pointer.projectId, root);
+function configuration(expanded: ReturnType<typeof expandProfile>, sourceDigest: string,
+  pointer: ProfilePointer | null, lockEntry: LockEntry | null, active: string | null,
+  allowMultiProfile: boolean, activeProfiles: string[]): LoadedConfiguration {
   return {
-    mode: 'profile',
+    mode: pointer ? 'profile' : 'inline',
     manifest: expanded.manifest,
     teams: expanded.teams,
     policyDigest: digest(expanded.manifest),
@@ -151,6 +128,8 @@ function expandBytes(root: string, pointer: ProfilePointer, active: string, byte
     pointer,
     lockEntry,
     active,
+    allowMultiProfile,
+    activeProfiles,
   };
 }
 
@@ -161,36 +140,28 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
     throw new ManifoldError('INVALID_REQUEST',
       'No active profile; run /manifold-profile use NAME.');
   }
-  const entry = Object.hasOwn(pointer.profiles, active) ? pointer.profiles[active] : undefined;
-  requireThat(entry, 'STORAGE_UNAVAILABLE', 'Active profile ' + active + ' is missing from the pointer.');
+  const selected = selectedNames(pointer);
+  const names = selected ?? [active];
   const lock = readLock(root, schemas);
-  assertLockConsistency(pointer, lock, active, allowInactiveInconsistency);
-  if (entry.mode === 'clone') {
-    const bytes = readCloneProfile(root, active);
-    return expandBytes(root, pointer, active, bytes, sha256Hex(bytes), null);
+  assertLockConsistency(pointer, lock, active, allowInactiveInconsistency, selected);
+  const inputs = names.map(name => readSelected(root, pointer, lock, name, selected !== null));
+  if (selected === null) {
+    const only = inputs[0];
+    return configuration(only.expanded, only.sourceDigest, pointer, only.lockEntry, active, false, names);
   }
-  const lockEntry = lock && Object.hasOwn(lock.profiles, active) ? lock.profiles[active] : undefined;
-  requireThat(lockEntry, 'STORAGE_UNAVAILABLE',
-    'Profile lock entry is missing for ' + active + '; run /manifold-profile update ' + active + '.');
-  const bytes = readCachedProfile(root, lockEntry.resolved.sha256);
-  requireThat(bytes.length === lockEntry.resolved.bytes, 'STORAGE_UNAVAILABLE',
-    'Profile cache size mismatch; run /manifold-profile update.');
-  return expandBytes(root, pointer, active, bytes, lockEntry.resolved.sha256, lockEntry);
+  const expanded = composeExpanded(inputs.map(input => ({
+    name: input.name,
+    sourceDigest: input.sourceDigest,
+    manifest: input.expanded.manifest,
+    teams: input.expanded.teams,
+  })), root);
+  return configuration(expanded, compositionSourceDigest(inputs), pointer,
+    inputs[0].lockEntry, active, true, names);
 }
 
 function loadInline(root: string, profile: InlineProject, bytes: Buffer): LoadedConfiguration {
   const expanded = expandProfile(profile, profile.projectId, root);
-  return {
-    mode: 'inline',
-    manifest: expanded.manifest,
-    teams: expanded.teams,
-    policyDigest: digest(expanded.manifest),
-    blueprintDigest: teamsBlueprintDigest(expanded.teams),
-    sourceDigest: sha256Hex(bytes),
-    pointer: null,
-    lockEntry: null,
-    active: null,
-  };
+  return configuration(expanded, sha256Hex(bytes), null, null, null, false, []);
 }
 
 export function createLoader(schemas: LoaderSchemas): (rootInput: string) => LoadedConfiguration {
@@ -201,6 +172,10 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
     requireThat(project, 'STORAGE_UNAVAILABLE',
       '.pi/manifold/project.json is required; provide an inline profile or profile catalog.');
     if ('profiles' in project.value) {
+      if (journal.present && (journal.affectsActive || project.value.allow_multi_profile)) {
+        throw new ManifoldError('STORAGE_UNAVAILABLE',
+          'Interrupted profile operation affects the active profile; run /manifold-profile recover.');
+      }
       return loadProfile(root, project.value, schemas, journal.present);
     }
     requireThat(!journal.present, 'STORAGE_UNAVAILABLE',

@@ -32,6 +32,7 @@ manifold/
     engineering.md                  Zod/types/size/performance
     structure.md                    this complete layout
     acceptance.md                   sole requirement/evidence ledger
+    profile-composition.md          opt-in profile-composition contract and acceptance sidecar
   docs/
     architecture.md                 composition/source-of-truth boundaries
     layer2-organization.md          layer-2 design rationale (3a-3d implemented; live launch/timing pending)
@@ -56,6 +57,7 @@ manifold/
       index.ts                      strict project.json/pointer+lock schemas and public loader contract
       load.ts                       offline inline/catalog loading, journal and digest guards
       schema.ts                     compact-profile validation
+      compose.ts                    explicit multi-profile selection/merge/conflict composition
       expand.ts                     compact profile -> Manifest + optional TeamsBlueprint
       cache.ts                      content-addressed profile cache, checksums and capacity
       paths.ts                      safe regular-file reads, private dirs, atomic writes
@@ -114,6 +116,8 @@ manifold/
     helpers.ts                      test-owned temporary project fixtures
     concurrency.test.ts             separate storage-process contention
     profile-load.test.ts            inline/catalog loading, lock, cache and journal guards
+    profile-composition.test.ts     composition selection, merge, conflict, budget and recovery guards
+    profile-composition-commands.test.ts composition command guards before effects
     profile-commands.test.ts        profile catalog, clone, journal, gc and rebind commands
     profile-cache.test.ts           cache/path safety, checksums, atomic writes and modes
     profile-journal.test.ts         catalog transaction/recovery paths

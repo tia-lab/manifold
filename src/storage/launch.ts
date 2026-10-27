@@ -18,6 +18,7 @@ type LaunchPage = Extract<Request, { op: 'org.launches' }>;
 export interface LaunchEnvironment {
   database: Database;
   root: string;
+  humanFacingRole: string;
   teamsBlueprint: TeamsBlueprint | undefined;
   parse<T>(schema: ZodType<T>, value: unknown): T;
   team(id: string): Team;
@@ -51,28 +52,29 @@ const MAX_LAUNCH_NAME = 32;
 // Herdr agent names are 1..32 lowercase letters/digits/-/_ and must start with a
 // lowercase letter. Team scope is carried by a digest suffix because the full
 // team id and agent id together exceed that bound.
-export function launchName(team: string, agent: string, lead: boolean): string {
+export function launchName(team: string, agent: string, humanFacing: boolean): string {
   const clean = (value: string) => value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^[^a-z]+/, '').slice(0, 20);
   const teamPart = clean(team) || 'team';
   const agentPart = clean(agent) || 'agent';
-  const full = lead ? 'lead-' + agentPart : 'team-' + teamPart + '-' + agentPart;
+  const full = humanFacing ? 'lead-' + agentPart : 'team-' + teamPart + '-' + agentPart;
   if (full.length <= MAX_LAUNCH_NAME) return full;
-  const tag = digest({ team, agent, lead }).slice(0, 8);
-  const prefix = lead ? 'lead-' : 'team-';
-  const body = lead ? agentPart : teamPart + '-' + agentPart;
+  const tag = digest({ team, agent, humanFacing }).slice(0, 8);
+  const prefix = humanFacing ? 'lead-' : 'team-';
+  const body = humanFacing ? agentPart : teamPart + '-' + agentPart;
   return prefix + body.slice(0, MAX_LAUNCH_NAME - prefix.length - tag.length - 1) + '-' + tag;
 }
-const isLead = (role: string | undefined): boolean => role === 'lead';
-// A lead gets its own tab series; teammates share team-<meaningful name>. A profile hint wins.
-const tabLabel = (teamName: string, role: string | undefined, profile: LaunchProfile): string =>
-  profile.tab ?? (isLead(role) ? 'lead' : 'team-' + teamName);
+// The human-facing member gets its own tab series; teammates share team-<meaningful name>.
+// A profile hint wins.
+const tabLabel = (teamName: string, humanFacing: boolean, profile: LaunchProfile): string =>
+  profile.tab ?? (humanFacing ? 'lead' : 'team-' + teamName);
 interface TabPage { page: number; total: number; first: boolean }
 interface PageRelabel { total: number; tabs: string[]; base: string }
 
 export class LaunchService {
   private readonly env: LaunchEnvironment;
   constructor(env: LaunchEnvironment) { this.env = env; }
+  private isHumanFacing(role: string | undefined): boolean { return role === this.env.humanFacingRole; }
   private row(id: string): Launch {
     const row = this.env.database.get('SELECT * FROM launches WHERE id=?', id) as Record<string, unknown> | undefined;
     requireThat(row, 'INVALID_REQUEST', 'Unknown launch.');
@@ -123,7 +125,7 @@ export class LaunchService {
       const now = Date.now();
       this.env.database.run(`INSERT INTO launches(id,intent,team,agent,purpose,profile,name,pane,state,requested_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)`, randomUUID(), intent, team.id, member.agent, purpose, profileId,
-        launchName(team.name, member.agent, isLead(member.role)), profile.pane ?? '', 'requested', now, now);
+        launchName(team.name, member.agent, this.isHumanFacing(member.role)), profile.pane ?? '', 'requested', now, now);
     }
     return this.rows(intent);
   }
@@ -137,7 +139,7 @@ export class LaunchService {
     let provision: PaneProvision;
     try {
       const team = this.env.team(row.team);
-      const base = tabLabel(team.name, this.role(row.team, row.agent), profile);
+      const base = tabLabel(team.name, this.isHumanFacing(this.role(row.team, row.agent)), profile);
       const label = page && page.total > 1 ? base + '-' + (page.page + 1) + '-of-' + page.total : base;
       provision = this.env.paneProvider.provide(row.team, label,
         { newTab: profile.newTab || Boolean(page && page.page > 0 && page.first),
@@ -269,13 +271,13 @@ export class LaunchService {
       this.env.database.run('UPDATE teams SET state=? WHERE id=?', 'active', team.id);
     }
   }
-  // Existing non-lead panes decide the next page when a team is scaled. The
-  // existing tabs must be relabelled so every page carries the same x-of-y total.
+  // Existing non-human-facing panes decide the next page when a team is scaled.
+  // The existing tabs must be relabelled so every page carries the same x-of-y total.
   private openWorkerPanes(team: string): Array<{ agent: string; tab: string }> {
     const rows = this.env.database.all(
       'SELECT agent,tab FROM provisioned_panes WHERE team=? AND closed_at IS NULL ORDER BY created_at,rowid', team) as
       Array<{ agent: string; tab: string }>;
-    return rows.filter(row => this.role(team, String(row.agent)) !== 'lead');
+    return rows.filter(row => !this.isHumanFacing(this.role(team, String(row.agent))));
   }
   private relabelPages(plan: PageRelabel): void {
     plan.tabs.forEach((tab, index) => this.env.paneProvider.renameTab(tab,
@@ -292,7 +294,7 @@ export class LaunchService {
       const existing = this.openWorkerPanes(teamId);
       const pending = result.launches.filter(launch => launch.team === teamId &&
         this.row(launch.id).state === 'requested');
-      const pendingWorkers = pending.filter(row => this.role(teamId, row.agent) !== 'lead');
+      const pendingWorkers = pending.filter(row => !this.isHumanFacing(this.role(teamId, row.agent)));
       const total = Math.max(1, Math.ceil((existing.length + pendingWorkers.length) / 4));
       pendingWorkers.forEach((row, index) => {
         const position = existing.length + index;
@@ -300,7 +302,7 @@ export class LaunchService {
       });
       const profile = this.env.teamsBlueprint?.launchProfiles?.[pendingWorkers[0]?.profile ?? ''];
       if (total > 1 && existing.length && profile) relabels.set(teamId,
-        { total, tabs: [...new Set(existing.map(row => row.tab))], base: tabLabel(team.name, 'worker', profile) });
+        { total, tabs: [...new Set(existing.map(row => row.tab))], base: tabLabel(team.name, false, profile) });
     }
     const relabelled = new Set<string>();
     for (const launch of result.launches) {

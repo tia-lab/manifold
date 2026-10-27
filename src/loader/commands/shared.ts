@@ -6,6 +6,8 @@ import type { RebindTarget } from '../../storage/database.ts'
 import { teamsBlueprintDigest } from '../../teams-blueprint.ts'
 import type { Profile } from '../../types/profile.ts'
 import { readCachedProfile, sha256Hex } from '../cache.ts'
+import { composeExpanded, compositionSourceDigest, selectedNames } from '../compose.ts'
+import { assertSelectedLockConsistency, readSelected } from '../selected.ts'
 import { expandProfile } from '../expand.ts'
 import type { ProfileLock, ProfilePointer, ProfileSource } from '../index.ts'
 import { validateProfile } from '../schema.ts'
@@ -56,6 +58,13 @@ export interface CloneTarget {
 	name: string
 	bytes: Buffer
 	profile: Profile
+	expanded: ReturnType<typeof expandProfile>
+	sourceDigest: string
+	target: RebindTarget
+}
+
+export interface CompositionTarget {
+	names: string[]
 	expanded: ReturnType<typeof expandProfile>
 	sourceDigest: string
 	target: RebindTarget
@@ -295,6 +304,37 @@ export function cloneTarget(
 		sourceDigest: sha256Hex(bytes),
 		target: targetOf(expanded.manifest, expanded.teams)
 	}
+}
+
+// The effective target for the selected inputs. Single-profile mode keeps the
+// existing per-profile target; composition merges every explicitly selected input.
+export function compositionTarget(
+	root: string,
+	pointer: ProfilePointer,
+	lock: ProfileLock | null
+): CompositionTarget {
+	const names = selectedNames(pointer)
+	if (names === null) {
+		const active = pointer.active
+		requireThat(active, 'INVALID_REQUEST', 'No active profile.')
+		const mode = pointer.profiles[active]?.mode
+		requireThat(mode, 'STORAGE_UNAVAILABLE',
+			'Active profile ' + active + ' is missing from the pointer.')
+		const loaded = mode === 'use'
+			? useTarget(root, pointer, lock, active)
+			: cloneTarget(root, pointer, active)
+		return { names: [active], expanded: loaded.expanded, sourceDigest: loaded.sourceDigest,
+			target: loaded.target }
+	}
+	assertSelectedLockConsistency(pointer, lock, names)
+	const inputs = names.map(name => {
+		const loaded = readSelected(root, pointer, lock, name, true)
+		return { name, sourceDigest: loaded.sourceDigest,
+			manifest: loaded.expanded.manifest, teams: loaded.expanded.teams }
+	})
+	const expanded = composeExpanded(inputs, root)
+	return { names, expanded, sourceDigest: compositionSourceDigest(inputs),
+		target: targetOf(expanded.manifest, expanded.teams) }
 }
 
 export function sourceFromArgument(value: string): ProfileSource {
