@@ -230,8 +230,8 @@ test('launch profiles are strict, owner-path and never auto-spawn without launch
   assert.deepEqual(command.slice(9), ['--', '--model', 'openai-codex/gpt-6.1-sol',
     '--manifold-agent', 'lead1', '--manifold-root', root, '--session-dir', join(root, '.pi/manifold/sessions/lead1'),
     '--thinking', 'low']);
-  store.execute(owner, { op: 'team.create', requestId: 'no-launch', template: 'pipeline',
-    members: roster, reason: 'no launch requested', launch: false });
+  store.execute(owner, { op: 'team.compose', requestId: 'no-launch', template: 'pipeline',
+    size: roster.length, reason: 'no launch requested', launch: false });
   assert.equal(fake.calls.length, 0);
   assert.throws(() => store.execute(owner, { op: 'team.compose', requestId: 'missing-profile',
     template: 'broken', size: 2, reason: 'bad', launch: true }),

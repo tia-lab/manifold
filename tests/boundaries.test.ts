@@ -74,7 +74,7 @@ test('endpoint diagnostics redact userinfo and storage errors never echo raw inp
 });
 
 test('schema validation errors name the offending fields instead of a generic message', () => {
-  for (const bad of [{ op: 'send' }, { op: 'assign' }, { op: 'team.create', requestId: 'x', template: 'mesh' }]) {
+  for (const bad of [{ op: 'send' }, { op: 'assign' }, { op: 'team.unknown', requestId: 'x', template: 'mesh' }]) {
     try { RequestSchema.parse(bad); assert.fail('expected rejection'); }
     catch (error) {
       const err = safeError(error);

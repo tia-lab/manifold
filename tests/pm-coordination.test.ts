@@ -284,15 +284,15 @@ test('role and routing denial keep one owner channel and unrelated PM blocked', 
   assert.throws(() => store.execute(engineer, { op: 'assign', requestId: 'worker-assign',
     task: childTask.id, team: pmWorkTeam.id, assignee: 'eng-1', goal: 'x', acceptance: 'y' }),
   { code: 'DENIED' });
-  assert.throws(() => store.execute(engineer, { op: 'team.create', requestId: 'worker-team',
-    template: 'eng', members: engMembers, reason: 'not permitted' }), { code: 'DENIED' });
+  assert.throws(() => store.execute(engineer, { op: 'team.compose', requestId: 'worker-team',
+    template: 'eng', size: engMembers.length, reason: 'not permitted', launch: false }), { code: 'DENIED' });
   assert.throws(() => store.execute(engineer, { op: 'send', requestId: 'worker-lead',
     to: 'lead', conversationId: 'bypass', body: 'peer attempt' }), { code: 'DENIED' });
 
   assert.throws(() => store.execute(pmTwo, { op: 'report', requestId: 'other-pm-report',
     assignment: child.id, evidence: 'not mine' }), { code: 'DENIED' });
-  assert.throws(() => store.execute(pmOne, { op: 'team.create', requestId: 'pm-team-create',
-    template: 'pm', members: pmMembers, reason: 'not permitted' }), { code: 'DENIED' });
+  assert.throws(() => store.execute(pmOne, { op: 'team.compose', requestId: 'pm-team-create',
+    template: 'pm', size: pmMembers.length, reason: 'not permitted', launch: false }), { code: 'DENIED' });
   assert.equal(view(store, pmTwo, child.id), undefined);
   assert.equal(view(store, engineerTwo, child.id), undefined);
   assert.ok(view(store, lead, child.id));

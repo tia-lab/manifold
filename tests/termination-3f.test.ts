@@ -56,6 +56,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
     { id: 'worker3', role: 'worker', team: 'main' },
   );
   f.manifest.agents = f.manifest.agents.map(agent => agent.id === 'human' ? { ...agent, role: 'lead' } : agent);
+  // Allocation prefers real team members: keep the bound owner last in the pool.
+  f.manifest.agents.sort((a, b) => (a.id === 'human' ? 1 : 0) - (b.id === 'human' ? 1 : 0));
   f.manifest.humanFacingRole = 'lead';
   f.setTeams(teamsBlueprint(realpathSync(f.root)));
   return f;
@@ -529,8 +531,8 @@ test('an operator release observed during the close is attributed honestly', t =
 test('a live member without a provisioned pane does not block retirement and is reported', t => {
   const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
   const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
-  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.create',
-    requestId: 'create-w15', template: 'pipeline', members: roster, reason: 'W15 probe', launch: false })).result;
+  const created = OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.compose',
+    requestId: 'create-w15', template: 'pipeline', size: roster.length, reason: 'W15 probe', launch: false })).result;
   const team = created.team!.id;
   assert.equal(panes.calls.length, 0);
   store.bind('lead1', 'lead');

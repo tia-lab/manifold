@@ -51,7 +51,8 @@ type Store = ReturnType<ReturnType<typeof orgFixture>['open']>;
 type Binding = ReturnType<Store['bind']>;
 function createTeam(store: Store, owner: Binding, template: string, requestId: string) {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
-    op: 'team.create', requestId, template, members, reason: 'topology probe',
+    op: 'team.compose', requestId, template, size: members.length,
+    reason: 'topology probe', launch: false,
   })).result.team!;
 }
 function createTask(store: Store, owner: Binding, kind: string, requestId: string) {

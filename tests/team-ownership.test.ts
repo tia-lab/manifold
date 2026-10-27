@@ -52,7 +52,8 @@ function orgFixture(t: Parameters<typeof fixture>[0]) {
   return f;
 }
 const members = [{ agent: 'lead1', role: 'lead' }, { agent: 'worker1', role: 'worker' }];
-const create = (requestId: string) => ({ op: 'team.create' as const, requestId, template: 'pipeline', members, reason: 'ownership probe' });
+const create = (requestId: string) => ({ op: 'team.compose' as const, requestId, template: 'pipeline',
+  size: members.length, reason: 'ownership probe', launch: false });
 
 test('every created team records its server-derived creator', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
