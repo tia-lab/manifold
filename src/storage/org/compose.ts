@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import { assertTeamTransition } from '../../teams.ts'
 import { resolveTemplate, validateTopology } from '../../teams-blueprint.ts'
+import { seatAgents } from '../seats.ts'
 import type { MemberInput } from '../../types/org.ts'
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
@@ -122,14 +123,11 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     // Attempt projection: live sessions, launch rows still in flight (including a
     // launched row that has not bound yet) and the new seats this compose would start.
     if (request.launch) {
-      const liveAgents = new Set(host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL')
-        .map((row: any) => String(row.agent)))
-      const pending = Number(host.database.get("SELECT COUNT(*) AS n FROM launches WHERE state IN ('requested','launching')")!.n)
-        + Number(host.database.get("SELECT COUNT(*) AS n FROM launches WHERE state='launched' AND agent NOT IN (SELECT agent FROM attempts WHERE ended_at IS NULL)")!.n)
-      const newSeats = chosen.filter(member => !liveAgents.has(member.agent)).length
+      const seats = seatAgents(host.database)
+      const newSeats = chosen.filter(member => !seats.has(member.agent)).length
       const reserve = host.agentRole(actor) === host.policy.humanFacingRole ? host.limits.reservedAttempts : 0
-      requireThat(liveAgents.size + pending + newSeats <= host.limits.maxActiveAttempts + reserve, 'LIMIT',
-        'Active-attempt limit reached; ' + (liveAgents.size + pending) + ' seat(s) already committed.')
+      requireThat(seats.size + newSeats <= host.limits.maxActiveAttempts + reserve, 'LIMIT',
+        'Active-attempt limit reached; ' + seats.size + ' seat(s) already committed.')
     }
 
     // Per-owner quota sits under the global team cap.

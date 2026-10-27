@@ -15,7 +15,7 @@ import type {
 	TeamState
 } from './types/org.ts'
 import { DEFAULT_DEADLINES } from './types/org.ts'
-import { activeMembers } from './teams.ts'
+import { activeMembers, converger } from './teams.ts'
 import { resolveTemplate, taskTemplate } from './teams-blueprint.ts'
 
 export const ACTIVE_ASSIGNMENT_STATES: AssignmentState[] = [
@@ -150,8 +150,15 @@ export function validateScale(
 		'CONFLICT',
 		'Removing this member would violate the template minimum.'
 	)
-	return members
-		.filter((member) => member.agent !== action.agent)
+	// The stored team topology governs, not the template: removing the last member
+	// holding the converger role would leave the team unable to finalize work.
+	const remaining = members.filter((member) => member.agent !== action.agent)
+	const convergerRole = converger(team.topology)
+	if (convergerRole && members.some((member) => member.role === convergerRole) &&
+		!remaining.some((member) => member.role === convergerRole))
+		requireThat(false, 'CONFLICT',
+			'Cannot remove the last ' + convergerRole + ' member; the team could no longer finalize.')
+	return remaining
 		.map((member) => ({
 			agent: member.agent,
 			role: member.role,

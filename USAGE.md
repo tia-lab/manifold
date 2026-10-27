@@ -295,7 +295,6 @@ of their project files:
 		{ "id": "lead", "role": "lead", "team": "core" },
 		{ "id": "eng-1", "role": "engineer", "team": "core" }
 	],
-	"maxActiveAttempts": 8,
 	"connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
 }
 ```
@@ -318,14 +317,14 @@ of their project files:
 	"agents": [
 		{ "id": "research-1", "role": "researcher", "team": "research" }
 	],
-	"maxActiveAttempts": 4,
 	"connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
 }
 ```
 
-The effective policy has both teams and all three agents. The primary's
-`maxActiveAttempts` (8) is used once; the research value is ignored, never
-summed. If the selected profiles define `teams`, all of them must define it;
+The effective policy has both teams and all three agents. Activation limits
+(`maxActiveAttempts`, `reservedAttempts`) are declared once in `project.json`;
+profiles never carry them and composition never sums them. If the selected
+profiles define `teams`, all of them must define it;
 template, task-kind, permission and launch-profile ids are unioned, and identical
 shared definitions deduplicate. Unequal duplicate ids, unequal `lead` routing,
 or a different `connection` fail with `CONFLICT`. After identical-agent
@@ -447,8 +446,8 @@ accepted messages, assignments and history. Configuration recovery is by command
 Both inline examples, the catalog clone example and the composed `core` +
 `research` example were loaded with `loadActiveConfiguration` against temporary
 project roots; mixed fields and a missing project.json were refused as shown.
-The composition example produced both teams, all three agents and the primary's
-`maxActiveAttempts: 8`. Direct command probes confirmed inline status, composed
+The composition example produced both teams and all three agents, with limits
+staying project-level (`maxActiveAttempts: 8`). Direct command probes confirmed inline status, composed
 status and refusal of composition-changing catalog mutations before writes.
 
 Executed on 2026-10-27: `tests/profile-composition.test.ts` and

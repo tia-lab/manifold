@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ManifoldError } from '../../errors.ts'
 import { digest } from '../../policy.ts'
 import { requireThat } from '../../errors.ts'
-import { effectiveTopology, resolveTemplate, taskTemplate } from '../../teams-blueprint.ts'
+import { effectiveTopology, taskTemplate } from '../../teams-blueprint.ts'
 import type { Assignment, Team } from '../../types/org.ts'
 import { activeMembers, assertFinalizeAllowed, assertReportAllowed, leadMember } from '../../teams.ts'
 import {
@@ -90,14 +90,14 @@ export function report(host: OrgCore, actor: string, request: Extract<Request, {
       const assignment = host.assignment(request.assignment)
       requireThat(assignment.state === 'assigned', 'CONFLICT', 'Assignment is not awaiting a report.')
       const team = host.team(assignment.team)
-      const template = resolveTemplate(host.teamsBlueprint!, team.template)
-      const topology = effectiveTopology(template.topology, 'reported', 'assigned')
+      // The team's stored topology governs; the template only supplied the default.
+      const topology = effectiveTopology(team.topology, 'reported', 'assigned')
       const latest = host.database.get("SELECT phase FROM assignment_phases WHERE assignment=? ORDER BY rowid DESC LIMIT 1", assignment.id) as { phase?: string } | undefined
       const reportCount = latest?.phase === 'rework' && (topology.mode === 'sequential' || topology.mode === 'relay')
         ? Math.max(0, activeMembers(team.members).findIndex(member => member.agent === assignment.assignee))
         : host.reportRound(assignment.id)
       assertReportAllowed({
-        topology: template.topology, members: team.members, actor, reportCount,
+        topology, members: team.members, actor, reportCount,
         capRounds: host.teamsBlueprint!.caps.meshMaxRounds})
       host.database.run("UPDATE assignments SET state='reported',updated_at=? WHERE id=?", Date.now(), assignment.id)
       host.phase(assignment.id, 'reported', request.evidence, actor, request)
@@ -125,9 +125,8 @@ export function finalize(host: OrgCore, actor: string, request: Extract<Request,
           accepted: true, op: 'finalize', id: assignment.id, assignment: host.assignment(assignment.id)}}
       requireThat(assignment.state === 'reported', 'CONFLICT', 'Assignment is not awaiting a decision.')
       const team = host.team(assignment.team)
-      const template = resolveTemplate(host.teamsBlueprint!, team.template)
       assertFinalizeAllowed({
-        topology: template.topology, members: team.members, actor, reportCount: host.reportRound(assignment.id),
+        topology: team.topology, members: team.members, actor, reportCount: host.reportRound(assignment.id),
         capRounds: host.teamsBlueprint!.caps.meshMaxRounds})
       const now = Date.now(); if (request.decision === 'rework') {
         requireThat(request.rationale !== undefined, 'INVALID_REQUEST', 'Rework requires an assigner rationale.')

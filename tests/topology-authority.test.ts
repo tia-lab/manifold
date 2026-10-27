@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
+import { fixture } from './helpers.ts';
+import type { Launcher, LaunchInput, PaneProvider, SessionTerminator } from '../src/types/org.ts';
+
+class Panes implements PaneProvider {
+  calls = 0;
+  provide() { this.calls += 1; return { pane: 'w9:p' + (60 + this.calls), tab: 'w9:t' + (60 + this.calls) }; }
+  renameTab() { /* unused */ }
+}
+class Launch implements Launcher {
+  launch(input: LaunchInput) { return { name: input.name, pane: input.pane ?? '', status: 'idle' }; }
+}
+class Terminator implements SessionTerminator { close() { /* unused */ } }
+function teams(root: string): any {
+  return {
+    version: 1,
+    templates: {
+      hub: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, profile: 'p' }],
+        topology: { mode: 'hub', convergerRole: 'lead' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
+      },
+      seq: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 1, profile: 'p' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['other'], retirePolicy: { mode: 'idle' },
+      },
+    },
+    taskKinds: { implement: { template: 'hub' }, other: { template: 'seq' } },
+    caps: { maxTeams: 4, maxMembersPerTeam: 3, maxActiveAssignments: 4, maxTeamsPerOwner: 4,
+      maxClaimsPerAssignment: 2, meshMaxRounds: 2 },
+    permissions: {
+      owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['hub', 'seq'], topologies: ['hub', 'sequential'] },
+        scale: { templates: ['hub', 'seq'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, retireOwn: 'none' },
+      worker: {},
+    },
+    launchProfiles: { p: { kind: 'pi', executable: 'pi', model: 'x/y', cwd: root, arguments: [], timeoutMs: 30000 } },
+  };
+}
+function orgFixture(t: Parameters<typeof fixture>[0]) {
+  const f = fixture(t);
+  f.manifest.roles.lead = { sendTo: [] };
+  f.manifest.agents = f.manifest.agents.filter(agent => agent.id !== 'worker');
+  f.manifest.agents.push(
+    { id: 'lead1', role: 'lead', team: 'main' },
+    { id: 'worker1', role: 'worker', team: 'main' },
+    { id: 'worker2', role: 'worker', team: 'main' });
+  f.setTeams(teams(f.root));
+  return f;
+}
+
+test('the last converger cannot be scaled out of a hub team', t => {
+  const f = orgFixture(t);
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'hub-create', template: 'hub', size: 3, reason: 'hub probe', launch: false,
+  })).result.team!;
+  assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'drop-converger',
+    team: team.id, remove: 'lead1', reason: 'drop the converger' }),
+  { code: 'CONFLICT', message: /last lead member/ });
+  store.close();
+});
+
+test('a stored topology override governs finalize, not the template default', t => {
+  const f = orgFixture(t);
+  const store = f.open(new Launch(), new Panes(), new Terminator()), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'seq-override', template: 'seq', size: 2, reason: 'override probe',
+    launch: false, topology: { mode: 'hub', convergerRole: 'lead' },
+  })).result.team!;
+  assert.equal(team.topology.mode, 'hub');
+  const task = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'task.create', requestId: 'hub-task', feature: 'f1', kind: 'other', body: 'work',
+  })).result.task!;
+  const assignee = String(team.members.find(member => member.role === 'lead')!.agent);
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'assign', requestId: 'a1', task: task.id, team: team.id, assignee, goal: 'probe', acceptance: 'evidence',
+  })).result.assignment!;
+  store.execute(store.bind(assignee, 'lead-binding'), {
+    op: 'report', requestId: 'r1', assignment: assignment.id, evidence: 'done',
+  });
+  // The template says sequential; the stored team topology says hub, whose converger
+  // must be a current member — the non-member owner is refused.
+  assert.throws(() => store.execute(owner, { op: 'finalize', requestId: 'f1', assignment: assignment.id, decision: 'accept' }),
+  { code: 'DENIED' });
+  store.close();
+});

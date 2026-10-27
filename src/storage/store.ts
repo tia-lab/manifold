@@ -8,6 +8,7 @@ import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTermin
 import type { Limits } from '../types/limits.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
+import { seatAgents } from './seats.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
 import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
@@ -91,9 +92,17 @@ export class Store {
     // opens a write transaction, which made every activation wait on (and lose to) any
     // concurrent writer.
     const adopted = this.database.get("SELECT human_role FROM metadata WHERE singleton=1") as { human_role?: string } | undefined;
-    if (adopted && !adopted.human_role)
-      this.database.run("UPDATE metadata SET human_role=? WHERE singleton=1 AND human_role=''",
-        this.policy.humanFacingRole);
+    if (adopted && !adopted.human_role) {
+      try {
+        this.database.run("UPDATE metadata SET human_role=? WHERE singleton=1 AND human_role=''",
+          this.policy.humanFacingRole);
+      } catch (error) {
+        // The one write activation still makes: a contended first adoption reports BUSY
+        // instead of a raw SQLite error, and the half-built store releases its handle.
+        this.database.close();
+        throw new ManifoldError('BUSY', 'Could not record the human-facing role; retry activation.');
+      }
+    }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = options?.servers ?? process.env[serverKey];
@@ -129,8 +138,11 @@ export class Store {
       this.currentPolicy(); findAgent(this.policy, agentId);
       requireThat(!this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agentId),
         'CONFLICT', 'Agent already bound; reconcile its old attempt before retrying.');
-      const active = Number(this.database.get('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL')!.n);
-      requireThat(active < this.attemptCeiling(agentId), 'LIMIT', 'Active-attempt limit reached.');
+      // Binding consumes this agent's own held seat (its launched row), so the projection
+      // excludes it while still counting every other live, in-flight or uncertain seat.
+      const seats = seatAgents(this.database);
+      seats.delete(agentId);
+      requireThat(seats.size < this.attemptCeiling(agentId), 'LIMIT', 'Active-attempt limit reached.');
       this.database.run('INSERT INTO attempts(id,agent,session,started_at) VALUES(?,?,?,?)',
         binding.attemptId, agentId, sessionId, Date.now());
       return binding;

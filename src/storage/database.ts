@@ -78,17 +78,19 @@ export class Database {
   private checkMetadata(root: string, project: string, policy: string, limits: string): void {
     const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get();
     // Report observed-versus-expected so the operator can tell an old runtime from a foreign root.
-    // A stale limits digest is a policy-level mismatch, not a corrupt database: it is
-    // reconciled by a rebind, exactly like a stale policy digest.
-    requireThat(String(row?.limits ?? '') === limits, 'STALE_POLICY',
-      'Stored limits differ; rebind at a release boundary.');
-    const mismatches = [
+    // Identity mismatches first: a foreign or older database is never reconciled by a
+    // rebind, even when its limits digest is stale too.
+    const identity = [
       row?.version === SCHEMA_VERSION ? '' : 'stored version ' + String(row?.version) + ' versus running ' + SCHEMA_VERSION,
       row?.project === project ? '' : 'stored project ' + String(row?.project) + ' versus running ' + project,
       row?.root === root ? '' : 'stored root ' + String(row?.root) + ' versus running ' + root,
     ].filter(Boolean);
-    requireThat(mismatches.length === 0, 'STORAGE_UNAVAILABLE',
-      'Incompatible database (' + mismatches.join('; ') + '); do not reset history.');
+    const limitsDiffer = String(row?.limits ?? '') !== limits;
+    requireThat(identity.length === 0, 'STORAGE_UNAVAILABLE',
+      'Incompatible database (' + identity.join('; ') +
+      (limitsDiffer ? '; stored limits also differ' : '') + '); do not reset history.');
+    // A stale limits digest is a policy-level mismatch: a rebind reconciles it.
+    requireThat(!limitsDiffer, 'STALE_POLICY', 'Stored limits differ; rebind at a release boundary.');
     requireThat(row!.policy === policy, 'STALE_POLICY', 'Stored policy differs; reconcile all attempts before policy changes.');
   }
   statement(sql: string): StatementSync {

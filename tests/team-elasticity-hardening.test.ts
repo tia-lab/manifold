@@ -107,9 +107,14 @@ test('team.drain is refused while a member release is planned', t => {
   const f = orgFixture(t), panes = new FakePanes(), term = new FakeTerminator();
   const store = f.open(new FakeLaunch(), panes, term), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('drain-pending', { launch: true }))).result.team!;
-  store.database.run("UPDATE provisioned_panes SET release_state='planned' WHERE team=? AND agent='lead1'", team.id);
+  store.database.run("UPDATE provisioned_panes SET release_state='planned', release_actor='other'," +
+    ' release_request=?, release_lease_until=? WHERE team=? AND agent=?',
+    'other-1', Date.now() + 60_000, team.id, 'lead1');
   assert.throws(() => store.execute(owner, { op: 'team.drain', requestId: 'drain-now', team: team.id }),
     { code: 'CONFLICT', message: /release is in progress/ });
+  // An abandoned intent must not deadlock the team once its lease has expired.
+  store.database.run('UPDATE provisioned_panes SET release_lease_until=? WHERE team=?', Date.now() - 1_000, team.id);
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.drain', requestId: 'drain-after-lease', team: team.id }));
   store.close();
 });
 

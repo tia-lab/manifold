@@ -155,9 +155,9 @@ UPDATE teams SET created_by = COALESCE((
    `suggestMembers`/dispatch allocation. Exhaustion:
    `LIMIT: No available agent fills template role <role>.`
    **Owner-mode safety:** before insert, if the template's `retirePolicy.mode`
-   is `owner` and the actor is not the human owner, refuse
-   `DENIED: Non-owner cannot compose an owner-mode template.` The existing
-   owner-mode retire policy remains; a non-owner team is never stranded.
+   is `owner` and the actor can neither retire by role (human-facing) nor by permission
+   (`retireOwn: 'all'`), refuse `DENIED: Delegate cannot compose an owner-mode template
+   it cannot retire.` Owner-mode retire policy remains; no stranded team.
 4. **Topology.** Override only when `compose.topologies` explicitly lists the
    mode; validate with exported `validateTopology`
    (`src/teams-blueprint.ts:42-71`). Store per team; after create it is immutable
@@ -527,7 +527,7 @@ after-close, lost id, duplicate receipt, foreign same-id, concurrent adoption an
 | `...`: `actor/default/PM-2-first; two concurrent composes from 25-agent pool allocate uniquely (no agent twice); 10 new + 7 baseline = 17 live, 8 spare; pool exhaustion LIMIT distinct from attempt LIMIT` | Compose and concurrent pool allocation. |
 | `...`: `PM compose exactly research-elastic/eng-elastic idle; pm/pm-work/eng lead-only; owner-mode denied` | PM template boundary. |
 | `...`: `lead full scope cannot occupy pm converger; PM compose succeeds; lead lead-converger template succeeds` | Lead scope is permission-only. |
-| `...`: `non-owner compose of owner-mode template DENIED; owner succeeds` | No stranded owner-mode team. |
+| `...`: `owner-mode compose needs human-facing or retireOwn all; plain delegate DENIED` | No stranded owner-mode team. |
 | `...`: `plain-policy rejects two human-facing agents; one is accepted` | One owner channel. |
 | `...`: `every launched pm/architect/engineer/reviewer/researcher slot has an approved profile; missing role profile is INVALID_REQUEST` | All launched roles. |
 | `...`: `dispatch-proposed intent reserves identities; compose cannot reuse` | Intent reservation. |

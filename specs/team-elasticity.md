@@ -152,10 +152,12 @@ assignments, claims, pending launches and waiting expectations; it validates
 topology (NEW), creator agents, retire scope, quotas, proposed-intent creators and
 limits digest. v3 is forward-only; never reset.
 
-`humanFacingRole` cannot change through composition or normal rebind. Rebind
-requires `fromHumanFacingRole`, captured before forward apply and carried in the
-journal; missing old journals are `CONFLICT` (recover/discard), never parsed as
-no-change. `org.blueprint` is renamed `org.teams.config` with no alias.
+`humanFacingRole` cannot change through composition or normal rebind. The stored
+role is adopted once, while it is still unrecorded (first `Store` open, or the first
+rebind on a database that predates the column), and that adoption is written into the
+rebind audit reason as `[adopted human-facing role <role>]` — adoption is recorded,
+never silent. Once recorded, any rebind that would change it is `CONFLICT`.
+`org.blueprint` is renamed `org.teams.config` with no alias.
 
 ## 10. Composition stays
 

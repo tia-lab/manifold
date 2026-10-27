@@ -443,3 +443,50 @@ Still open (unchanged, previously reported): R1 last-converger removal, R2 store
 inert, R3 attempt projection, R4 scale-add occupancy, W6 crash window between close and
 record.
 
+
+## Independent review — fourth pass, findings fixed (2026-10-27)
+
+Fourth report: `/tmp/review-report-4.md`. All six earlier changes passed, with five
+challenges and the four still-open contract findings. Fixed in this batch:
+
+- **R6 ordering.** Version/project/root are checked first (`STORAGE_UNAVAILABLE`, with the
+  limits difference mentioned in the message); only an otherwise matching database reports
+  a stale limits digest as `STALE_POLICY`.
+- **N6-a (guard liveness).** Duplicate open panes are now refused at *decision* time, before
+  any lease is written, so a member with duplicate panes no longer blocks add/drain/remove
+  behind a fresh 60 s lease; the record-time guard remains as defence. Closing the full pane
+  set automatically is deliberately left to manual reconciliation or team retirement.
+- **N5 (expiry).** `team.scale add` and `team.drain` now refuse only while another release
+  *lease is live*; an abandoned expired intent no longer deadlocks the team. Test covers
+  refuse-then-drain-after-expiry.
+- **R1 (medium-high).** `validateScale` refuses removing the last member holding the stored
+  topology's converger role ("Cannot remove the last <role> member; the team could no longer
+  finalize"). Test: 3-member hub, drop the converger → `CONFLICT`.
+- **R2 (medium-high).** Reporting and finalizing now use `team.topology` (the stored
+  override) instead of `template.topology`; the template only supplies the default. Test:
+  sequential template composed with a permitted hub override, non-member assigner finalizes
+  → `DENIED`.
+- **R3 (medium).** One shared seat projection (`src/storage/seats.ts`) counts live attempts,
+  `requested`/`launching`/`uncertain` launches and `launched` rows that have not bound,
+  deduplicated by agent. Composition and `Store.bind` both use it (bind excludes its own
+  claimed seat). Tests: uncertainty counted once in both states, and a launched-unbound seat
+  refusing another bind at the ceiling.
+- **R4 (low).** `team.scale add` refuses an agent holding a live attempt
+  (`CONFLICT: Agent has a live attempt and cannot be scaled in`). Test included.
+- **R-Store residual.** The single remaining activation write (first adoption) is wrapped:
+  contention reports `BUSY` and the half-built database handle is closed instead of leaking
+  a raw SQLite error.
+- **Docs.** `USAGE.md` examples no longer carry the removed `maxActiveAttempts` field (the
+  copyable example now loads), the composition prose states limits are project-level,
+  `specs/team-elasticity-plan.md` uses the implemented owner-mode rule, and
+  `specs/team-elasticity.md` §9 describes the audited one-time adoption instead of a
+  `fromHumanFacingRole` journal that does not exist.
+
+Executed: `npm run check` passed (700-line cap included); `npm test` **346 passed, 1 opt-in
+NATS skip, 0 failed** (347). New suites: `tests/topology-authority.test.ts`,
+`tests/seat-projection.test.ts`; extended `team-scale-release` and `team-elasticity-hardening`.
+
+Still open: **W6** (crash between external close and record can undercount the ended attempt;
+the pane is still closed once and the history says so), and automatic closure of duplicate
+panes (refused with a reconciliation message rather than closed).
+
