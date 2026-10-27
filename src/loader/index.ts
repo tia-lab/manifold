@@ -287,6 +287,7 @@ export interface LoaderSchemas {
 }
 
 export interface LoadedConfiguration {
+	legacyFiles: string[]
 	mode: 'inline' | 'profile'
 	manifest: Manifest
 	teams: TeamsBlueprint | undefined

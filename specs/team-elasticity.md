@@ -269,7 +269,17 @@ An already-created/unlaunched team's `team.launch` refusal names the only valid 
 recovery. Name conflicts name the holder id and state and offer archive only for a retired
 holder.
 
-## 19. Removal (exact, high level)
+## 19. Legacy config files and doctor
+
+Legacy `.pi/manifold/config.json` and `teams.json` are **never read**. Their presence is
+reported (loader `legacyFiles`, the activation status line and `/manifold-doctor`) and does not
+block activation while `project.json` exists; when `project.json` is absent the refusal names
+the legacy files. `/manifold-doctor` is read-only and runs in two phases: phase 1 (no Store
+open) reports the config in use, legacy files, stored-vs-running policy/blueprint/limits
+digests read directly from the SQLite file and the broker reference; phase 2 reports the active
+session (identity, permissions, capacity, transport). It never migrates, writes or activates.
+
+## 20. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

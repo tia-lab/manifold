@@ -352,3 +352,15 @@ names the only launch paths and the drain → retire → archive → compose rec
 conflict (shipped with archive) names the holder and offers archive only for retired holders.
 Tests: `tests/actionable-refusals.test.ts` (four cases). Contract §18.
 
+
+### Item 5 (I1/I11/P-C) — legacy files + doctor, committed
+
+The loader reports `legacyFiles` (config.json/teams.json) without blocking activation; a
+missing project.json names them in the refusal. The activation footer warns when they exist.
+New read-only `/manifold-doctor` (src/doctor.ts): phase 1 without a Store open reports config
+mode/digests, legacy files, stored-vs-running digest match from the SQLite file and the broker
+reference; phase 2 reports the active session (whoami + transport). It never migrates or
+writes. Tests: `tests/loader-legacy.test.ts` (warn, missing-pointer message) and
+`tests/doctor.test.ts` (healthy, stale digest, legacy + no-write byte check, unloadable root).
+Contract §19.
+

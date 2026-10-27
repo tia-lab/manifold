@@ -13,6 +13,7 @@ import { loadActiveConfiguration } from './loader/index.ts';
 import { withOperatorLock } from './loader/lock.ts';
 import { rebindPolicyTo } from './storage/database.ts';
 import { NotificationPump, openTransport } from './transport.ts';
+import { doctorReport } from './doctor.ts';
 import { Attention } from './sessions.ts';
 import { WatchdogPump, watchdogContent } from './watchdog.ts';
 import type { Expectation } from './types/org.ts';
@@ -34,6 +35,8 @@ export default function manifold(pi: ExtensionAPI,
     try {
       text = store && binding ? footerStatus(StatusSchema.parse(store.execute(binding, { op: 'status' })), pump?.state ?? 'pending',
         attention?.state, ui.theme, watchdog?.state) : undefined;
+      // Legacy config files are ignored; say so where the operator already looks.
+      if (text && store?.legacyFiles.length) text += ' · legacy ' + store.legacyFiles.join(',') + ' ignored';
     } catch (error) { errorCode = safeError(error).code; }
     try {
       if (errorCode) text = `${ui.theme?.fg('error', '○') ?? '○'} Manifold · ${errorCode}`;
@@ -240,6 +243,18 @@ export default function manifold(pi: ExtensionAPI,
     if (last?.role === 'assistant' && last.stopReason === 'aborted') attention?.cancelTurn();
   });
   pi.on('agent_settled', () => { attention?.flush(); watchdog?.tick(); });
+  pi.registerCommand('manifold-doctor', {
+    description: 'Read-only diagnostics: config in use, legacy files, digest match, broker reference; active session identity, permissions and capacity',
+    handler: async (args, ctx) => {
+      const root = args.trim() || store?.root || ctx.cwd;
+      let session: unknown;
+      if (store && binding) {
+        try { session = { whoami: store.execute(binding, { op: 'whoami' }), transport: pump?.state ?? 'stopped' }; }
+        catch { session = undefined; }
+      }
+      ctx.ui.notify(JSON.stringify(doctorReport(root, session), null, 2));
+    },
+  });
   pi.registerCommand('manifold-pause', { description: 'Pause automatic inbox and watchdog attention without losing mail',
     handler: async () => { attention?.pause(); watchdog?.pause(); },
   });
