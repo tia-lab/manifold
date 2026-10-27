@@ -230,10 +230,11 @@ export class LaunchService {
     const team = this.env.team(intent.team);
     requireThat(['proposed', 'forming', 'active'].includes(team.state), 'CONFLICT',
       'Only a proposed, forming or active team can start launches.');
-    // A launch spends a seat. Normally the intent's rows already hold them, but a legacy
-    // or hand-crafted intent with no rows must not launch past the ceiling.
+    // A launch spends a seat. Only a row-less (legacy/hand-crafted) intent creates rows
+    // here; with rows present, prepare launches the requested ones, whose seats are already
+    // counted — counting failed or already-ended members again would refuse a valid retry.
     const seats = seatAgents(this.env.database);
-    const unseated = intent.members.filter(member => !seats.has(member.agent)).length;
+    const unseated = rows.length === 0 ? intent.members.filter(member => !seats.has(member.agent)).length : 0;
     const reserve = this.env.isOwner(actor) ? this.env.limits.reservedAttempts : 0;
     requireThat(seats.size + unseated <= this.env.limits.maxActiveAttempts + reserve, 'LIMIT',
       'Active-attempt limit reached; ' + seats.size + ' seat(s) already committed.');

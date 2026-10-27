@@ -555,3 +555,33 @@ small, except the duplicate-pane deferral the report called operationally incomp
 
 Executed: `npm run check` passed; `npm test` 350 tests, 349 pass, 1 opt-in NATS skip, 0 failed.
 
+
+## Independent review — seventh pass, findings fixed (2026-10-27)
+
+Seventh report: `/tmp/review-report-7.md`. Multi-pane release, S5, S3a and S3b passed; the
+report found a wrong `team.launch` preflight, a dead W6 branch with a false contract claim,
+an extended-errcode gap and missing regression tests.
+
+- **`team.launch` preflight (medium-low).** The check now counts unseated members only for a
+  row-less (legacy/hand-crafted) intent; when rows exist, `prepare` launches just the
+  `requested` ones, whose seats are already counted. A mixed intent with a `failed` member no
+  longer refuses a legitimate retry.
+- **W6 durable planned attempt (medium).** The decision now persists `release_attempt` on the
+  planned pane rows (`COALESCE(?,release_attempt)`, so a crash retry keeps the lost request's
+  attempt). The record reads it **before** the CAS closes the rows, ends a still-live planned
+  attempt and audits it, or — when it already ended — records
+  `attempt release unverified (the planned attempt ended in a lost window)`. The column is
+  part of the fresh schema and is added to existing databases on every open
+  (`ensureOrgSchema`), not only on the migration path. The contract §8 now says W6 is closed
+  by this journal instead of claiming a deferral.
+- **S5 extended codes (low).** Busy classification masks the extended result code
+  (`errcode & 0xff`), so `SQLITE_BUSY_RECOVERY`/`SQLITE_LOCKED_SHAREDCACHE` are `BUSY`.
+- **CAS message (low).** A rewritten release intent now reports
+  `Provisioned pane was already closed or its release intent changed.`
+- **Regression tests added** for the lost-window retry (`attempt release unverified`), two
+  panes in one tab (`closed 2 pane(s), 1 tab(s)`), the duplicate-pane close and the nested
+  phase refusal. The v3 migration test now expects `release_attempt`.
+
+Executed: `npm run check` passed; `npm test` 353 tests, 352 pass, 1 opt-in NATS skip, 0 failed.
+Live database untouched (schema column is additive; no rebind needed).
+

@@ -33,7 +33,8 @@ function createV2(f: ReturnType<typeof fixture>, options: { live?: boolean; team
   database.exec('DROP INDEX teams_created_by');
   database.exec('ALTER TABLE teams DROP COLUMN created_by');
   database.exec('ALTER TABLE metadata DROP COLUMN limits');
-  for (const column of ['release_requested_at', 'release_actor', 'release_request', 'release_state', 'release_lease_until'])
+  for (const column of ['release_requested_at', 'release_actor', 'release_request', 'release_state', 'release_lease_until',
+    'release_attempt'])
     database.exec('ALTER TABLE provisioned_panes DROP COLUMN ' + column);
   for (const team of options.teams ?? []) {
     database.prepare('INSERT INTO teams(id,template,name,topology_json,state,blueprint_digest,created_at) VALUES(?,?,?,?,?,?,?)')
@@ -66,7 +67,8 @@ test('v2 upgrades to v3, backfills the creator from history and retains every ro
   assert.deepEqual(columns(f, 'metadata').includes('limits'), true);
   assert.deepEqual(columns(f, 'policy_rebinds').includes('to_limits'), true);
   assert.deepEqual(columns(f, 'provisioned_panes').filter(name => name.startsWith('release_')).sort(),
-    ['release_actor', 'release_lease_until', 'release_request', 'release_requested_at', 'release_state']);
+    ['release_actor', 'release_attempt', 'release_lease_until', 'release_request', 'release_requested_at',
+      'release_state']);
   assert.equal(String(store.database.get('SELECT state FROM teams WHERE id=?', 'team-a')!.state), 'retired');
   assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM teams_history')!.n), 1);
   store.close();

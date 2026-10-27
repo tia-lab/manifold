@@ -207,3 +207,39 @@ test('a release closes every open pane of the member, including a duplicate', t 
   assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at !== null, true);
   store.close();
 });
+
+test('a retry after a lost close window discloses the planned attempt', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const attempt = store.bind('lead1', 'lead-a').attemptId;
+  // Simulate the crash: a request planned this attempt, closed the pane and never recorded.
+  store.database.run("UPDATE provisioned_panes SET release_state='planned', release_actor='other'," +
+    ' release_request=?, release_attempt=?, release_lease_until=? WHERE team=? AND agent=?',
+    'other-1', attempt, Date.now() - 1_000, team.id, 'lead1');
+  store.database.run('UPDATE attempts SET ended_at=? WHERE id=?', Date.now(), attempt);
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'recover',
+    team: team.id, remove: 'lead1', reason: 'retry after a lost window' }));
+  const history = store.database.get(
+    "SELECT detail FROM teams_history WHERE team=? AND event='scale_remove'", team.id) as { detail: string };
+  assert.match(String(history.detail), /attempt release unverified/);
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at !== null, true);
+  store.close();
+});
+
+test('two panes in one tab close the tab once', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const tab = String((store.database.get('SELECT tab FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1') as any).tab);
+  store.database.run(
+    "INSERT INTO provisioned_panes (team,agent,pane,tab,created_at) SELECT team,agent,'w9:p0',tab,created_at" +
+    ' FROM provisioned_panes WHERE team=? AND agent=?', team.id, 'lead1');
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'same-tab',
+    team: team.id, remove: 'lead1', reason: 'two panes one tab' }));
+  const history = store.database.get(
+    "SELECT detail FROM teams_history WHERE team=? AND event='scale_remove'", team.id) as { detail: string };
+  assert.match(String(history.detail), /closed 2 pane\(s\), 1 tab\(s\)/);
+  assert.equal(store.database.get('SELECT tab FROM provisioned_panes WHERE team=? AND agent=? LIMIT 1', team.id, 'lead1')!.tab, tab);
+  store.close();
+});

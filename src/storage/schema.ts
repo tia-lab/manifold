@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS provisioned_panes (
   closed_at INTEGER, closed_by TEXT, close_request TEXT,
   release_requested_at INTEGER, release_actor TEXT, release_request TEXT,
   release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed')),
-  release_lease_until INTEGER,
+  release_lease_until INTEGER, release_attempt TEXT,
   PRIMARY KEY(team,pane)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS provisioned_panes_open ON provisioned_panes(team,closed_at);

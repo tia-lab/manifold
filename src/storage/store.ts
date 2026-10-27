@@ -102,7 +102,8 @@ export class Store {
         // Any other failure (an aborted trigger, a corrupt row) keeps its own diagnosis.
         this.database.close();
         // Classify by SQLite result code (5 = BUSY, 6 = LOCKED), never by message text.
-        const code = Number((error as { errcode?: number })?.errcode ?? 0);
+        // Extended result codes keep the primary code in the low byte.
+        const code = Number((error as { errcode?: number })?.errcode ?? 0) & 0xff;
         if (code === 5 || code === 6)
           throw new ManifoldError('BUSY', 'Could not record the human-facing role; retry activation.');
         throw new ManifoldError('STORAGE_UNAVAILABLE',

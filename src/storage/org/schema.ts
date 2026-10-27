@@ -43,6 +43,9 @@ function addV3Columns(database: DatabaseSync): void {
   addColumn(database, 'provisioned_panes', 'release_request', 'ALTER TABLE provisioned_panes ADD COLUMN release_request TEXT')
   addColumn(database, 'provisioned_panes', 'release_state', "ALTER TABLE provisioned_panes ADD COLUMN release_state TEXT CHECK(release_state IS NULL OR release_state IN ('planned','closed'))")
   addColumn(database, 'provisioned_panes', 'release_lease_until', 'ALTER TABLE provisioned_panes ADD COLUMN release_lease_until INTEGER')
+  // Durable planned attempt: a retry after a crash can still disclose (or end) the attempt
+  // the lost request planned, instead of claiming no attempt ever existed.
+  addColumn(database, 'provisioned_panes', 'release_attempt', 'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
   addColumn(database, 'policy_rebinds', 'from_limits', "ALTER TABLE policy_rebinds ADD COLUMN from_limits TEXT NOT NULL DEFAULT ''")
   addColumn(database, 'policy_rebinds', 'to_limits', "ALTER TABLE policy_rebinds ADD COLUMN to_limits TEXT NOT NULL DEFAULT ''")}
 // The creator must be evidence, never a guess: backfill from the immutable create event and
@@ -111,6 +114,11 @@ export function prepareOrgSchema(root: string, project: string, policy: string, 
 export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
   addTeamsBlueprintColumn(database)
   addHumanRoleColumn(database)
+  // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
+  // durable release intent available to every open, not only to the migration path.
+  if (tableExists(database.db, 'provisioned_panes'))
+    addColumn(database.db, 'provisioned_panes', 'release_attempt',
+      'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
   database.db.exec(ORG_SCHEMA)
   const row = database.get('SELECT blueprint FROM metadata WHERE singleton=1') as { blueprint?: string } | undefined
   const stored = String(row?.blueprint ?? '')

@@ -14,6 +14,7 @@ export interface OpenPane {
   pane: string;
   tab: string;
 }
+export type AttemptOutcome = 'ended' | 'unverified' | 'none'
 export interface MemberReleasePlan {
   target: CloseTarget;
   attempt?: string;
@@ -135,7 +136,12 @@ export class TerminationService {
   }
   // Record transaction for one member: close the pane, end the attempt, audit.
   recordMemberClosed(actor: string, request: { requestId: string }, team: string, agent: string,
-    plan: MemberReleasePlan): { closedPanes: number; closedTabs: number; ended: boolean } {
+    plan: MemberReleasePlan): { closedPanes: number; closedTabs: number; attempt: AttemptOutcome } {
+    // Read the durable planned attempt before the CAS closes the rows (which clears the
+    // planned state the lookup depends on).
+    const stored = this.env.database.get(
+      "SELECT release_attempt FROM provisioned_panes WHERE team=? AND agent=? AND release_state='planned' LIMIT 1",
+      team, agent) as { release_attempt?: string } | undefined
     let closedPanes = 0;
     for (const pane of plan.target.panes) {
       const changed = this.env.database.run(
@@ -143,19 +149,23 @@ export class TerminationService {
         " WHERE team=? AND agent=? AND pane=? AND closed_at IS NULL AND release_state='planned'" +
         ' AND release_actor=? AND release_request=?',
         Date.now(), actor, request.requestId, team, agent, pane, actor, request.requestId);
-      requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Provisioned pane was already closed.');
+      requireThat(Number(changed.changes) === 1, 'CONFLICT',
+        'Provisioned pane was already closed or its release intent changed.');
       closedPanes += 1;
     }
-    let ended = false;
-    if (plan.attempt) {
+    // The durable planned attempt makes a lost close window auditable: when this request
+    // planned no attempt (the crash retry saw none), the stored one is disclosed or ended.
+    const planned = plan.attempt ?? (stored?.release_attempt ? String(stored.release_attempt) : undefined)
+    let attempt: AttemptOutcome = planned ? 'unverified' : 'none'
+    if (planned) {
       const changed = this.env.database.run(
-        'UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND ended_at IS NULL', Date.now(), plan.attempt, agent);
+        'UPDATE attempts SET ended_at=? WHERE id=? AND agent=? AND ended_at IS NULL', Date.now(), planned, agent);
       if (Number(changed.changes) === 1) {
-        ended = true;
-        this.recordRelease({ agent, attempt: plan.attempt }, team, actor, request.requestId, 'member release', Date.now());
+        attempt = 'ended';
+        this.recordRelease({ agent, attempt: planned }, team, actor, request.requestId, 'member release', Date.now());
       }
     }
-    return { closedPanes, closedTabs: plan.target.tabs.length, ended };
+    return { closedPanes, closedTabs: plan.target.tabs.length, attempt };
   }
 
   // External process control only. Callers must invoke this outside every write

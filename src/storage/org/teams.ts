@@ -111,10 +111,12 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
     requireThat(!otherInFlight, 'CONFLICT',
       'Another member release is in progress on this team; wait for its lease.')
     const plan = host.terminations.planMember(team.id, agent, actor)
+    // Keep a previously planned attempt when this request has none: a retry after a crash
+    // must still be able to disclose the attempt the lost request planned.
     host.database.run(
       "UPDATE provisioned_panes SET release_requested_at=?,release_actor=?,release_request=?,release_state='planned'," +
-      'release_lease_until=? WHERE team=? AND agent=? AND closed_at IS NULL',
-      now, actor, request.requestId, now + RELEASE_LEASE_MS, team.id, agent)
+      'release_lease_until=?,release_attempt=COALESCE(?,release_attempt) WHERE team=? AND agent=? AND closed_at IS NULL',
+      now, actor, request.requestId, now + RELEASE_LEASE_MS, plan.attempt ?? null, team.id, agent)
     return { plan, team: team.id }
   })
   if ('replay' in decision) return decision.replay as AnyTeam
@@ -147,8 +149,8 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
       host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
-        closed.closedTabs + ' tab(s); attempt ' + (closed.ended ? 'ended: true'
-          : decision.plan.attempt ? 'release unverified (a lost close window may have ended it)'
+        closed.closedTabs + ' tab(s); attempt ' + (closed.attempt === 'ended' ? 'ended: true'
+          : closed.attempt === 'unverified' ? 'release unverified (the planned attempt ended in a lost window)'
             : 'ended: no live attempt at decision'), actor, request)
       return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}
     }) as AnyTeam
