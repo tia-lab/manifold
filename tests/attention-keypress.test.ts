@@ -6,7 +6,7 @@ import manifold from '../src/extension.ts';
 import { Attention } from '../src/sessions.ts';
 import { footerStatus } from '../src/inspector.ts';
 import type { Status } from '../src/types/protocol.ts';
-import { fixture } from './helpers.ts';
+import { fixture, stubTransport } from './helpers.ts';
 
 // BUG-R regression: turn cancellation is not an attention decision. Escape and
 // Ctrl-C previously called attention.pause() plus watchdog.pause() from the terminal
@@ -29,7 +29,7 @@ function instance() {
     sendMessage: () => {}, sendUserMessage: () => {},
   };
   // SAFETY: the fake provides every ExtensionAPI member this extension registers or calls.
-  manifold(api as unknown as ExtensionAPI);
+  manifold(api as unknown as ExtensionAPI, { connect: stubTransport });
   return {
     activate: async (agent: string, root: string, ctx: ExtensionContext): Promise<void> => {
       await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: agent, root }), ctx);

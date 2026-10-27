@@ -8,7 +8,7 @@ import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { LaunchInput, Launcher, PaneProvider } from '../src/types/org.ts';
 import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
-import { fixture } from './helpers.ts';
+import { fixture, stubTransport } from './helpers.ts';
 
 function teamsBlueprint(root: string): any {
   return {
@@ -165,7 +165,7 @@ test('activation carries an explicit servers value to the real launch seam and a
       onTerminalInput: () => () => {}, select: async () => undefined },
     tools: [], executeTool: async () => { throw new Error('nested tools are unavailable'); },
   } as unknown as ExtensionToolContext;
-  manifold(api);
+  manifold(api, { connect: stubTransport });
   assert.ok(tool);
   const activeTool = tool;
   const activate = async (servers?: string) => {

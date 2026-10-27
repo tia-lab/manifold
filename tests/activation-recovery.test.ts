@@ -6,11 +6,12 @@ import { DatabaseSync } from 'node:sqlite';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
 import manifold from '../src/extension.ts';
+import { ManifoldError } from '../src/errors.ts';
 import { Database } from '../src/storage/database.ts';
 import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { Compile } from 'typebox/compile';
 import { RequestSchema, toolParameters } from '../src/types/protocol.ts';
-import { fixture, send } from './helpers.ts';
+import { fixture, send, stubTransport } from './helpers.ts';
 
 // BUG-1 regression: a database whose version/project/root does not match the running
 // binary must fail closed without reset, stay diagnosable, self-heal once repaired,
@@ -38,7 +39,7 @@ function refusalOf(work: () => unknown): { code: string; message: string } {
 }
 
 // One real extension instance bound to a fake host, as in tests/boundaries.test.ts.
-function instance() {
+function instance(connect: typeof stubTransport = stubTransport) {
   const commands = new Map<string, { handler: (args: string, ctx: ExtensionContext) => unknown }>();
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
   let tool: ToolDefinition<TSchema, unknown> | undefined;
@@ -53,7 +54,7 @@ function instance() {
     sendMessage: () => {}, sendUserMessage: () => {},
   };
   // SAFETY: the fake provides every ExtensionAPI member this extension registers or calls.
-  manifold(api as unknown as ExtensionAPI);
+  manifold(api as unknown as ExtensionAPI, { connect });
   return {
     activate: async (agent: string, root: string, ctx: ExtensionContext): Promise<void> => {
       await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: agent, root }), ctx);
@@ -205,4 +206,15 @@ test('release stays an operator command: never a tool operation', async t => {
       { code: 'INVALID_REQUEST' });
     assert.deepEqual(auditRows(f.root), [], 'a tool call can never write a release audit row');
   } finally { await manifoldInstance.shutdown(root); }
+});
+
+test('a refused broker preflight activates nothing and writes no attempt', async t => {
+  const f = fixture(t);
+  const failing = async () => { throw new ManifoldError('TRANSPORT_DEGRADED', 'NATS broker unreachable at the configured endpoints'); };
+  const manifoldInstance = instance(failing as typeof stubTransport);
+  const ctx = context(f.root, 'broker-refused');
+  await assert.rejects(manifoldInstance.activate('human', f.root, ctx),
+    { code: 'TRANSPORT_DEGRADED' });
+  assert.equal(rows(f.root, 'SELECT COUNT(*) AS n FROM attempts')[0].n, 0);
+  assert.deepEqual(liveAttempts(f.root), []);
 });

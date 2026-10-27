@@ -10,7 +10,7 @@ import manifold from '../src/extension.ts';
 import { MessagePageSchema, RequestSchema, toolParameters } from '../src/types/protocol.ts';
 import { safeError } from '../src/errors.ts';
 import { connectionOptions } from '../src/transport.ts';
-import { fixture, send } from './helpers.ts';
+import { fixture, send, stubTransport } from './helpers.ts';
 
 test('Zod-derived native JSON Schema compiles and rejects forged/unknown operations', () => {
   const validator = Compile(toolParameters as TSchema);
@@ -105,7 +105,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     sendMessage: (message: { content: unknown }, options: unknown) => { notices.push({ content: message.content, options }); },
     sendUserMessage: () => { throw new Error('Peer-as-user injection is forbidden'); },
   } as unknown as ExtensionAPI;
-  manifold(api);
+  manifold(api, { connect: stubTransport });
   assert.equal(existsSync(join(f.root, '.pi/manifold/state')), false);
   assert.ok(tool); assert.equal(tool.name, 'manifold');
   assert.ok(tool.description.includes(JSON.stringify(toolParameters.examples)));

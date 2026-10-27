@@ -60,3 +60,15 @@ export function fixture(t?: TestContext) {
   } };
 }
 export const send = (requestId: string, to = 'worker', body = 'ping') => ({ op: 'send', requestId, to, conversationId: 'test', body });
+
+// Test transport: a connected stub so activation's broker preflight can be exercised
+// without a real NATS server. The pump publishes/flushes against it and stays 'connected'.
+export async function stubTransport(): Promise<any> {
+  return {
+    isClosed: () => false,
+    subscribe: () => ({ unsubscribe() {} }),
+    publish: () => {},
+    flush: async () => {},
+    close: async () => {},
+  };
+}

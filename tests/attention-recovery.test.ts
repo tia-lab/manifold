@@ -7,7 +7,7 @@ import { Store } from '../src/storage/store.ts';
 import { WatchdogPump } from '../src/watchdog.ts';
 import type { WatchdogBatch } from '../src/watchdog.ts';
 import type { Expectation } from '../src/types/org.ts';
-import { fixture } from './helpers.ts';
+import { fixture, stubTransport } from './helpers.ts';
 import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
 
@@ -147,7 +147,7 @@ test('watchdog read failures are visible in the real status result and footer an
     tools: [],
     executeTool: async () => { throw new Error('nested tools are unavailable'); },
   } as unknown as ExtensionToolContext;
-  manifold(api);
+  manifold(api, { connect: stubTransport });
   assert.ok(tool);
   const original = Store.prototype.watchdog;
   const originalConsoleError = console.error;

@@ -8,7 +8,7 @@ import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { TSchema } from 'typebox';
 import manifold from '../src/extension.ts';
-import { fixture } from './helpers.ts';
+import { fixture, stubTransport } from './helpers.ts';
 
 const statePath = (root: string) => join(root, '.pi/manifold/state/manifold.sqlite');
 function mutate(root: string, sql: string, ...args: Array<string | number>): void {
@@ -43,7 +43,7 @@ function instance() {
     on: () => () => {},
     sendMessage: () => {}, sendUserMessage: () => {},
   };
-  manifold(api as unknown as ExtensionAPI);
+  manifold(api as unknown as ExtensionAPI, { connect: stubTransport });
   return { command: (name: string, args: string, ctx: ExtensionContext) => commands.get(name)!.handler(args, ctx) };
 }
 function context(root: string, notices: string[] = []): ExtensionContext {

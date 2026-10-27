@@ -12,14 +12,15 @@ import { registerProfileCommand } from './loader/commands/index.ts';
 import { loadActiveConfiguration } from './loader/index.ts';
 import { withOperatorLock } from './loader/lock.ts';
 import { rebindPolicyTo } from './storage/database.ts';
-import { NotificationPump } from './transport.ts';
+import { NotificationPump, openTransport } from './transport.ts';
 import { Attention } from './sessions.ts';
 import { WatchdogPump, watchdogContent } from './watchdog.ts';
 import type { Expectation } from './types/org.ts';
 import { ManifoldError, requireThat, safeError } from './errors.ts';
 import { footerStatus, inspect } from './inspector.ts';
 
-export default function manifold(pi: ExtensionAPI): void {
+export default function manifold(pi: ExtensionAPI,
+  overrides: { connect?: typeof openTransport } = {}): void {
   let store: Store | undefined, binding: Binding | undefined, pump: NotificationPump | undefined;
   let attention: Attention | undefined, watchdog: WatchdogPump | undefined, unsubscribeInput: (() => void) | undefined;
   let activationError: ManifoldError | undefined;
@@ -107,6 +108,10 @@ export default function manifold(pi: ExtensionAPI): void {
       requireThat(ctx.isProjectTrusted(), 'DENIED', 'Project trust is required before activation.');
       store = new Store(typeof root === 'string' ? root : ctx.cwd, { launcher: createHerdrLauncher(),
         paneProvider: createHerdrPaneProvider(), terminator: createHerdrTerminator(), servers });
+      // Connect before any binding is written: a missing or unreachable broker must not
+      // leave an attempt behind, and a project must never run on a transport that never
+      // connected. Subscription happens after the binding (the inbox names the agent).
+      const connection = await (overrides.connect ?? openTransport)(store.policy.connection, servers, 2000);
       binding = store.bind(agent, ctx.sessionManager.getSessionId());
       const sessionAttention = new Attention({
         isIdle: () => ctx.isIdle() && !inspecting,
@@ -125,7 +130,9 @@ export default function manifold(pi: ExtensionAPI): void {
         // retry is a distinct transient state.
         return undefined; // Only inspector Ctrl-C is consumed; normal Pi cancellation stays untouched.
       });
-      pump = new NotificationPump(store, binding, revision => sessionAttention.observe(revision), servers, refreshStatus);
+      pump = new NotificationPump(store, binding, revision => sessionAttention.observe(revision), servers,
+        refreshStatus, connection);
+      await pump.connectOnce(2000);
       const activeStore = store, activeBinding = binding;
       watchdog = new WatchdogPump({ watch: now => activeStore.watchdog(activeBinding, now) }, watchdogNotice,
         { isIdle: () => ctx.isIdle() && !inspecting, onStateChange: refreshStatus });

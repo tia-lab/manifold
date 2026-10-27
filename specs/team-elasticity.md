@@ -217,7 +217,17 @@ pane-identity observation; a full W6 attempt journal beyond the durable
 `release_attempt`; batch resize; separate humanFacingRole migration. Future 24/40 ladder
 values require live evidence and a zero-work rebind.
 
-## 14. Removal (exact, high level)
+## 14. Activation transport
+
+Activation requires a reachable NATS broker. The preflight resolves the connection profile and
+connects with a 2000 ms bound **before any binding is written**; a missing reference or an
+unreachable broker refuses activation with `TRANSPORT_DEGRADED` (naming the environment
+variable) and leaves no attempt behind. A project never runs on a transport that was never
+connected; a connection that drops later is reported as `degraded` state, not as a silent
+activation. The inbox subscription is established during activation, and a failed subscription
+closes the connection and refuses activation.
+
+## 15. Removal (exact, high level)
 
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final

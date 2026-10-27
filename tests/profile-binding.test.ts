@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import manifold from '../src/extension.ts';
-import { fixture } from './helpers.ts';
+import { fixture, stubTransport } from './helpers.ts';
 
 function instance() {
   const commands = new Map<string, { handler: (args: string, ctx: ExtensionContext) => unknown }>();
@@ -25,7 +25,7 @@ function instance() {
     sendMessage: () => {},
     sendUserMessage: () => {},
   };
-  manifold(api as unknown as ExtensionAPI);
+  manifold(api as unknown as ExtensionAPI, { connect: stubTransport });
   return {
     registrations,
     command: async (name: string, args: string, ctx: ExtensionContext): Promise<unknown> => {
