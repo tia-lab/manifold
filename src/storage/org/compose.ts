@@ -96,6 +96,19 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     // into a slot the caller did not ask for.
     for (const entry of demand) chosen.push(take(entry.role))
 
+    // Attempt projection: live sessions, launch rows still in flight (including a
+    // launched row that has not bound yet) and the new seats this compose would start.
+    if (request.launch) {
+      const liveAgents = new Set(host.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL')
+        .map((row: any) => String(row.agent)))
+      const pending = Number(host.database.get("SELECT COUNT(*) AS n FROM launches WHERE state IN ('requested','launching')")!.n)
+        + Number(host.database.get("SELECT COUNT(*) AS n FROM launches WHERE state='launched' AND agent NOT IN (SELECT agent FROM attempts WHERE ended_at IS NULL)")!.n)
+      const newSeats = chosen.filter(member => !liveAgents.has(member.agent)).length
+      const reserve = host.agentRole(actor) === host.policy.humanFacingRole ? host.limits.reservedAttempts : 0
+      requireThat(liveAgents.size + pending + newSeats <= host.limits.maxActiveAttempts + reserve, 'LIMIT',
+        'Active-attempt limit reached; ' + (liveAgents.size + pending) + ' seat(s) already committed.')
+    }
+
     // Per-owner quota sits under the global team cap.
     // The quota bounds delegates, not the single human-facing authority, which stays
     // under the global team cap.

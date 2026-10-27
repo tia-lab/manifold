@@ -91,6 +91,7 @@ export class Store {
     const serverValue = options?.servers ?? process.env[serverKey];
     const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
     this.org = new OrgStorage(this.database, this.root, this.policy, this.teamsBlueprint, this.teamsBlueprintHash,
+      this.limits,
       options?.launcher, options?.paneProvider, options?.terminator, launchEnv,
       (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale));
   }

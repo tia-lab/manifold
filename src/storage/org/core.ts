@@ -6,6 +6,7 @@ import { digest, findAgent, safePath } from '../../policy.ts'
 import { loadActiveConfiguration } from '../../loader/index.ts'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import type { Manifest } from '../../types/policy.ts'
+import type { Limits } from '../../types/limits.ts'
 import type {
   Assignment, BlockedDependency, TeamsBlueprint, ClaimInput, CoordinationSignal, Expectation, Launcher, PaneProvider,
   Permission, SessionTerminator, Task, TaskState, Team, TeamMember} from '../../types/org.ts'
@@ -33,12 +34,13 @@ export class OrgCore {
   readonly policy: Manifest
   readonly teamsBlueprint: TeamsBlueprint | undefined
   readonly hash: string
+  readonly limits: Limits
   readonly launchService: LaunchService
   readonly expectations: ExpectationStore
   readonly terminations: TerminationService
   readonly notifyAssignment: NotifyAssignment
   constructor(database: Database, root: string, policy: Manifest,
-    teamsBlueprint: TeamsBlueprint | undefined, hash: string, launcher: Launcher = NO_LAUNCHER,
+    teamsBlueprint: TeamsBlueprint | undefined, hash: string, limits: Limits, launcher: Launcher = NO_LAUNCHER,
     paneProvider: PaneProvider = NO_PANE_PROVIDER, terminator: SessionTerminator = NO_TERMINATOR, launchEnv?: Readonly<Record<string, string>>,
     notifyAssignment: NotifyAssignment = () => {}) {
     this.database = database
@@ -46,6 +48,7 @@ export class OrgCore {
     this.policy = policy
     this.teamsBlueprint = teamsBlueprint
     this.hash = hash
+    this.limits = limits
     this.launchService = new LaunchService({
       database, root, humanFacingRole: policy.humanFacingRole, teamsBlueprint, launcher, paneProvider, launchEnv,
       parse: (schema, value) => this.parse(schema, value),
