@@ -35,6 +35,11 @@ After a mutation, ask a **second pane/process** (the launched worker) to read th
 (`org.teams`, `whoami`) and capture its output. That is the product-path proof; the external DB
 read is corroborating evidence, not the only evidence.
 
+## 3b. Wait for the pane to be interactive before prompting
+`herdr agent get <pane>` must report `interactive_ready: true` before the first
+`herdr agent prompt`; otherwise the prompt is queued behind package loading and the
+test appears to do nothing. Poll `interactive_ready` (bounded) instead of sleeping a fixed time.
+
 ## 4. Stop rules
 A failed criterion aborts the run with evidence; no silent retry, no second prompt for the same
 step, and no root rebuild while panes are alive.
