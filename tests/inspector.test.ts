@@ -50,17 +50,21 @@ test('peer history uses bounded participant windows, preserves sparse cursors an
   assert.throws(() => RequestSchema.parse({ op: 'inbox', peer: 'worker' }));
 });
 
-test('compact footer colors the leading connection dot and preserves identity/count/pause', t => {
+test('compact footer uses a yellow half-dot when connected notifications are paused', t => {
   const f = fixture(t), s = f.open(), human = s.bind('human', 'owner');
   const status = StatusSchema.parse(s.execute(human, { op: 'status' }));
   const theme = { fg: (color: string, text: string) => `[${color}]${text}` };
   for (const transport of ['pending', 'connected', 'degraded', 'stopped'] as const) {
     const attention = { paused: true, pendingRevision: 0, announcedRevision: 0, stopped: false };
-    const dot = transport === 'connected' ? '●' : '○';
+    const inactive = transport === 'connected';
+    const dot = inactive ? '◐' : '○';
     const text = footerStatus(status, transport, attention, theme);
-    assert.equal(text, `[${transport === 'connected' ? 'success' : 'error'}]${dot} Manifold · human · 0 pending · paused`);
-    assert.equal(footerStatus(status, transport), `${dot} Manifold · human · 0 pending`);
+    assert.equal(text, `[${inactive ? 'warning' : 'error'}]${dot} Manifold · human · 0 pending · paused`);
+    assert.equal(footerStatus(status, transport), `${transport === 'connected' ? '●' : '○'} Manifold · human · 0 pending`);
   }
+  const watchdog = { paused: true, retryAttempt: 0, nextRetryAt: null, lastError: null, readError: null, pendingAcks: 0 };
+  assert.equal(footerStatus(status, 'connected', undefined, theme, watchdog),
+    '[warning]◐ Manifold · human · 0 pending');
 });
 
 test('inspector pages peers and returns without state changes or new model messages', async t => {

@@ -15,14 +15,17 @@ export const plainText = (text: string) => stripVTControlCharacters(text)
 
 export function footerStatus(status: Status, transport: TransportState, attention?: AttentionStatus,
   theme?: Pick<ExtensionContext['ui']['theme'], 'fg'>, watchdog?: WatchdogState): string {
-  const connected = transport === 'connected', dot = connected ? '●' : '○';
+  const connected = transport === 'connected';
+  const inactive = connected && (Boolean(attention?.paused) || Boolean(watchdog?.paused));
+  const dot = !connected ? '○' : inactive ? '◐' : '●';
+  const dotColor = !connected ? 'error' : inactive ? 'warning' : 'success';
   const read = watchdog?.readError ? ' · watchdog read error' : '';
   const retry = watchdog && (watchdog.lastError || watchdog.retryAttempt > 0 || watchdog.pendingAcks > 0)
     ? ' · watchdog retry' : '';
   const paused = attention?.paused
     ? attention.pausedReason === 'notice-failure' ? ' · notice retry' : ' · paused'
     : '';
-  return `${theme?.fg(connected ? 'success' : 'error', dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${paused}${read}${retry}`;
+  return `${theme?.fg(dotColor, dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${paused}${read}${retry}`;
 }
 
 const progress = (m: Message) => `accepted | published:${m.publishedAt !== null ? 'yes' : 'no'} | observed:${m.observedAt !== null ? 'yes' : 'no'} | ACKed:${m.processedAt !== null ? 'yes' : 'no'}`;
