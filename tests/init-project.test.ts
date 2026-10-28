@@ -27,7 +27,8 @@ test('init writes a minimal valid project for the given agent and role', t => {
   assert.match(created.projectId, /^[A-Za-z0-9_-]{1,64}$/);
   assert.equal(existsSync(created.readme), true);
   const readme = readFileSync(created.readme, 'utf8');
-  for (const needle of ['/manifold-activate', 'manifold-organizer', 'project.teams.example.json', 'USAGE.md'])
+  for (const needle of ['/manifold-activate', 'manifold-organizer', 'project.teams.example.json', 'USAGE.md',
+    'INVALID_REQUEST', 'whoami', 'requestId', 'Unread mail is never pruned'])
     assert.match(readme, new RegExp(needle.replace('.', '\\.')));
   const onDisk = JSON.parse(readFileSync(created.path, 'utf8'));
   assert.equal(onDisk.projectId, created.projectId);
