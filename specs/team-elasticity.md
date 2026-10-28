@@ -290,8 +290,7 @@ activates.
 Delete old permission fields `mayCreateTeam`/`mayScaleTeam`/`mayRetireTeam`/
 `mayProposeTemplate`; `team.create`/`team.propose`/`team.propose-change` (final
 deletion; no replacement); nullable/empty-owner branches; optional journal human-role shim; old
-`org.blueprint`; tracked `.pi/manifold/config.json`, `teams.json`,
-`profiles/manifold.json`, `profiles/research.json` and catalog entries;
+`org.blueprint`; obsolete tracked profiles and catalog entries;
 idle `profile-compose` cleanup is strictly last after pm-work zero-live/zero-work;
 stale research session dirs after zero live attempts; test fixtures and docs that
 construct the old model. Retain composition code/tests, durable history, audit
