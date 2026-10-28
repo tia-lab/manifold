@@ -57,11 +57,11 @@ function scalar(f: ReturnType<typeof fixture>, sql: string): unknown {
   try { return database.prepare(sql).get()!; } finally { database.close(); }
 }
 
-test('v2 upgrades to v3, backfills the creator from history and retains every row', t => {
+test('v2 upgrades to v4, backfills the creator from history and retains every row', t => {
   const f = fixture(t);
   createV2(f, { teams: [{ id: 'team-a', actor: 'lead' }] });
   const store = f.open();
-  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 3);
+  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 4);
   assert.equal(String(store.database.get('SELECT created_by FROM teams WHERE id=?', 'team-a')!.created_by), 'lead');
   assert.deepEqual(columns(f, 'teams').includes('created_by'), true);
   assert.deepEqual(columns(f, 'metadata').includes('limits'), true);
@@ -79,7 +79,7 @@ test('v2 upgrades to v3, backfills the creator from history and retains every ro
   }, /immutable team content/);
 });
 
-test('an unattributable team blocks the v3 migration and preserves the database', t => {
+test('an unattributable team blocks the v4 migration and preserves the database', t => {
   const f = fixture(t);
   createV2(f, { teams: [{ id: 'team-orphan' }] });
   assert.throws(f.open, { code: 'STORAGE_UNAVAILABLE' });
@@ -88,7 +88,7 @@ test('an unattributable team blocks the v3 migration and preserves the database'
   assert.equal(columns(f, 'teams').includes('created_by'), false);
 });
 
-test('a live attempt blocks the v3 migration without changing the version', t => {
+test('a live attempt blocks the v4 migration without changing the version', t => {
   const f = fixture(t);
   createV2(f, { live: true, teams: [{ id: 'team-a', actor: 'lead' }] });
   assert.throws(f.open, { code: 'STALE_ATTEMPT' });
@@ -97,10 +97,10 @@ test('a live attempt blocks the v3 migration without changing the version', t =>
   assert.equal(columns(f, 'teams').includes('created_by'), false);
 });
 
-test('a fresh database is created at v3 with empty limits and the creator column', t => {
+test('a fresh database is created at v4 with empty limits and the creator column', t => {
   const f = fixture(t);
   const store = f.open();
-  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 3);
+  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 4);
   assert.equal(String(store.database.get('SELECT limits FROM metadata')!.limits), loadActiveConfiguration(f.root).limitsDigest);
   assert.equal(columns(f, 'teams').includes('created_by'), true);
   store.close();
@@ -116,7 +116,7 @@ test('a policy change migrates at the zero-work boundary and then requires a reb
   // The upgrade is allowed because nothing is in flight, but the open then refuses:
   // the stored policy no longer matches the running configuration.
   assert.throws(f.open, { code: 'STALE_POLICY' });
-  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 3);
+  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 4);
   assert.equal(String((scalar(f, 'SELECT policy FROM metadata') as { policy: string }).policy), fake);
   // Rebinding at the same boundary completes the cutover.
   rebindPolicyTo(f.root, loadActiveConfiguration(f.root), 'policy change at the release boundary');

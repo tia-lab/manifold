@@ -1,8 +1,8 @@
 # First-class team rooms
 
-Status: **proposed for owner review**. This spec turns the full-power test findings
-("teams do not organize/communicate beyond ACKs") into a product design. No
-implementation is included here.
+Status: **slice 1 implemented** (schema v4 + room core). Slices 2–5 are proposed.
+This spec turns the full-power test findings ("teams do not organize/communicate
+beyond ACKs") into a product design.
 
 ## Decision summary
 
@@ -14,6 +14,22 @@ implementation is included here.
 - Observers may be read-only room readers via an opt-in role permission.
 - Rooms are asynchronous and durable, never a chat/polling loop.
 - No arbitrary rooms in v1: team rooms only, plus the team principal/owner.
+
+## Implementation (slice 1)
+
+- `SCHEMA_VERSION = 4`; additive `ROOM_SCHEMA` with `rooms`, `room_messages`,
+  `room_deliveries`, `room_readers` and `room_operations`. v3 databases migrate
+  additively at the zero-live-attempt boundary.
+- `src/storage/rooms.ts`: `RoomService.open`, `post`, `read`, `ack`, `prune`.
+  One message row; one delivery per active non-sender member; atomic capacity
+  check; idempotent post/ack receipts; closed rooms refuse posts but remain
+  readable; owner oversight read.
+- Protocol: `room.post` and `room.read`; `ack` accepts a room message id and
+  processes only the caller's delivery.
+- `now`/inbox/attention/transport integration, team policy, reader grants and the
+  TUI are **not** in slice 1 (slices 2–4).
+- Tests: `tests/rooms-core.test.ts` — post/read/observer denial, per-delivery ACK,
+  idempotency, closed room, schema v4 tables, cap pruning and unread retention.
 
 ## Current model (what exists)
 

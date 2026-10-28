@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 // Force the bounded partial indexes: SQLite may otherwise choose retained history.
 export const INBOX_QUERY = 'SELECT * FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?';
 export const OUTBOX_QUERY = 'SELECT * FROM messages INDEXED BY outbox_pending WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
@@ -204,3 +204,49 @@ BEGIN SELECT RAISE(ABORT,'retained operation receipt for unread mail'); END;
 `;
 
 export const SCHEMA = BASE_SCHEMA + ORG_SCHEMA;
+
+
+// v4: first-class team rooms. One message + per-member deliveries; observers read-only.
+export const ROOM_SCHEMA = `
+CREATE TABLE IF NOT EXISTS rooms (
+  id TEXT PRIMARY KEY,
+  team TEXT NOT NULL UNIQUE REFERENCES teams(id),
+  created_at INTEGER NOT NULL,
+  closed_at INTEGER
+) STRICT;
+CREATE TABLE IF NOT EXISTS room_messages (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  room TEXT NOT NULL REFERENCES rooms(id),
+  sender TEXT NOT NULL,
+  conversation TEXT NOT NULL,
+  correlation TEXT,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS room_messages_room ON room_messages(room, seq);
+CREATE TABLE IF NOT EXISTS room_deliveries (
+  message TEXT NOT NULL REFERENCES room_messages(id) ON DELETE CASCADE,
+  recipient TEXT NOT NULL,
+  observed_at INTEGER,
+  processed_at INTEGER,
+  published_at INTEGER,
+  PRIMARY KEY (message, recipient)
+) STRICT;
+CREATE INDEX IF NOT EXISTS room_delivery_pending ON room_deliveries(recipient, processed_at);
+CREATE TABLE IF NOT EXISTS room_readers (
+  room TEXT NOT NULL REFERENCES rooms(id),
+  agent TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  PRIMARY KEY (room, agent)
+) STRICT;
+CREATE TABLE IF NOT EXISTS room_operations (
+  actor TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  result TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  PRIMARY KEY (actor, request_id)
+) STRICT;
+`;

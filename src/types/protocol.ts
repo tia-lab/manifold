@@ -36,6 +36,22 @@ export const SendSchema = z.strictObject({
 export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,
 });
+const roomBody = z.string().min(1).max(65536).refine(s => Buffer.byteLength(JSON.stringify(s), 'utf8') <= 65536);
+export const RoomPostSchema = z.strictObject({
+  op: z.literal('room.post'), requestId: Id, room: Id, conversationId: Id,
+  body: roomBody, correlationId: Id.optional(),
+});
+export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id, ...page });
+export const RoomMessageSchema = z.strictObject({
+  id: Id, sender: Id, conversationId: Id, correlationId: Id.nullable(),
+  body: z.string(), createdAt: sequence,
+});
+export const RoomReadPageSchema = z.strictObject({
+  ok: z.literal(true), items: z.array(RoomMessageSchema), next: sequence.nullable(),
+});
+export const RoomPostResultSchema = z.strictObject({
+  accepted: z.literal(true), op: z.literal('room.post'), messageId: Id, room: Id, delivered: sequence,
+});
 export const TeamComposeSchema = z.strictObject({
   op: z.literal('team.compose'), requestId: Id, template: Id, name: Id.optional(),
   size: z.number().int().min(1).max(16).optional(),
@@ -156,6 +172,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit, ...projection }),
   z.strictObject({ op: z.literal('inbox'), ...page, ...projection }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional(), ...projection }), SendSchema, AckSchema,
+  RoomPostSchema, RoomReadSchema,
   HelpSchema, NowSchema, DiagnoseSchema, OrgListSchema, AssignmentCloseSchema,
   IssueTemplateSchema, IssueOpenSchema,
   z.strictObject({ op: z.literal('whoami') }),

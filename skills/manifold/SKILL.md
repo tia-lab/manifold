@@ -42,6 +42,8 @@ activates. Never type an identifier from prose: copy it from a result.
 
 Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadlines + pending + up to five pendingMessages);
 `issue.template {category}` / `issue.open {...}` (structured reports about Manifold itself when enabled);
+`room.post {requestId,room,conversationId,body,correlationId?}` / `room.read {room,after?,limit?}`
+(team room; ack the exact room message id; observers read only when granted);
 `help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
 `peers {after?,limit?,fields?}` (`canSendTo`/`canReceiveFrom`; `canSend`/`canReceive` are aliases); `inbox {after?,limit?,fields?}`;
 `history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;

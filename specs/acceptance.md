@@ -493,13 +493,13 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-494 of 503 (50.0KB limit). Use offset=495 to continue.]
-- 2026-10-28 observer project assignment visibility (C): added optional role permission
-  `readProjectAssignments` (default false) and `scope:"project"` on
-  `org.assignments`/`org.list`. Non-owners receive a redacted summary
-  (id, task, team, assigner, assignee, state, nextAction, timestamps); goal, acceptance,
-  exclusions, claims and evidence are never returned. Owners retain full records;
-  `now` uses project scope when permitted and falls back to self on `DENIED`.
-  The full-power observer profile and brief now use project scope. Test:
-  `tests/agent-ergonomics.test.ts` (observer project view, worker denied, redaction,
-  org.list and now). Full suite and check passed.
+
+[Showing lines 1-495 of 506 (50.0KB limit). Use offset=496 to continue.]
+- 2026-10-28 team rooms slice 1 (executed, deterministic): schema v4 additive
+  migration; `rooms`, `room_messages`, `room_deliveries`, `room_readers`,
+  `room_operations`; `RoomService` post/read/ACK/prune; `room.post`/`room.read`
+  protocol; one message plus per-member deliveries; atomic capacity check;
+  idempotent post and ACK receipts; closed-room reads; owner oversight; room
+  retention cap with unread deliveries retained. `tests/rooms-core.test.ts` (6
+  tests) and migration/version expectations updated. Full suite and check passed.
+  Not yet: inbox/attention/transport union, team policy/reader grants, TUI.

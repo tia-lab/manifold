@@ -73,7 +73,7 @@ Omitted fields use the schema defaults:
 | `roles`                 | 1..64 role entries. `sendTo` is default-deny; each route is `{ "role": "...", "scope": "same-team" }` or `"project"`.                                  |
 | `teamIds`               | 1..64 declared team names.                                                                                                                             |
 | `agents`                | 1..256 agents: `id`, `role`, `team`, optional `parentId`. Roles and teams must resolve.                                                                |
-| *(activation limits)*   | Not a profile field: `config.json` `limits` carry `maxActiveAttempts` (default `8`, range 1..256) and the reserved-attempt budget.                       |
+| *(activation limits)*   | Not a profile field: `config.json` `limits` carry `maxActiveAttempts` (default `8`, range 1..256), the reserved-attempt budget and optional `maxStoredMessages` / `maxStoredRoomMessages` retention caps. |
 | `connection.serversEnv` | Name of the environment variable holding NATS server URLs. Only the name is stored.                                                                    |
 | `connection.auth`       | `{"mode":"none"}`, `{"mode":"token","tokenEnv":"..."}` or `{"mode":"creds","fileEnv":"..."}`. Credentials stay in the environment/file, never in JSON. |
 | `teams`                 | Optional team-management object. Omit it for communication only.                                                                                       |
@@ -459,6 +459,16 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   the redacted summary, owners get full records. `now` uses project scope when allowed.
   `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
   `org.launches` `{after?, limit?, intent?}`.
+
+### Team rooms
+
+- `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
+  room message and one delivery per other active team member; the sender is not a
+  delivery. The post is refused atomically if any recipient is at the pending cap.
+- `room.read` `{room, after?, limit?}` — room history for active members, explicit
+  read-only readers, or owner oversight. Reading never ACKs.
+- `ack` `{requestId, messageId}` — acknowledges the caller's delivery of a room
+  message, exactly like a DM; unread room deliveries are never pruned.
 
 ### Messaging
 - `send` `{requestId, to, conversationId, body, correlationId?}` — `conversationId` is yours to

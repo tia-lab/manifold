@@ -60,7 +60,7 @@ test('v1 upgrades additively with zero live attempts and records the teamsBluepr
   const f = migrationFixture(t);
   createV1(f);
   const store = f.open();
-  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 3);
+  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 4);
   assert.equal(String(store.database.get('SELECT blueprint FROM metadata')!.blueprint), loadActiveConfiguration(f.root).blueprintDigest);
   for (const table of ['teams', 'team_members', 'teams_history', 'tasks', 'assignments',
     'assignment_phases', 'claims', 'creation_intents', 'org_operations']) assert.ok(tables(f).includes(table), table);
@@ -99,12 +99,12 @@ test('unknown and future databases are refused without reset or row loss', t => 
   mkdirSync(join(future.root, '.pi/manifold/state'), { recursive: true });
   const database = new DatabaseSync(statePath(future));
   database.exec(BASE_SCHEMA);
-  database.prepare('INSERT INTO metadata(singleton,version,project,root,policy) VALUES(1,4,?,?,?)').run(
+  database.prepare('INSERT INTO metadata(singleton,version,project,root,policy) VALUES(1,5,?,?,?)').run(
     future.manifest.projectId, realpathSync(future.root), loadActiveConfiguration(future.root).policyDigest);
   database.close();
   assert.throws(future.open, { code: 'STORAGE_UNAVAILABLE' });
   const retained = new DatabaseSync(statePath(future));
-  try { assert.equal(Number(retained.prepare('SELECT version FROM metadata').get()!.version), 4); } finally { retained.close(); }
+  try { assert.equal(Number(retained.prepare('SELECT version FROM metadata').get()!.version), 5); } finally { retained.close(); }
 });
 
 test('an activated database rejects a changed teamsBlueprint digest before effects', t => {
@@ -120,6 +120,6 @@ test('an activated database rejects a changed teamsBlueprint digest before effec
   const database = new DatabaseSync(statePath(f));
   try {
     assert.equal(String(database.prepare('SELECT blueprint FROM metadata').get()!.blueprint), original);
-    assert.equal(Number(database.prepare('SELECT version FROM metadata').get()!.version), 3);
+    assert.equal(Number(database.prepare('SELECT version FROM metadata').get()!.version), 4);
   } finally { database.close(); }
 });

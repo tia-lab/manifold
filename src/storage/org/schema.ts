@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Database } from '../database.ts'
-import { HUMAN_ROLE_COLUMN, ORG_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
+import { HUMAN_ROLE_COLUMN, ORG_SCHEMA, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
 import { reconcileBoundary } from '../../coordination.ts'
 import { ManifoldError, requireThat, safeError } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
@@ -101,7 +101,7 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     const row = database.prepare('SELECT * FROM metadata WHERE singleton=1')
       .get() as | { version?: number; project?: string; root?: string; policy?: string } | undefined
     if (!row || row.version === SCHEMA_VERSION) return
-    requireThat(row.version === 1 || row.version === 2, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
+    requireThat(row.version === 1 || row.version === 2 || row.version === 3, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
         String(row.version) + ' versus running ' + SCHEMA_VERSION + '); do not reset history.')
     requireThat(row.project === project && row.root === root, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored project/root ' +
         String(row.project) + ' ' + String(row.root) + ' versus running ' + project + ' ' + root + '); do not reset history.')
@@ -124,6 +124,7 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     addTeamsBlueprintColumn(database)
     addV3Columns(database)
     database.exec(ORG_SCHEMA)
+    database.exec(ROOM_SCHEMA)
     backfillCreator(database)
     rebuildTeamTrigger(database)
     database.prepare('UPDATE metadata SET version=?, blueprint=?, limits=? WHERE singleton=1')
@@ -148,6 +149,7 @@ export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string
     ensureColumn(database.db, 'provisioned_panes', 'release_attempt',
       'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
   database.db.exec(ORG_SCHEMA)
+  database.db.exec(ROOM_SCHEMA)
   const row = database.get('SELECT blueprint FROM metadata WHERE singleton=1') as { blueprint?: string } | undefined
   const stored = String(row?.blueprint ?? '')
   if (stored === teamsBlueprintDigest) return

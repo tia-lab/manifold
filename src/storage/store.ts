@@ -9,6 +9,7 @@ import type { Limits } from '../types/limits.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import { seatAgents } from './seats.ts';
+import { RoomService } from './rooms.ts';
 import { pruneMessages } from './retention.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
@@ -72,6 +73,7 @@ export class Store {
   readonly limitsHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
+  readonly rooms: RoomService;
   constructor(root: string, options?: {
     launcher?: Launcher; paneProvider?: PaneProvider; terminator?: SessionTerminator;
     launchEnv?: Readonly<Record<string, string>>; servers?: string;
@@ -91,6 +93,7 @@ export class Store {
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash, this.limitsHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash, this.limitsHash);
     ensureOrgSchema(this.database, this.teamsBlueprintHash);
+    this.rooms = new RoomService(this.database, this.policy, this.limits);
     // Adopt the running human-facing role only while it is still unknown, so a later
     // rebind can never move the owner channel silently. Read first: a no-op UPDATE still
     // opens a write transaction, which made every activation wait on (and lose to) any
@@ -117,6 +120,7 @@ export class Store {
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
     // Steady state is one read; a write happens only when the table is over the cap.
     this.pruneStoredMessages();
+    this.rooms.prune();
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = options?.servers ?? process.env[serverKey];
     const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
@@ -242,6 +246,8 @@ export class Store {
   private ack(binding: Binding, request: Ack): MutationResult {
     return this.database.transaction(() => {
       this.guard(binding);
+      const roomAck = this.rooms.ack(binding.agentId, request);
+      if (roomAck) return roomAck;
       const row = this.database.get('SELECT seq,recipient FROM messages WHERE id=?', request.messageId);
       requireThat(row?.recipient === binding.agentId, 'DENIED', 'Only the exact message recipient can acknowledge.');
       const replay = this.replay(binding.agentId, request);
@@ -267,6 +273,14 @@ export class Store {
       (request as { evidence?: unknown }).evidence = JSON.stringify(request.evidence);
     if (request.op === 'help') return { ok: true, ...helpFor(request.for) };
     if (request.op === 'diagnose') return { ok: true, ...doctorReport(this.root) };
+    if (request.op === 'room.post') {
+      this.guard(binding);
+      return { ok: true, result: this.rooms.post(binding.agentId, request) };
+    }
+    if (request.op === 'room.read') {
+      this.guard(binding);
+      return this.rooms.read(binding.agentId, request);
+    }
     if (request.op === 'send' || request.op === 'ack') {
       const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
       let delivery: Record<string, unknown>;
