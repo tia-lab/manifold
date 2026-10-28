@@ -25,7 +25,7 @@ import { WatchdogPump, watchdogContent } from './watchdog.ts';
 import type { Expectation } from './types/org.ts';
 import { ManifoldError, requireThat, safeError } from './errors.ts';
 import { footerStatus, inspect } from './inspector.ts';
-import { showManifoldMenu } from './tui/menu.ts';
+import { showManifoldOverlay } from './tui/overlay.ts';
 import type { MenuAction, MenuItem, MenuView } from './tui/menu.ts';
 
 export default function manifold(pi: ExtensionAPI,
@@ -430,7 +430,7 @@ export default function manifold(pi: ExtensionAPI,
       return;
     }
     for (;;) {
-      const action = await showManifoldMenu(ctx, menuView(rootOf(ctx)));
+      const action = await showManifoldOverlay(ctx, () => menuView(rootOf(ctx)));
       if (!action || action === 'quit') { refreshStatus(); return; }
       try { await runMenuAction(action, ctx); }
       catch (error) {

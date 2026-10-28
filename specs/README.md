@@ -20,6 +20,7 @@ most permissive text. Project adoption cannot override its existing safety rules
 | [communication.md](communication.md) | Frozen first-slice schemas, limits and recovery |
 | [agent-ergonomics.md](agent-ergonomics.md) | Agent-facing help/now/diagnose/org.list/close, evidence objects, projection and notice triage |
 | [issue-reporting.md](issue-reporting.md) | Optional file-backed agent issue reports: config, templates, dedupe, caps, no git |
+| [manifold-overlay.md](manifold-overlay.md) | Overlay TUI shell: status, actions, keyboard, fallback, testable render |
 
 ## Agreed product requirements
 

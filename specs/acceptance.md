@@ -488,13 +488,13 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-489 of 499 (50.0KB limit). Use offset=490 to continue.]
-- 2026-10-28 canonical config rename (owner-directed): `.pi/manifold/config.json` is
-  now the only configuration file. Legacy detection, the `legacyFiles` fields, the
-  footer legacy suffix and doctor legacy reporting were removed; there is no fallback
-  or migration hint. The tracked live pointer was renamed with `git mv`, the active
-  `pm-managed` profile and its issue block are unchanged, the policy digest stayed
-  `53604647474c` (the filename is not hashed) and live attempts remained zero.
-  Examples were renamed to `config.*.example.json` and nested `config.json`.
-  `npm run check` passed; `npm test` passed 427 tests with 1 opt-in NATS skip and
-  0 failures. No rebind was required.
+
+[Showing lines 1-490 of 501 (50.0KB limit). Use offset=491 to continue.]
+- 2026-10-28 overlay TUI shell (slice 1): `/manifold` now opens a custom overlay
+  when the host supports `ctx.ui.custom`; the select prompt remains the fallback
+  for RPC/test hosts. Status header, action list, selected detail and key legend
+  render width-clamped; the action → run → reopen loop is unchanged. New
+  `tests/tui-overlay.test.ts` (4 tests) covers widths 32/64/100, selection,
+  Enter/Esc, single-shot close, empty view and fallback. `npm run check` passed;
+  `npm test` passed 430 tests with 1 opt-in NATS skip and 0 failures. Limitation:
+  Inspect/Activity/Settings tabs are deferred; no live visual/keyboard run yet.
