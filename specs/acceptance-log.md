@@ -239,3 +239,11 @@ and historical probes.
   `blockedBy` stays terminal; `task.create` is documented as definition-only;
   `room.read` denial is documented as throwing with stable codes; unknown request
   fields name the op and property. Focused/full suite passed; live rerun pending.
+
+- 2026-10-28 run-4 full-power (executed, PASS 40/40, 412s): both reviews completed,
+  8 grant notices, 10 room requests and 96 observer message notices. Seven new
+  reports were filed: team.scale one-member calls; no assignment-claim release;
+  design path claim blocking implementation; room.request CONFLICT when already
+  granted; room.read after cursor undocumented; room.read missing the cursor it
+  requires; and ROOM_NOT_GRANTED naming an absent grant notice. Full suite/check
+  passed; the new reports remain open.
