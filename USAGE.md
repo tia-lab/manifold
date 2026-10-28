@@ -386,8 +386,10 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 
 One command: `/manifold`.
 
-- `/manifold` opens the TUI home — status, activate, inspect, messages, doctor, attention,
-  reconcile, rebind, release and profiles. Every action below is a menu entry.
+- `/manifold` opens the TUI home — status, activate, inspect, messages, system map, doctor,
+  attention, reconcile, rebind, release and profiles. Every action below is a menu entry.
+  **System map** shows every team’s topology and active members, then every team room
+  with its state and members, marking your binding.
 - `/manifold <verb> [args]` runs the same action directly (automation, scripts, panes).
 
 Create a configuration explicitly (activation never scaffolds one):
