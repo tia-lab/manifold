@@ -15,6 +15,7 @@ export interface FixtureOptions {
   crew?: boolean;
   maxAttempts?: number;
   perOwnerQuota?: number;
+  pm?: boolean;
   teams?: boolean;
 }
 
@@ -58,6 +59,8 @@ export function writeProject(root: string, options: FixtureOptions): string {
     permissions: {
       lead: { mayAssign: true, mayDispatch: true, compose: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'] },
         scale: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      ...(options.pm ? { pm: { mayAssign: true, mayDispatch: true,
+        compose: { templates: ['crew'] }, scale: { templates: ['crew'], scope: 'own' }, retireOwn: 'own' } } : {}),
       worker: {},
     },
     launchProfiles: {
@@ -74,11 +77,13 @@ export function writeProject(root: string, options: FixtureOptions): string {
         ? [{ role: 'observer', scope: 'project' as const }] : [])]),
       worker: role(workerRoutes),
       observer: role([]),
+      ...(options.pm ? { pm: role([{ role: 'lead', scope: 'project' as const }]) } : {}),
     },
     teamIds: ['core'],
     agents: [
       ...agents.map((id, index) => ({ id, role: index === 0 ? 'lead' : 'worker', team: 'core' })),
       ...observer,
+      ...(options.pm ? [{ id: 'pm', role: 'pm', team: 'core' }] : []),
     ],
     limits: { maxActiveAttempts: options.maxAttempts ?? 20, reservedAttempts: options.reservedAttempts ?? 1 },
     connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
