@@ -6,7 +6,11 @@ for p in /proc/[0-9]*; do
   for fd in "$p"/fd/*; do
     t=$(readlink "$fd" 2>/dev/null)
     case "$t" in
-      *manifold.sqlite*"$fragment"*) echo "${p#/proc/} $t" ;;
+      *manifold.sqlite*)
+        case "$t" in
+          *"$fragment"*) echo "${p#/proc/} $t" ;;
+        esac
+        ;;
     esac
   done
 done | sort -u

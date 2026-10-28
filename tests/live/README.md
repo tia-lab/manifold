@@ -2,11 +2,18 @@
 
 These rules exist because two runs were lost to harness mistakes, not product bugs.
 
+## 0. Roots live on a local filesystem
+On the `/media` mount the panes' `-wal`/`-shm` inodes were **unlinked underneath them** (`/proc/*/fd`
+showed `(deleted)`), so their commits were invisible to other processes and lost on close. The
+same panes on `/tmp` kept live WAL handles. Live roots are therefore created under
+`/tmp/manifold-live/<name>` by `prepareLocalRoot` and exposed as a symlink
+`tests/live/<test>/root`. Never point panes at a root on `/media`.
+
 ## 1. Never rebuild a root under live panes
 Close the test's tabs first, then wait until **zero** processes hold the root's DB:
 
 ```bash
-bash /tmp/fds.sh | wc -l   # must print 0 before rm/prepare
+bash tests/live/fds.sh <path-fragment> | wc -l   # must print 0 before rm/prepare
 ```
 
 A pane that keeps a deleted `-wal`/`-shm` inode keeps accepting writes that nobody can read.

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
 // Shared fixture for the live tests: a current-format project root (project.json inline),
@@ -81,4 +82,22 @@ export function writeProject(root: string, options: FixtureOptions): string {
 export function assertFresh(root: string): void {
   if (existsSync(join(root, '.pi/manifold/state/manifold.sqlite')))
     throw new Error('Refusing a reused root: ' + root + ' already has a state database.');
+}
+
+// Live roots must live on a local filesystem: on the /media mount the WAL/SHM inodes of a
+// project opened by several panes were unlinked underneath them, so commits became invisible.
+// The test directory keeps a symlink at <test>/root -> the local root for stable paths.
+export function liveRoot(name: string): string {
+  return join(tmpdir(), 'manifold-live', name);
+}
+export function prepareLocalRoot(name: string,
+  options: Omit<FixtureOptions, 'projectId'> & { projectId: string }, linkPath = name + '/root'): string {
+  const root = liveRoot(name);
+  assertFresh(root);
+  writeProject(root, options);
+  const link = join(dirname(new URL(import.meta.url).pathname), linkPath);
+  mkdirSync(dirname(link), { recursive: true });
+  rmSync(link, { recursive: true, force: true });
+  symlinkSync(root, link, 'dir');
+  return root;
 }

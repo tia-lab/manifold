@@ -20,3 +20,7 @@ coverage/
 tests/live/**/root/
 tests/live/**/verified.json
 tests/live/**/observations.jsonl
+
+tests/live/**/root
+tests/live/**/root-unreachable
+tests/live/**/unreachable
