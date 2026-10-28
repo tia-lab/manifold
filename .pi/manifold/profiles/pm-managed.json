@@ -1,5 +1,9 @@
 {
   "format": 1,
+  "issue": {
+    "active": true,
+    "path": "/media/Development/AI/manifold/.dev/issues"
+  },
   "humanFacingRole": "lead",
   "roles": {
     "lead": {

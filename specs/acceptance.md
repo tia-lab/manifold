@@ -486,16 +486,13 @@ launch/working status is not accepted as communication evidence.
   ACK PING. Alpha must automatically wake, fetch PONG and ACK it. No parent relay,
 
 
-[Showing lines 1-487 of 500 (50.0KB limit). Use offset=488 to continue.]
-- 2026-10-28 issue reporting v1 (feature-gated, file-backed): implemented optional
-  `issue {active,path,categories}`, `issue.template`, `issue.open`, strict
-  category templates, exact-fingerprint extend, near-match CONFLICT with explicit
-  extend/forceNew, per-agent caps, placeholder/secret rejection, writer lock and
-  atomic JSON+Markdown files. No git, push, close or reopen. The block participates
-  in the policy digest; selected profiles must agree on it. `npm run check` passed
-  (TypeScript, 700-line and Markdown gates); `npm test` passed 429 tests with
-  1 opt-in NATS skip and 0 failures. New coverage: `tests/issue-reporting.test.ts`
-  (12 tests: config fail-closed, digest, template, create, extend, near match,
-  replay, validation, caps, RequestSchema, composition, no git subprocess).
-  Limitation: no live agent run filed a report; no real git clone/push path exists
-  by design; close/reopen is explicitly out of scope.
+
+[Showing lines 1-488 of 502 (50.0KB limit). Use offset=489 to continue.]
+- 2026-10-28 live issue enablement (owner-directed): the active `pm-managed` clone
+  profile now carries `issue {active:true, path:/media/Development/AI/manifold/.dev/issues}`;
+  `.dev` is gitignored. Stored policy was rebound with zero live attempts:
+  `4220ccac2764 -> 53604647474c`, `changed=true`. A cutover probe bound `lead`,
+  verified `IssueService.template('bug')` = `v1-5fb048cfd24a`, then released the
+  probe attempt (audited; remaining live 0). `loadActiveConfiguration` reports the
+  issue block and `.dev/issues` exists. Limitation: no agent has filed a live report
+  yet; reports are local and gitignored until the path is pointed at a private clone.
