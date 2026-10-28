@@ -101,8 +101,10 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       "SELECT release_lease_until FROM provisioned_panes WHERE team=? AND agent=? AND release_state='planned' AND closed_at IS NULL LIMIT 1",
       team.id, agent) as { release_lease_until?: number } | undefined
     const now = Date.now()
-    requireThat(!inFlight || Number(inFlight.release_lease_until ?? 0) <= now, 'CONFLICT',
-      'Member release is in progress; wait for its lease.')
+    const leaseUntil = Number(inFlight?.release_lease_until ?? 0)
+    requireThat(leaseUntil <= now, 'CONFLICT',
+      'Member release is in progress; retry after ' + new Date(leaseUntil).toISOString() +
+      ' (an expired lease is adopted).')
     // Scale is one-at-a-time per team: a planned release for another member would make
     // pane accounting ambiguous, so add/drain/remove all refuse while its lease is live.
     const otherInFlight = host.database.get(
@@ -130,10 +132,18 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
     host.database.run(
       "UPDATE provisioned_panes SET release_state=NULL,release_actor=NULL,release_request=NULL," +
       'release_requested_at=NULL,release_lease_until=NULL,release_attempt=NULL' +
-      ' WHERE team=? AND agent=? AND release_state=?',
-      decision.team, agent, 'planned')
+      " WHERE team=? AND agent=? AND release_state='planned' AND release_request=?",
+      decision.team, agent, request.requestId)
     throw error
   }
+  // A record refusal must not leave a dead intent holding the lease: clear it outside the
+  // record transaction (an in-transaction clear would roll back with it), CASed on our request.
+  const clearIntent = () => host.database.run(
+    "UPDATE provisioned_panes SET release_state=NULL,release_actor=NULL,release_request=NULL," +
+    'release_requested_at=NULL,release_lease_until=NULL,release_attempt=NULL' +
+    " WHERE team=? AND agent=? AND release_state='planned' AND release_request=?",
+    decision.team, agent, request.requestId)
+  try {
   return host.mutate(actor, request, () => host.requireScale(actor, host.team(request.team)), () => {
       const team = host.team(request.team)
       requireThat(team.id === decision.team, 'CONFLICT', 'Member release target changed; nothing recorded.')
@@ -144,19 +154,25 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
       requireThat(!host.database.get(
         "SELECT id FROM launches WHERE team=? AND agent=? AND state IN ('requested','launching','uncertain')", team.id, agent),
         'CONFLICT', 'Scale-down candidates changed; nothing is recorded as closed.')
-      // Re-plan: the whole candidate set (panes, tabs *and* attempt) must be unchanged.
+      // Re-plan: the pane/tab targets must be unchanged. The attempt is handled by the record:
+      // a session that released itself during the close is expected, a new live one is not.
       const current = host.terminations.planMember(team.id, agent, actor)
-      requireThat(JSON.stringify(current) === JSON.stringify(decision.plan), 'CONFLICT',
+      requireThat(JSON.stringify(current.target) === JSON.stringify(decision.plan.target), 'CONFLICT',
         'Scale-down candidates changed; nothing is recorded as closed.')
       const closed = host.terminations.recordMemberClosed(actor, request, team.id, agent, decision.plan)
       host.database.run('UPDATE team_members SET left_at=? WHERE team=? AND agent=? AND left_at IS NULL',
         Date.now(), team.id, agent)
       host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
         closed.closedTabs + ' tab(s); attempt ' + (closed.attempt === 'ended' ? 'ended: true'
+          : closed.attempt === 'released-by-session' ? 'released by its session during the close'
           : closed.attempt === 'unverified' ? 'release unverified (the planned attempt ended in a lost window)'
             : 'ended: no live attempt at decision'), actor, request)
       return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}
     }) as AnyTeam
+  } catch (error) {
+    clearIntent()
+    throw error
+  }
 }
 
 type RetirePlan = { team: Team; termination: TerminationPlan; nonProvisioned: string[] }

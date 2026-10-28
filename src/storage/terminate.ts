@@ -14,7 +14,7 @@ export interface OpenPane {
   pane: string;
   tab: string;
 }
-export type AttemptOutcome = 'ended' | 'unverified' | 'none'
+export type AttemptOutcome = 'ended' | 'released-by-session' | 'unverified' | 'none'
 export interface MemberReleasePlan {
   target: CloseTarget;
   attempt?: string;
@@ -156,6 +156,13 @@ export class TerminationService {
     // The durable planned attempt makes a lost close window auditable: when this request
     // planned no attempt (the crash retry saw none), the stored one is disclosed or ended.
     const planned = plan.attempt ?? (stored?.release_attempt ? String(stored.release_attempt) : undefined)
+    // A new live session for the member means the closed pane is not the session we would record.
+    const live = this.env.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent) as
+      { id?: string } | undefined
+    // A live attempt may only be the one the decision planned; anything else is a session that
+    // appeared during the close (including a first-ever bind), which must not be recorded shut.
+    requireThat(!live?.id || (plan.attempt !== undefined && String(live.id) === plan.attempt), 'CONFLICT',
+      'Member has a new live session; nothing is recorded as closed.')
     let attempt: AttemptOutcome = planned ? 'unverified' : 'none'
     if (planned) {
       const changed = this.env.database.run(
@@ -163,6 +170,11 @@ export class TerminationService {
       if (Number(changed.changes) === 1) {
         attempt = 'ended';
         this.recordRelease({ agent, attempt: planned }, team, actor, request.requestId, 'member release', Date.now());
+      } else if (plan.attempt) {
+        // The attempt ended during the close: the closed session released itself. Accept only
+        // when the row exists (same agent); a missing row stays unverified.
+        const row = this.env.database.get('SELECT ended_at FROM attempts WHERE id=? AND agent=?', plan.attempt, agent)
+        if (row && row.ended_at !== null && row.ended_at !== undefined) attempt = 'released-by-session'
       }
     }
     return { closedPanes, closedTabs: plan.target.tabs.length, attempt };

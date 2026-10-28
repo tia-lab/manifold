@@ -11,7 +11,7 @@ clean_tabs() {
   for t in $(herdr tab list 2>&1 | python3 -c "import json,sys; print(' '.join(x['tab_id'] for x in json.load(sys.stdin)['result']['tabs'] if x['workspace_id']=='$WS' and x['tab_id']!='$MAIN'))"); do
     herdr tab close "$t" >/dev/null 2>&1
   done
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     [ "$(bash tests/live/fds.sh | wc -l)" = "0" ] && return 0
     sleep 0.5
   done
@@ -34,7 +34,7 @@ start_agent() {
 }
 
 wait_ready() {
-  for i in $(seq 1 80); do
+  for _ in $(seq 1 80); do
     sleep 0.5
     r=$(herdr agent get "$1" 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin)['result']['agent']; print('1' if d.get('interactive_ready') else '')" 2>/dev/null)
     [ "$r" = "1" ] && return 0
@@ -114,7 +114,7 @@ start_agent t03-lead "$PL" "$R3" lead lead
 wait_ready "$PL" && wait_manifold "$PL"
 ask "$PL" "$(cat tests/live/03-first-message-wake/operator.txt)"
 W=""
-for i in $(seq 1 120); do
+for _ in $(seq 1 120); do
   sleep 1
   W=$(herdr agent list 2>&1 | python3 -c "import json,sys; a=[x['pane_id'] for x in json.load(sys.stdin)['result']['agents'] if x['workspace_id']=='$WS' and 'worker1' in str(x.get('name'))]; print(a[0] if a else '')")
   if [ -n "$W" ] && herdr agent read "$W" 2>/dev/null | grep -q 'Fabric ACK'; then break; fi

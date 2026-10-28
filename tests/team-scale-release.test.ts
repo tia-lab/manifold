@@ -186,7 +186,7 @@ test('an attempt rebound during the close refuses the record', t => {
   };
   assert.throws(() => store.execute(owner, { op: 'team.scale', requestId: 'rebound',
     team: team.id, remove: 'lead1', reason: 'attempt rebound' }),
-  { code: 'CONFLICT', message: /candidates changed/ });
+  { code: 'CONFLICT', message: /new live session/ });
   assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
   store.close();
 });
@@ -276,5 +276,23 @@ test('a rewritten release intent reports the intent change, not a closed pane', 
     team: team.id, remove: 'lead1', reason: 'intent rewritten' }),
   { code: 'CONFLICT', message: /release intent changed/ });
   assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at, null);
+  store.close();
+});
+
+test('a session that releases itself during the close is recorded, not refused', t => {
+  const f = orgFixture(t), panes = new FakePanes(), terminator = new FakeTerminator();
+  const store = f.open(new FakeLaunch(), panes, terminator), owner = store.bind('human', 'owner');
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, compose('create'))).result.team!;
+  const member = store.bind('lead1', 'lead-self');
+  // Closing the pane fires session_shutdown -> Store.release, which ends the attempt first.
+  terminator.onClose = () => store.database.run(
+    'UPDATE attempts SET ended_at=? WHERE id=?', Date.now(), member.attemptId);
+  OrgMutationEnvelopeSchema.parse(store.execute(owner, { op: 'team.scale', requestId: 'self-release',
+    team: team.id, remove: 'lead1', reason: 'session released itself' }));
+  const history = store.database.get(
+    "SELECT detail FROM teams_history WHERE team=? AND event='scale_remove'", team.id) as { detail: string };
+  assert.match(String(history.detail), /released by its session during the close/);
+  assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at !== null, true);
+  assert.equal(store.database.get("SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND release_state='planned'", team.id)!.n, 0);
   store.close();
 });
