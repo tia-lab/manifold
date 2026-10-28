@@ -95,7 +95,11 @@ artifacts against the report rather than trusting the claim alone.
 Acquire claims atomically at assignment. One unfinished incoming execution assignment
 per worker; control mail is independent. Report only as the current topology holder.
 Finalize only as the assigner. Complete only as the assignee. A completed handshake
-proves the phase record, not correct code or owner acceptance.
+proves the phase record, not correct code or owner acceptance. When a team runs a
+design/review room, do not report or accept completion while a review assignment is
+still merely assigned. Wait for the reviewer's room findings and advanced review
+phase; the accountable lead verifies both the room messages and assignment states
+before final acceptance.
 
 ## Own the wait (the accountable member is responsible, never passive)
 

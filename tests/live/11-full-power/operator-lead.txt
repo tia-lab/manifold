@@ -1,4 +1,4 @@
-LIVE TEST 11 - FULL POWER. You are the lead. Work only through the manifold tool.
+LIVE TEST 11 - FULL POWER (slice 5). You are the lead. Work only through the manifold tool.
 Active budget: 20 minutes. Root: __ROOT__. Repo: __REPO__. Issue path: __ISSUES__.
 Do not edit project configuration, do not commit or push, and do not send anything to the owner.
 
@@ -10,28 +10,36 @@ STEP 2 - compose the observer team:
 
 STEP 3 - send this to pm-1:
 You own eng-a. Use manifold only. Work only in __REPO__; do not read tests/live or Manifold source. Read __REPO__/CONTRACT.md.
-1) team.compose {"op":"team.compose","requestId":"fp-eng-a","template":"eng-elastic","name":"eng-a","size":4,"reason":"full power eng-a","launch":true}. Save the returned team id.
-2) Create tasks with task.create (kind task) for queue core, persistence and HTTP API. Assign them with assign to the active engineer, architect and reviewer in eng-a (read org.teams for the actual team members), with a concrete goal and exact acceptance.
-3) After the first assignment, scale: team.scale {"op":"team.scale","requestId":"fp-scale-a","team":"<team-id>","add":{"agent":"eng-5","role":"engineer"},"reason":"scale to five","launch":true}.
-4) File at least one Manifold issue: issue.template {"op":"issue.template","category":"workflow"}; then issue.open with that templateVersion and every required field, describing real friction you hit. Keep the issue id.
-5) Send lead a report PM-1-DONE with team id, assignment ids, issue ids and test status.
+1) Compose a room-enabled team: {"op":"team.compose","requestId":"fp-eng-a","template":"eng-elastic","name":"eng-a","size":4,"reason":"full power eng-a","launch":true,"room":true}. Save the returned team id and room id.
+2) Read org.teams for the actual team members. Create three task kinds with task.create: "design" assigned to the architect, "review" assigned to the reviewer, and "task" implementation work assigned to the active engineers. Use the exact team id, concrete goals and acceptance.
+3) Send the architect the room id and require a design message in the room, ACKed by the engineer and reviewer. Send the engineers the room id and require a short implementation status in the room. Send the reviewer the exact review task id, room id and a direct requirement to accept the assignment, post review findings in the room after the design, and report back.
+4) Scale to six members with two team.scale calls using free engineer agents that are not already members (for example eng-5 and eng-6). Read org.teams first; never add an existing member twice.
+5) Grant each observer read-only access: room.grant {"op":"room.grant","requestId":"fp-grant-a-1","room":"<room-id>","agent":"obs-1","reason":"observer"}; repeat for obs-2, obs-3 and obs-4.
+6) Do not send PM-DONE early. Use room.read and org.assignments; wait until the reviewer has posted review findings in the room and the review assignment is completion_sent or finalized. If that has not happened after three minutes, send the reviewer a direct reminder and report the blocker, not done. A test run without review findings is a failed run.
+7) File at least one Manifold issue with category workflow: issue.template {"op":"issue.template","category":"workflow"}; then issue.open with that templateVersion and every required field. Keep the issue id.
+8) Only after the review gate passes, send lead a report PM-1-DONE with team id, room id, member count, design/review task ids, issue ids and test status.
 
 STEP 4 - send this to pm-2:
 You own eng-b. Use manifold only. Work only in __REPO__; do not read tests/live or Manifold source. Read __REPO__/CONTRACT.md.
-1) team.compose {"op":"team.compose","requestId":"fp-eng-b","template":"eng-elastic","name":"eng-b","size":4,"reason":"full power eng-b","launch":true}. Save the returned team id.
-2) Create tasks with task.create (kind task) for visibility timeout, retry/backoff, HTTP server and CLI. Assign them with assign to the active engineer, architect and reviewer in eng-b (read org.teams for the actual team members), with a concrete goal and exact acceptance.
-3) After the first assignment, scale: team.scale {"op":"team.scale","requestId":"fp-scale-b","team":"<team-id>","add":{"agent":"eng-4","role":"engineer"},"reason":"scale to five","launch":true}.
-4) File at least one Manifold issue: issue.template {"op":"issue.template","category":"ergonomics"}; then issue.open with that templateVersion and every required field. Keep the issue id.
-5) Send lead a report PM-2-DONE with team id, assignment ids, issue ids and test status.
+1) Compose a room-enabled team: {"op":"team.compose","requestId":"fp-eng-b","template":"eng-elastic","name":"eng-b","size":4,"reason":"full power eng-b","launch":true,"room":true}. Save the returned team id and room id.
+2) Read org.teams for the actual team members. Create three task kinds with task.create: "design" assigned to the architect, "review" assigned to the reviewer, and "task" implementation work assigned to the active engineers. Use the exact team id, concrete goals and acceptance.
+3) Send the architect the room id and require a design message in the room, ACKed by the engineer and reviewer. Send the engineers the room id and require a short implementation status in the room. Send the reviewer the exact review task id, room id and a direct requirement to accept the assignment, post review findings in the room after the design, and report back.
+4) Scale to six members with two team.scale calls using free engineer agents that are not already members (for example eng-3 and eng-4). Read org.teams first; never add an existing member twice.
+5) Grant each observer read-only access: room.grant {"op":"room.grant","requestId":"fp-grant-b-1","room":"<room-id>","agent":"obs-1","reason":"observer"}; repeat for obs-2, obs-3 and obs-4.
+6) Do not send PM-DONE early. Use room.read and org.assignments; wait until the reviewer has posted review findings in the room and the review assignment is completion_sent or finalized. If that has not happened after three minutes, send the reviewer a direct reminder and report the blocker, not done. A test run without review findings is a failed run.
+7) File at least one Manifold issue with category ergonomics: issue.template {"op":"issue.template","category":"ergonomics"}; then issue.open with that templateVersion and every required field. Keep the issue id.
+8) Only after the review gate passes, send lead a report PM-2-DONE with team id, room id, member count, design/review task ids, issue ids and test status.
 
 STEP 5 - send this to obs-1, obs-2, obs-3 and obs-4 separately:
 You are a communication/team observer. Use manifold only.
-1) Read org.teams, org.tasks and org.assignments with scope project (redacted summary) as the phase progresses.
-2) File at least one high-quality Manifold issue using issue.template {"op":"issue.template","category":"workflow"} (or ergonomics/docs) and then issue.open with that templateVersion and every required field. Report real friction in Manifold's coordination, tabs, messages or documentation. Do not do project engineering work.
-3) Send lead a report OBS-____-DONE with the issue id and one sentence of evidence.
+1) After the PM grants read access, use whoami.rooms and org.teams to find the eng-a and eng-b rooms. Read both rooms with room.read; do not post.
+2) Read org.teams, org.tasks and org.assignments with scope project (redacted summary) as the phase progresses.
+3) File at least one high-quality Manifold issue and use the category assigned to you: obs-1 workflow, obs-2 bug, obs-3 docs, obs-4 ergonomics. Use issue.template {"op":"issue.template","category":"<your category>"}; then issue.open with that templateVersion and every required field. Report real friction in Manifold's coordination, rooms, tabs, messages or documentation. Do not do project engineering work.
+4) Send lead a report OBS-____-DONE with the issue id and one sentence of room evidence.
 
 STEP 6 - monitor org.teams, org.assignments and inbox. Do not create other teams and do not do the engineering yourself except final acceptance.
 
-STEP 7 - when the PMs report, run "node --test" in __REPO__ (queue.test.js and api.test.js). Then print exactly LIVE-11-DONE followed by a compact report: teams, assignments, messages, issue ids and the test result.
-STEP 8 - after printing the report, run: touch __ROOT__/evidence/lead-done
+STEP 7 - do not accept PM reports alone. Before final acceptance, read both eng rooms with room.read and read org.assignments. Do not print LIVE-11-DONE and do not touch lead-done until each room has an architect design message and a reviewer findings message, and both review assignments are completion_sent or finalized. If either review is still assigned, message the PM and reviewer, wait, and re-check; report the blocker if it does not advance within the budget.
+STEP 8 - when the review gate passes, run "node --test" in __REPO__ (queue.test.js and api.test.js). Then print exactly LIVE-11-DONE followed by a compact report: teams, room ids, member counts, design/review task ids, issue ids and the test result.
+STEP 9 - after printing the report, run: touch __ROOT__/evidence/lead-done
 If a step fails, report the exact error and continue where possible. Stop when the 20-minute budget is called.

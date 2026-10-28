@@ -497,11 +497,14 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-498 of 509 (50.0KB limit). Use offset=499 to continue.]
-- 2026-10-28 team rooms slice 4 (executed, deterministic): the Manifold TUI now
-  exposes a Messages action that lists team rooms, previews recent messages, posts
-  and acknowledges through the same Store and room service as agents. Observers
-  with read grants can read; posting is denied unless the bound identity is an
-  active member. `tests/tui-messages.test.ts` drives a post and ACK through a fake
-  TUI context. Full suite/check passed. Deferred: per-member NATS hint and the
-  full-power rerun.
+
+[Showing lines 1-499 of 508 (50.0KB limit). Use offset=500 to continue.]
+- 2026-10-28 team rooms slice 5 (executed, live): the full-power harness ran 17
+  agents in four teams, both engineering teams at the six-member cap, and passed
+  all 40 verifier checks. Each room carried an architect design message and a
+  reviewer findings message; both review assignments reached `completion_sent`;
+  all eight observer read grants were active with no observer room deliveries.
+  Six issues covered workflow, bug, ergonomics and docs. A first run exposed
+  premature completion (PM reports accepted while reviews were still `assigned`);
+  the PM/lead gate now requires reviewer room findings and review completion before
+  final acceptance. Seed repo tests/build passed.

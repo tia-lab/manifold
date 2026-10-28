@@ -3,13 +3,13 @@
 Owner-directed final integration test. 20-minute **active** window; setup and teardown
 outside the clock. Disposable root under `/tmp/manifold-live/11-full-power/root`.
 
-## Topology (15 launched agents)
+## Topology (17 launched agents; 19 declared)
 
 | Team | Principal | Members | Thinking |
 | --- | --- | --- | --- |
 | `pm` | lead | lead, pm-1, pm-2 | high |
-| `eng-a` → scale | pm-1 | arch-a, eng-1, rev-a; + eng-5 | low |
-| `eng-b` → scale | pm-2 | arch-b, one engineer, rev-b; + eng-4 | low |
+| `eng-a` → scale ×2 | pm-1 | arch-a, eng-1, rev-a; + two free engineers = 6 | low |
+| `eng-b` → scale ×2 | pm-2 | arch-b, one engineer, rev-b; + two free engineers = 6 | low |
 | `observers` | lead | obs-1 … obs-4 | high |
 
 Model: `deepseek/deepseek-flash`. Launch profiles enforce high for lead/PMs/observers
@@ -41,13 +41,16 @@ The runner:
 1. verifies the loopback NATS broker and Herdr workspace `w9`;
 2. creates a fresh root and starts the lead pane with high thinking;
 3. sends one operator prompt; the lead composes `pm` and `observers`, PMs compose
-   `eng-a`/`eng-b` and scale `eng-a` 4→5;
+   room-enabled `eng-a`/`eng-b`, create design/review work, and scale both 4→6;
 4. captures Herdr tab/agent JSON at initial, scaled and final states;
 5. stops at `BUDGET` (default 1200s), closes tabs and runs `verify.ts`.
 
 ## Success criteria
 
-- Four teams, eng-a scaled to 5, 15 identities/attempts, ≥12 launches.
+- Four teams; both engineering teams loaded to 6; 17 identities/attempts, ≥15 launches.
+- ≥6 assignments; design and review tasks assigned to each architect/reviewer.
+- A design message from each architect and review findings from each reviewer in the team room.
+- Both rooms readable by all four observers through explicit grants, with no observer deliveries.
 - ≥4 assignments and ≥10 messages.
 - ≥4 valid issues across ≥3 categories, with a PM and an observer reporter.
 - Six tabs; max four panes per tab (2x2); scaling adds the two engineers without violating the grid.
@@ -62,22 +65,26 @@ rewritten.
 
 ## Result — 2026-10-28 (executed, passed)
 
-- Verifier: **29/29** checks.
-- Teams: 4 — `pm` 3, `eng-a` 5, `eng-b` 5, `observers` 5.
-- 15 identities, 14 launches, 7 assignments, 21 messages.
-- 6 tabs; maximum 4 panes per tab (2x2). Scaling moved eng-a and eng-b from
-  3 to 4 visible panes by adding eng-5 and eng-4.
-- 7 issues: workflow 4, bug 1, ergonomics 1, docs 1; every PM and all four
-  observers reported at least one.
-- Seed repo `node --test` and `npm run build` passed.
-- Harness note: the runner was edited while bash was executing it, so the stop
-  prompt aborted the shell. All panes/evidence were intact; logs were captured
-  manually and the verifier was run after closing tabs. The stop prompt is fixed;
-  never edit a running script.
+- Verifier: **40/40** checks; active run 366s.
+- Teams: 4 — `pm` 3, `eng-a` 6, `eng-b` 6, `observers` 5.
+- 17 identities, 16 launches, 6 assignments, 40 messages and 15 room messages.
+- Both rooms carried architect design messages and reviewer findings; both review
+  assignments reached `completion_sent`.
+- All eight observer grants were active; observers received zero room deliveries.
+- 6 issues across 4 categories (workflow, bug, ergonomics, docs); every PM and all
+  four observers filed at least one.
+- Maximum four panes per tab; both six-member engineering teams produced
+  `1-of-2`/`2-of-2` overflow tabs.
+- Seed repo `node --test` (9 tests) and `npm run build` passed.
+
+The first rerun exposed a completion-order defect: PMs reported and the lead closed
+after 192s while both review assignments were still `assigned`. The fixed gate
+requires PMs to wait for a reviewer room post and review completion, and requires
+the lead to read both rooms and review assignment states before final acceptance.
 
 ## Limits
 
 Observers do not see private peer messages; they use phase digests and org reads.
-Observers are granted `readProjectAssignments: true` and read `org.assignments`
-with `scope:"project"` (redacted summary).
+Observers are granted `readProjectAssignments: true`, read `org.assignments` with
+`scope:"project"` (redacted summary), and receive explicit read-only room grants.
 Manifold's live project config is not modified. The test does not commit or push.

@@ -77,7 +77,7 @@ while :; do
   sleep 10
   N=$(count_launched)
   if [ "$N" -ge 13 ] && [ "$ALL" = 0 ]; then snap all; ALL=1; fi
-  if [ "$N" -ge 15 ] && [ "$SCALED" = 0 ]; then snap scaled; SCALED=1; fi
+  if [ "$N" -ge 17 ] && [ "$SCALED" = 0 ]; then snap scaled; SCALED=1; fi
   if [ -f "$EVIDENCE/lead-done" ]; then DONE=1; break; fi
   NOW=$(date +%s)
   if [ $((NOW - START)) -ge "$BUDGET" ]; then

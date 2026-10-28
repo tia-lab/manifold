@@ -1,6 +1,6 @@
 # First-class team rooms
 
-Status: **slices 1–4 implemented locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. The full-power rerun remains.
+Status: **slices 1–5 implemented and verified locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. The max-load full-power run passed 40/40.
 This spec turns the full-power test findings ("teams do not organize/communicate
 beyond ACKs") into a product design.
 
@@ -26,6 +26,9 @@ beyond ACKs") into a product design.
   readable; owner oversight read.
 - Protocol: `room.post` and `room.read`; `ack` accepts a room message id and
   processes only the caller's delivery.
+- Slice 5: full-power verification at 17 identities with 6-member engineering
+  teams, architect design messages, reviewer findings and observer read grants.
+  Completion requires review state, not just PM reports.
 - Slice 4: human Messages screen — rooms list, recent preview, post and acknowledge;
   read-only observers are refused posts. Native TUI dialogs, no second renderer.
 - Slice 3: template `room` policy (forbidden/optional/required), compose `room`,

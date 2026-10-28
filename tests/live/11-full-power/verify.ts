@@ -44,8 +44,8 @@ record('exactly four teams', teams.length === 4, 'count=' + teams.length);
 const members = new Map(rows('SELECT t.name AS name, COUNT(m.agent) AS n FROM teams t LEFT JOIN team_members m ON m.team=t.id AND m.left_at IS NULL GROUP BY t.id')
   .map(row => [String(row.name), Number(row.n)]));
 record('pm team has lead + two PMs', (members.get('pm') ?? 0) >= 3, 'members=' + (members.get('pm') ?? 0));
-record('eng-a scaled to five', (members.get('eng-a') ?? 0) >= 5, 'members=' + (members.get('eng-a') ?? 0));
-record('eng-b has four', (members.get('eng-b') ?? 0) >= 4, 'members=' + (members.get('eng-b') ?? 0));
+record('eng-a loaded to six', (members.get('eng-a') ?? 0) >= 6, 'members=' + (members.get('eng-a') ?? 0));
+record('eng-b loaded to six', (members.get('eng-b') ?? 0) >= 6, 'members=' + (members.get('eng-b') ?? 0));
 record('observers team has lead + four', (members.get('observers') ?? 0) >= 5, 'members=' + (members.get('observers') ?? 0));
 
 const owner = (team: string) => String(teams.find(row => row.name === team)?.created_by ?? '');
@@ -54,14 +54,51 @@ record('lead owns pm and observers', owner('pm') === 'lead' && owner('observers'
 record('pm-1 owns eng-a', owner('eng-a') === 'pm-1', 'owner=' + owner('eng-a'));
 record('pm-2 owns eng-b', owner('eng-b') === 'pm-2', 'owner=' + owner('eng-b'));
 
-record('all fifteen identities launched', scalar('SELECT COUNT(DISTINCT agent) AS n FROM attempts') >= 15,
+record('all seventeen identities launched', scalar('SELECT COUNT(DISTINCT agent) AS n FROM attempts') >= 17,
   'distinct attempts=' + scalar('SELECT COUNT(DISTINCT agent) AS n FROM attempts'));
-record('launches recorded', scalar('SELECT COUNT(*) AS n FROM launches') >= 12,
+record('launches recorded', scalar('SELECT COUNT(*) AS n FROM launches') >= 15,
   'launches=' + scalar('SELECT COUNT(*) AS n FROM launches'));
-record('assignments created', scalar('SELECT COUNT(*) AS n FROM assignments') >= 4,
+record('assignments created', scalar('SELECT COUNT(*) AS n FROM assignments') >= 6,
   'assignments=' + scalar('SELECT COUNT(*) AS n FROM assignments'));
 record('messages exchanged', scalar('SELECT COUNT(*) AS n FROM messages') >= 10,
   'messages=' + scalar('SELECT COUNT(*) AS n FROM messages'));
+
+const taskKinds = new Map(rows('SELECT kind, COUNT(*) AS n FROM tasks GROUP BY kind')
+  .map(row => [String(row.kind), Number(row.n)]));
+record('design tasks created', (taskKinds.get('design') ?? 0) >= 2, 'design=' + (taskKinds.get('design') ?? 0));
+record('review tasks created', (taskKinds.get('review') ?? 0) >= 2, 'review=' + (taskKinds.get('review') ?? 0));
+const assigned = rows('SELECT t.kind AS kind, a.assignee AS assignee FROM assignments a JOIN tasks t ON t.id=a.task');
+record('design assigned to each architect',
+  assigned.some(row => row.kind === 'design' && row.assignee === 'arch-a') &&
+  assigned.some(row => row.kind === 'design' && row.assignee === 'arch-b'),
+  JSON.stringify(assigned.filter(row => row.kind === 'design')));
+record('review work reached completion',
+  rows("SELECT a.assignee AS assignee, a.state AS state FROM assignments a JOIN tasks t ON t.id=a.task WHERE t.kind='review'").every(row => ['completion_sent', 'finalized'].includes(String(row.state))),
+  JSON.stringify(rows("SELECT a.assignee AS assignee, a.state AS state FROM assignments a JOIN tasks t ON t.id=a.task WHERE t.kind='review'")));
+record('review assigned to each reviewer',
+  assigned.some(row => row.kind === 'review' && row.assignee === 'rev-a') &&
+  assigned.some(row => row.kind === 'review' && row.assignee === 'rev-b'),
+  JSON.stringify(assigned.filter(row => row.kind === 'review')));
+const roomMessages = rows('SELECT t.name AS team, m.sender AS sender FROM room_messages m' +
+  ' JOIN rooms r ON r.id=m.room JOIN teams t ON t.id=r.team');
+record('two team rooms created', scalar('SELECT COUNT(*) AS n FROM rooms') >= 2,
+  'rooms=' + scalar('SELECT COUNT(*) AS n FROM rooms'));
+record('architect design message in each room',
+  ['eng-a', 'eng-b'].every(team => roomMessages.some(row =>
+    row.team === team && ['arch-a', 'arch-b'].includes(row.sender))) &&
+  ['arch-a', 'arch-b'].every(sender => roomMessages.some(row => row.sender === sender)),
+  JSON.stringify(roomMessages.map(row => row.team + ':' + row.sender)));
+record('reviewer findings in each room',
+  ['eng-a', 'eng-b'].every(team => roomMessages.some(row =>
+    row.team === team && ['rev-a', 'rev-b'].includes(row.sender))) &&
+  ['rev-a', 'rev-b'].every(sender => roomMessages.some(row => row.sender === sender)),
+  JSON.stringify(roomMessages.map(row => row.team + ':' + row.sender)));
+record('observers have read grants for both rooms',
+  scalar("SELECT COUNT(*) AS n FROM room_readers WHERE revoked_at IS NULL AND agent IN ('obs-1','obs-2','obs-3','obs-4')") >= 8,
+  'grants=' + scalar("SELECT COUNT(*) AS n FROM room_readers WHERE revoked_at IS NULL AND agent IN ('obs-1','obs-2','obs-3','obs-4')"));
+record('observers received no room deliveries',
+  scalar("SELECT COUNT(*) AS n FROM room_deliveries WHERE recipient IN ('obs-1','obs-2','obs-3','obs-4')") === 0,
+  'deliveries=' + scalar("SELECT COUNT(*) AS n FROM room_deliveries WHERE recipient IN ('obs-1','obs-2','obs-3','obs-4')"));
 
 const issueFiles = existsSync(issues) ? readdirSync(issues).filter(name => /^ISS-.*\.json$/.test(name)) : [];
 const issueRecords = issueFiles.map(name => { try { return JSON.parse(readFileSync(join(issues, name), 'utf8')); } catch { return null; } })
@@ -88,12 +125,15 @@ const perTab = new Map<string, number>();
 for (const agent of agentsAll) perTab.set(String(agent.tab_id), (perTab.get(String(agent.tab_id)) ?? 0) + 1);
 const maxPerTab = Math.max(0, ...perTab.values());
 record('thirteen agents observed initially', agentsAll.length >= 13, 'agents=' + agentsAll.length);
-record('scaling added the fifteenth agent', agentsScaled.length >= 15, 'agents=' + agentsScaled.length);
+record('scaling added the seventeenth agent', agentsScaled.length >= 17, 'agents=' + agentsScaled.length);
 record('every tab holds at most a 2x2 grid', maxPerTab <= 4, 'maxPerTab=' + maxPerTab);
 record('at least four tabs were created', tabsAll.length >= 4, 'tabs=' + tabsAll.length);
 record('scaling added agents within the 2x2 limit',
-  agentsScaled.length >= 15 && maxPerTab <= 4 && tabsScaled.length >= 4,
+  agentsScaled.length >= 17 && maxPerTab <= 4 && tabsScaled.length >= 4,
   'agents=' + agentsScaled.length + ' tabs=' + tabsScaled.length + ' maxPerTab=' + maxPerTab);
+record('overflow tab created for a six-member team',
+  tabsScaled.some((tab: any) => String(tab.label).includes('-2-of-')),
+  'labels=' + tabsScaled.map((tab: any) => tab.label).join('|'));
 
 const leadSession = (() => {
   const dir = join(root, '.pi/manifold/sessions/lead');

@@ -32,6 +32,8 @@ const agents = [
   { id: 'eng-2', role: 'engineer', team: 'eng' }, { id: 'rev-a', role: 'reviewer', team: 'eng' },
   { id: 'arch-b', role: 'architect', team: 'eng' }, { id: 'eng-3', role: 'engineer', team: 'eng' },
   { id: 'eng-4', role: 'engineer', team: 'eng' }, { id: 'eng-5', role: 'engineer', team: 'eng' },
+  { id: 'eng-6', role: 'engineer', team: 'eng' }, { id: 'eng-7', role: 'engineer', team: 'eng' },
+  { id: 'eng-8', role: 'engineer', team: 'eng' },
   { id: 'rev-b', role: 'reviewer', team: 'eng' },
   { id: 'obs-1', role: 'observer', team: 'obs' }, { id: 'obs-2', role: 'observer', team: 'obs' },
   { id: 'obs-3', role: 'observer', team: 'obs' }, { id: 'obs-4', role: 'observer', team: 'obs' },
@@ -66,6 +68,7 @@ const project = {
         retirePolicy: { mode: 'owner' },
       },
       'eng-elastic': {
+        room: 'optional',
         memberSlots: [
           { role: 'pm', count: 1, profile: 'pm' },
           { role: 'architect', count: 1, profile: 'architect' },
