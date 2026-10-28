@@ -203,7 +203,8 @@ separate grants.
 
 `/manifold` is the human entry point. It is a native Pi overlay/menu: status,
 actions for activation and operations, Messages, the System map, and the read-only
-inspector. Messages is the room conversation surface. System map is the one-screen
+inspector. Messages is a live filtered feed — **All**, **Unread**, **DMs** and each room —
+with exact per-message ACK and a room-only post action. System map is the one-screen
 organization view: team state, topology, creator, active members with roles, and
 each team room with its state, short id and members; `*` marks the current binding.
 It reads every team page and is a snapshot, not a live process monitor.
@@ -260,8 +261,11 @@ as a second runtime configuration source.
 ## Current limits
 
 - The 17-agent full-power run passed all 40 verifier checks with six-member
-  engineering teams, room design/review messages and observer read grants. This is
-  bounded live evidence, not owner feature acceptance or a universal scale guarantee.
+  engineering teams, room design/review messages and observer read grants. A later
+  rerun reached 39/40: reviewer sessions stopped after posting findings, the
+  replacement review was only `reported`, and the lead closed early. The attention
+  retry and live message feed are deterministic fixes; a live rerun remains pending.
+  This is bounded evidence, not owner feature acceptance or a scale guarantee.
 - Live session termination and live watchdog timer/notice behavior remain
   unverified; owner feature acceptance has not been claimed.
 - Room attention uses the local 1-second pump; per-member NATS room publication

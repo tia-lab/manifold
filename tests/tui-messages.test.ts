@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './helpers.ts';
 import { openMessages } from '../src/tui/messages.ts';
+import { filters, loadFeed, visibleItems } from '../src/tui/message-feed.ts';
 
 function blueprint(): any {
   return {
@@ -81,5 +82,17 @@ test('the Messages screen lists a room, posts and acknowledges through the TUI',
   assert.ok(processed.processed_at !== null);
   assert.ok(notices.some(text => text.includes('Message posted')));
   assert.ok(notices.some(text => text.includes('Acknowledged')));
+  store.close();
+});
+
+test('the live feed includes room history and exposes a room filter', t => {
+  const { store, lead, eng, room } = setup(t);
+  store.execute(eng, { op: 'room.post', requestId: 'feed-room', room,
+    conversationId: 'feed', body: 'Feed message' });
+  const snapshot = loadFeed(store, lead);
+  assert.ok(snapshot.items.some(item => item.kind === 'room' && item.body === 'Feed message'));
+  const roomFilter = filters(snapshot).find(filter => filter.kind === 'room' && filter.roomId === room);
+  assert.ok(roomFilter);
+  assert.ok(visibleItems(snapshot, roomFilter!).some(item => item.body === 'Feed message'));
   store.close();
 });

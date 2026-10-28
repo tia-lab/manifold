@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { safeError } from '../errors.ts';
+import { loadFeed } from './message-feed.ts';
+import { MessagesOverlay } from './messages-overlay.ts';
+import type { MessagesAction } from './messages-overlay.ts';
 import type { Store } from '../storage/store.ts';
 import type { Binding } from '../types/storage.ts';
 
@@ -51,7 +54,7 @@ async function openRoom(ctx: ExtensionContext, store: Store, binding: Binding, r
 }
 
 /** Human-facing Messages/Rooms screen; native TUI prompts, same store/service as agents. */
-export async function openMessages(ctx: ExtensionContext, store: Store, binding: Binding): Promise<void> {
+async function openRoomPicker(ctx: ExtensionContext, store: Store, binding: Binding): Promise<void> {
   for (;;) {
     const available = rooms(store, binding);
     if (!available.length) { ctx.ui.notify('No team rooms are available.', 'info'); return; }
@@ -62,5 +65,33 @@ export async function openMessages(ctx: ExtensionContext, store: Store, binding:
     const selected = available.find(room => room.label === label);
     if (!selected) return;
     await openRoom(ctx, store, binding, selected);
+  }
+}
+
+/** Human Messages screen: live unified feed when the host supports custom TUI. */
+export async function openMessages(ctx: ExtensionContext, store: Store, binding: Binding): Promise<void> {
+  const custom = (ctx.ui as typeof ctx.ui & { custom?: unknown }).custom;
+  if (typeof custom !== 'function') return openRoomPicker(ctx, store, binding);
+  for (;;) {
+    const result = await ctx.ui.custom<MessagesAction>(
+      (tui, theme, _keys, done) => new MessagesOverlay(tui, theme, () => loadFeed(store, binding), done),
+      { overlay: true, overlayOptions: { width: '92%', maxHeight: '85%', margin: 1 } },
+    );
+    if (!result) return;
+    try {
+      if (result.action === 'ack') {
+        store.execute(binding, { op: 'ack', requestId: 'tui-' + randomUUID(), messageId: result.messageId });
+        ctx.ui.notify('Acknowledged room delivery.', 'info');
+        continue;
+      }
+      const body = await ctx.ui.editor('Room message', '');
+      if (!body?.trim()) continue;
+      store.execute(binding, { op: 'room.post', requestId: 'tui-' + randomUUID(),
+        room: result.roomId, conversationId: 'tui', body });
+      ctx.ui.notify('Message posted.', 'info');
+    } catch (error) {
+      const safe = safeError(error);
+      ctx.ui.notify(safe.code + ': ' + safe.message, 'error');
+    }
   }
 }

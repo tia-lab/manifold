@@ -5,6 +5,8 @@ export interface AttentionOptions {
   after?: (delayMs: number, run: () => void) => () => void;
   retryBaseMs?: number;
   retryMaxMs?: number;
+  reminderBaseMs?: number;
+  reminderMaxMs?: number;
 }
 
 const defaultAfter = (delayMs: number, run: () => void) => {
@@ -22,12 +24,17 @@ export class Attention {
   private readonly after: (delayMs: number, run: () => void) => () => void;
   private readonly retryBaseMs: number;
   private readonly retryMaxMs: number;
+  private readonly reminderBaseMs: number;
+  private readonly reminderMaxMs: number;
   private pending = 0;
   private announced = 0;
   private pausedByOperator = false;
   private retryAttempt = 0;
   private nextRetryAt: number | null = null;
   private lastError: string | null = null;
+  private reminderAttempt = 0;
+  private reminderAt = 0;
+  private canRemind = false;
   private cancelPendingRetry?: () => void;
   private stopped = false;
   constructor(host: AttentionHost, options: AttentionOptions = {}) {
@@ -36,6 +43,8 @@ export class Attention {
     this.after = options.after ?? defaultAfter;
     this.retryBaseMs = options.retryBaseMs ?? 1000;
     this.retryMaxMs = options.retryMaxMs ?? 30000;
+    this.reminderBaseMs = options.reminderBaseMs ?? 1000;
+    this.reminderMaxMs = options.reminderMaxMs ?? 30000;
   }
   get state(): AttentionStatus {
     return {
@@ -47,25 +56,59 @@ export class Attention {
   }
   observe(revision: number): void {
     if (this.stopped) return;
+    if (revision !== this.pending) { this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false; }
     this.pending = revision; this.flush();
   }
+  /** Called by agent_settled; the pump's periodic observe covers a missed settle. */
+  settle(): void { this.canRemind = true; this.flush(); }
   flush(): void {
     if (this.stopped) return;
     if (this.pausedByOperator) {
       this.cancelRetry(); this.host.status(this.state); return;
     }
-    if (this.pending <= this.announced) {
+    if (this.pending <= 0) {
+      this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false;
       this.clearFailure(); this.host.status(this.state); return;
     }
-    if (!this.host.isIdle()) { this.host.status(this.state); return; }
-    const now = this.clock();
-    if (this.nextRetryAt !== null && now < this.nextRetryAt) {
-      this.scheduleRetry(); this.host.status(this.state); return;
+    if (this.pending > this.announced) {
+      if (!this.host.isIdle()) { this.host.status(this.state); return; }
+      const now = this.clock();
+      if (this.nextRetryAt !== null && now < this.nextRetryAt) {
+        this.scheduleRetry(); this.host.status(this.state); return;
+      }
+      this.send(now); return;
     }
+    // The notice was sent but the turn ended with unread mail. The pump observes
+    // every second, so this also recovers a missed settle event.
+    if (!this.host.isIdle()) { this.host.status(this.state); return; }
+    if (this.host.hasUnread && !this.host.hasUnread()) {
+      this.pending = 0; this.announced = 0; this.canRemind = false; this.reminderAttempt = 0; this.reminderAt = 0;
+      this.clearFailure(); this.host.status(this.state); return;
+    }
+    const now = this.clock();
+    if (!this.canRemind || now < this.reminderAt) { this.host.status(this.state); return; }
+    this.remind(now);
+  }
+  private send(now: number): void {
     const previous = this.announced;
     this.announced = this.pending;
-    try { this.host.notice(this.pending); this.clearFailure(); }
-    catch (error) { this.announced = previous; this.fail(error, now); }
+    try {
+      this.host.notice(this.pending);
+      this.reminderAttempt = 0;
+      this.reminderAt = now + this.reminderBaseMs;
+      this.canRemind = false;
+      this.clearFailure();
+    } catch (error) { this.announced = previous; this.fail(error, now); }
+    this.host.status(this.state);
+  }
+  private remind(now: number): void {
+    try {
+      this.host.notice(this.pending);
+      this.reminderAttempt += 1;
+      this.reminderAt = now + Math.min(this.reminderMaxMs,
+        this.reminderBaseMs * 2 ** Math.min(this.reminderAttempt, 5));
+      this.clearFailure();
+    } catch (error) { this.fail(error, now); }
     this.host.status(this.state);
   }
   pause(): void {
@@ -73,7 +116,9 @@ export class Attention {
   }
   resume(): void {
     if (this.stopped) return;
-    this.pausedByOperator = false; this.announced = 0; this.clearFailure(); this.flush();
+    this.pausedByOperator = false; this.announced = 0;
+    this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false;
+    this.clearFailure(); this.flush();
   }
   // Cancellation is not an attention decision: it never advances `announced`, so an
   // undelivered revision still announces at settle and a failed-notice retry survives.

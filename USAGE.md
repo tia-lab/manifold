@@ -438,6 +438,7 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 ### Session and reads
 - `status` — binding, project, pending count (unread DMs + unread room deliveries).
 - `whoami` — identity, permissions, your teams, room memberships/grants and open assignments, capacity.
+- attention — durable unread mail wakes an idle session. If a settled turn leaves unread mail, it is re-notified with backoff instead of being treated as processed.
 - `now` — the same identity view plus assignments with `nextAction`, the nearest
   deadlines, and the pending count in one call. When mail is pending it also returns
   `pendingMessages` (id, sender, conversationId, kind, createdAt; max 5) and
@@ -468,9 +469,12 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 
 ### Team rooms
 
-The human `/manifold` screen exposes **Messages**: a room list, a recent-message
-preview, post and acknowledge. Observers with read grants can read; posting is
-refused unless the bound identity is an active team member.
+The human `/manifold` screen exposes **Messages**: a live feed with **All**,
+**Unread**, **DMs** and per-room filters. Select a message to inspect it, `a`
+acknowledges an unread delivery exactly, and `p` posts when the active filter is a
+room. The feed refreshes every second and includes readable room history plus DMs.
+Observers with read grants can read; posting is refused unless the bound identity is
+an active team member.
 
 Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `whoami.rooms` lists rooms available through membership or a read grant; before a grant it is empty even when `org.teams` already shows the room (owner oversight is separate). `room.read` DENIED covers both an unknown and an ungranted room, so use `org.teams[].room`, wait for the grant, then re-run `whoami`; do not poll.
 

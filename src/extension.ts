@@ -153,6 +153,10 @@ export default function manifold(pi: ExtensionAPI,
       const activeStore = store, activeBinding = binding;
       const sessionAttention = new Attention({
         isIdle: () => ctx.isIdle() && !inspecting,
+        hasUnread: () => {
+          try { return StatusSchema.parse(activeStore.execute(activeBinding, { op: 'status' })).pending > 0; }
+          catch { return true; }
+        },
         // Triage data without bodies: count and senders let the agent decide when to fetch.
         notice: revision => {
           let summary = '';
@@ -468,7 +472,7 @@ export default function manifold(pi: ExtensionAPI,
     const last = event.messages.findLast(message => message.role === 'assistant');
     if (last?.role === 'assistant' && last.stopReason === 'aborted') attention?.cancelTurn();
   });
-  pi.on('agent_settled', () => { attention?.flush(); watchdog?.tick(); });
+  pi.on('agent_settled', () => { attention?.settle(); watchdog?.tick(); });
 
   pi.on('session_shutdown', async () => { activation = undefined; await stop(); });
 }

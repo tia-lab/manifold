@@ -29,3 +29,32 @@ test('failed attention keeps the pending revision and redelivers after the failu
   assert.equal(a.state.pendingRevision, 1); assert.equal(a.state.announcedRevision, 0);
   fail = false; a.resume(); assert.equal(attempts, 2); assert.equal(a.state.announcedRevision, 1);
 });
+
+test('an idle settle with unread mail re-notifies with backoff', () => {
+  let now = 0;
+  const notices: number[] = [];
+  const a = new Attention({ isIdle: () => true, notice: n => notices.push(n), status: () => {} },
+    { clock: () => now });
+  a.observe(4);
+  assert.deepEqual(notices, [4]);
+  now = 1500; a.settle();
+  assert.deepEqual(notices, [4, 4], 'settled unread mail is reminded');
+  now = 2000; a.settle();
+  assert.deepEqual(notices, [4, 4], 'backoff prevents an immediate second reminder');
+  now = 3500; a.settle();
+  assert.deepEqual(notices, [4, 4, 4], 'the next reminder fires after backoff');
+  a.observe(0);
+  now = 5000; a.settle();
+  assert.deepEqual(notices, [4, 4, 4], 'drained mail stops reminders');
+});
+
+test('an idle reminder is suppressed when the live inbox is already drained', () => {
+  let now = 0;
+  const notices: number[] = [];
+  const a = new Attention({
+    isIdle: () => true, notice: n => notices.push(n), status: () => {}, hasUnread: () => false,
+  }, { clock: () => now });
+  a.observe(9);
+  now = 1500; a.settle();
+  assert.deepEqual(notices, [9]);
+});

@@ -151,3 +151,22 @@ and historical probes.
   promotion sends the dependency-ready notice and clears waiting. Focused tests
   cover pre-assignment/promotion, help notes, the room denial and frozen deps.
   Full suite/check passed.
+
+- 2026-10-28 TUI live message feed and attention recovery (executed, deterministic):
+  the human Messages screen now renders a live feed with **All**, **Unread**,
+  **DMs** and per-room filters; it refreshes every second, preserves selection,
+  ACKs the exact selected unread delivery, and posts only from a room filter.
+  The attention path now distinguishes a sent notice from processed mail: after an
+  idle settled turn with unread revision still present, it re-notifies with
+  exponential backoff; the live unread check prevents a reminder after the inbox
+  has drained. Tests: `tests/tui-feed.test.ts`, extended `tests/tui-messages.test.ts`
+  and `tests/sessions.test.ts`. Full suite/check passed. Live full-power rerun
+  remains pending.
+
+- 2026-10-28 full-power rerun (executed, FAIL 39/40): all loading, rooms, observer,
+  issue and seed-repo checks passed, but review completion did not. `rev-a` stopped
+  after posting PASS findings; its retry failed; a replacement assigned to `eng-6`
+  reached `reported`; the lead nevertheless touched `lead-done`. The verifier also
+  counted failed historical review attempts, so the oracle needs an attempt-aware
+  rule. This exposed the sent-notice-versus-processed gap now covered by the
+  attention retry and the TUI live-feed work above. Live rerun pending.

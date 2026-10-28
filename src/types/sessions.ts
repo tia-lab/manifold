@@ -13,4 +13,5 @@ export type AttentionHost = {
   isIdle: () => boolean;
   notice: (revision: number) => void;
   status: (state: AttentionStatus) => void;
+  hasUnread?: () => boolean;
 };

@@ -65,7 +65,10 @@ rewritten.
 
 ## Result — 2026-10-28 (executed, passed)
 
-- Verifier: **40/40** checks; active run 366s.
+- Earlier verifier: **40/40** checks; active run 366s.
+- Latest rerun (2026-10-28): **39/40** — review completion failed after reviewer
+  sessions stopped; replacement review only reached `reported` and the lead closed
+  early. The verifier also needs an attempt-aware review rule.
 - Teams: 4 — `pm` 3, `eng-a` 6, `eng-b` 6, `observers` 5.
 - 17 identities, 16 launches, 6 assignments, 40 messages and 15 room messages.
 - Both rooms carried architect design messages and reviewer findings; both review
