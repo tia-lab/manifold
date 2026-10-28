@@ -132,10 +132,10 @@ export class RoomService {
 
   read(actor: string, request: RoomRead): RoomReadResult {
     const room = this.room(request.room);
-    requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'DENIED',
-      'Room access requires active team membership, a room read grant, or owner oversight. ' +
-      'If you are waiting for a grant, whoami.rooms stays empty until it is issued; project rooms are listed in org.teams[].room. ' +
-      'Unknown and ungranted room ids currently share this denial.');
+    requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'ROOM_NOT_GRANTED',
+      'Room exists, but this identity has no active membership or room read grant. ' +
+      'A grant is announced by a control message in inbox/now.pendingMessages; ACK it and retry. ' +
+      'Use org.teams[].room for room ids; team names are not room ids.');
     type Row = { seq?: number; id?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
     const rows = this.database.all('SELECT seq,id,sender,conversation,correlation,body,created_at' +
@@ -225,7 +225,7 @@ export class RoomService {
   private room(id: string): RoomRow {
     const row = this.database.get('SELECT r.id,r.team,r.closed_at,t.state AS team_state' +
       ' FROM rooms r JOIN teams t ON t.id=r.team WHERE r.id=?', id) as RoomRow | undefined;
-    requireThat(row, 'INVALID_REQUEST', 'Unknown room.');
+    requireThat(row, 'ROOM_NOT_FOUND', 'Unknown room id. Use a room id from org.teams[].room, not a team name.');
     return row;
   }
   private member(team: string, actor: string): boolean {

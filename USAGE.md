@@ -458,13 +458,15 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 - `org.status`; `org.teams.config`;
   `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, scope?, fields?}`
   is the paged read for those six lists (`assignment` is required for `phases`);
-  `org.teams` `{after?, limit?}` includes each team's `room` (`{id, closedAt}|null`);
+  `org.teams` `{after?, limit?}` includes each team's `room` (`{id, closedAt}|null`) and
+  `assignmentCapacity` (`{active, max}`);
   `org.tasks` / `org.ready` `{after?, limit?}`;
   `org.assignments` `{after?, limit?, scope?}` (your work; the owner sees all; each item has `nextAction`).
   Only `org.assignments` has a `scope` field; `org.teams` and `org.tasks` are unscoped
   project reads. `scope:"project"` requires `permissions.<role>.readProjectAssignments`;
   non-owners get the redacted summary, owners get full records. `now` uses project scope when allowed.
-  `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
+  `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}` — assignment is
+  required; this is a read, not a send;
   `org.launches` `{after?, limit?, intent?}`.
 
 ### Team rooms
@@ -476,13 +478,14 @@ room. The feed refreshes every second and includes readable room history plus DM
 Observers with read grants can read; posting is refused unless the bound identity is
 an active team member.
 
-Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message is the wake/event to ACK, so no polling is needed. `whoami.rooms` lists rooms available through membership or a read grant; before a grant it is empty even when `org.teams` already shows the room (owner oversight is separate). `room.read` DENIED covers both an unknown and an ungranted room, so use `org.teams[].room`, wait for the control notice, then re-run `whoami`.
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message appears in inbox/now.pendingMessages and is the wake/event to ACK. `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room with access `member|granted|owner|none`. `room.read` returns `ROOM_NOT_FOUND` for an unknown id and `ROOM_NOT_GRANTED` for an existing room without access; use `org.teams[].room`, wait for the control notice, then retry.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
   delivery. The post is refused atomically if any recipient is at the pending cap.
 - `room.read` `{room, after?, limit?}` — room history for active members, explicit
-  read-only readers, or owner oversight. Reading never ACKs.
+  read-only readers, or owner oversight. Reading never ACKs. Unknown ids return
+  `ROOM_NOT_FOUND`; known rooms without access return `ROOM_NOT_GRANTED`.
 - `ack` `{requestId, messageId}` — acknowledges the caller's delivery of a room
   message, exactly like a DM; unread room deliveries are never pruned.
 
@@ -498,7 +501,9 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `assign` `{requestId, task, team, assignee?, parent?, goal, exclusions?, acceptance, claims?}`.
   Path claims must be project-relative (for example `src/queue.ts`); absolute paths
   are rejected with an example. A claim conflict names both the requested claim and
-  the active assignment holding the overlapping scope.
+  the active assignment holding the overlapping scope. A team concurrency `LIMIT`
+  error names the team's active/max capacity and blocking assignment ids; read
+  `org.teams[].assignmentCapacity` before a batch of assignments.
   A dependency-blocked task may be pre-assigned: the task becomes assigned and its deps
   freeze, but the assignment returns `waiting:true` and `nextAction:"wait"`. `report` is
   refused until every dependency is done; promotion sends a control notice, clears

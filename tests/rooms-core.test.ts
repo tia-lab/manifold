@@ -75,7 +75,9 @@ test('room reads are member/owner only, and ACK is per delivery and idempotent',
   assert.equal((store.execute(owner, { op: 'room.read', room }) as any).items.length, 1);
   assert.equal((store.execute(lead, { op: 'room.read', room }) as any).items.length, 1);
   assert.throws(() => store.execute(outsider, { op: 'room.read', room }),
-    { code: 'DENIED', message: /whoami\.rooms/ });
+    { code: 'ROOM_NOT_GRANTED', message: /control message/ });
+  assert.throws(() => store.execute(outsider, { op: 'room.read', room: 'not-a-room' }),
+    { code: 'ROOM_NOT_FOUND' });
   assert.throws(() => store.execute(outsider, { op: 'room.post', requestId: 'outside-post',
     room, conversationId: 'x', body: 'no' }), { code: 'DENIED' });
   const first = store.execute(eng, { op: 'ack', requestId: 'room-ack-1', messageId }) as any;

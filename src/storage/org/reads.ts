@@ -5,7 +5,7 @@ import { converger } from '../../teams.ts'
 import { roomSummary } from '../rooms.ts'
 import { ACTIVE, parseStoredJson } from './core.ts'
 import { requireThat } from '../../errors.ts'
-import { taskTemplate, teamsBlueprintSummary as summary } from '../../teams-blueprint.ts'
+import { resolveTemplate, taskTemplate, teamsBlueprintSummary as summary } from '../../teams-blueprint.ts'
 import type { Permission, Task, TaskState } from '../../types/org.ts'
 import { TaskSchema } from '../../types/org.ts'
 import type { Request } from '../../types/protocol.ts'
@@ -67,8 +67,22 @@ export function teamPage(host: OrgCore, request: Extract<Request, { op: 'org.tea
   const rows = host.database.all('SELECT id FROM teams WHERE id>? ORDER BY id LIMIT ?', request.after ?? '', request.limit + 1
   ) as Array<{ id: string }>
   const window = rows.slice(0, request.limit)
+  const ids = window.map(row => String(row.id))
+  const counts = new Map<string, number>()
+  if (ids.length) {
+    const placeholders = ids.map(() => '?').join(',')
+    for (const row of host.database.all('SELECT team,COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE +
+      ' AND team IN (' + placeholders + ') GROUP BY team', ...ids) as Array<{ team?: string; n?: number }>)
+      counts.set(String(row.team), Number(row.n ?? 0))
+  }
   return {
-    items: window.map((row) => ({ ...host.team(row.id), room: roomSummary(host.database, row.id) })),
+    items: window.map((row) => {
+      const team = host.team(row.id)
+      const max = host.teamsBlueprint ?
+        resolveTemplate(host.teamsBlueprint, team.template).bounds.maxConcurrentAssignments : 0
+      return { ...team, room: roomSummary(host.database, row.id),
+        assignmentCapacity: { active: counts.get(String(team.id)) ?? 0, max } }
+    }),
     next: rows.length > request.limit ? window.at(-1)!.id : null}}
 
 export function taskPage(host: OrgCore, request: Extract<Request, { op: 'org.tasks' }>) {
@@ -116,6 +130,16 @@ export function whoami(host: OrgCore, actor: string) {
     'SELECT r.id,r.team,r.closed_at FROM room_readers rr JOIN rooms r ON r.id=rr.room ' +
     'WHERE rr.agent=? AND rr.revoked_at IS NULL ORDER BY id', actor, actor
   ) as Array<{ id?: string; team?: string; closed_at?: number | null }>;
+  const roomAccessRows = host.database.all(
+    'SELECT r.id,r.team,r.closed_at,t.name AS team_name FROM rooms r JOIN teams t ON t.id=r.team ORDER BY r.id'
+  ) as Array<{ id?: string; team?: string; closed_at?: number | null; team_name?: string }>;
+  const roomAccess = roomAccessRows.map(row => {
+    const id = String(row.id), team = String(row.team);
+    const member = host.database.get('SELECT 1 AS ok FROM team_members WHERE team=? AND agent=? AND left_at IS NULL', team, actor);
+    const granted = host.database.get('SELECT 1 AS ok FROM room_readers WHERE room=? AND agent=? AND revoked_at IS NULL', id, actor);
+    return { id, team, teamName: String(row.team_name), closedAt: row.closed_at == null ? null : Number(row.closed_at),
+      access: humanFacing ? 'owner' : member ? 'member' : granted ? 'granted' : 'none' };
+  });
   return {
     agent: actor, role, humanFacing,
     permissions: {
@@ -134,6 +158,7 @@ export function whoami(host: OrgCore, actor: string) {
     rooms: roomRows.map(row => ({
       id: String(row.id), team: String(row.team), closedAt: row.closed_at == null ? null : Number(row.closed_at),
     })),
+    roomAccess,
     assignments: assignments.map(row => {
       const assignment = readAssignment(host.database, String(row.id))
       return { ...assignment, nextAction: nextAction(assignment, actor) }

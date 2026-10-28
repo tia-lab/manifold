@@ -266,6 +266,10 @@ export class Store {
     });
   }
   execute(binding: Binding, input: unknown) {
+    if (input && typeof input === 'object' && !Array.isArray(input) &&
+        (input as { op?: unknown }).op === 'org.phases' && !Object.hasOwn(input, 'assignment'))
+      throw new ManifoldError('INVALID_REQUEST',
+        'org.phases requires a phase assignment id; this is a read, not a send. Call help for org.phases.');
     const request = RequestSchema.parse(input);
     // One canonical evidence encoding: objects are stringified once, here, before idempotency
     // records or phase writes see them; a string keeps its exact bytes.

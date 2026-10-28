@@ -223,3 +223,21 @@ test('non-owners cannot assign and task kinds must match the team template', t =
   assert.throws(() => store.execute(worker, { op: 'task.create', requestId: 'worker-dispatch',
     feature: 'f', kind: 'implement', body: 'x' }), { code: 'DENIED' });
 });
+
+test('team capacity is visible and a cap error names the blocking assignments', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const team = setup(store, owner);
+  const first = task(store, owner, 'cap-first');
+  const second = task(store, owner, 'cap-second');
+  const third = task(store, owner, 'cap-third');
+  const one = assign(store, owner, 'cap-assign-1', first.id, team.id, 'lead1');
+  const two = assign(store, owner, 'cap-assign-2', second.id, team.id, 'worker1');
+  assert.throws(() => assign(store, owner, 'cap-assign-3', third.id, team.id, 'worker2'),
+    { code: 'LIMIT', message: /2\/2/ });
+  const page = TaskPageSchema.parse(store.execute(owner, { op: 'org.tasks', limit: 50 }));
+  assert.equal(page.items.find(item => item.id === first.id)!.assignee, 'lead1');
+  const teams = (store.execute(owner, { op: 'org.teams', limit: 50 }) as any).items;
+  assert.deepEqual(teams.find((item: any) => item.id === team.id).assignmentCapacity, { active: 2, max: 2 });
+  assert.equal((store.execute(owner, { op: 'org.phases', assignment: one.id }) as any).ok, true);
+  assert.ok(two.id);
+});

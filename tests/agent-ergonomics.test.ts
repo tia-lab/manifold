@@ -84,7 +84,7 @@ test('help returns a generated contract for every op and one op on demand', t =>
   assert.equal(entry.example.op, 'team.compose');
   assert.equal(entry.example.template, 'declared-template');
   assert.match((store.execute(owner, { op: 'help', for: 'whoami' }) as any).note, /rooms\[\]/);
-  assert.match((store.execute(owner, { op: 'help', for: 'room.read' }) as any).note, /DENIED/);
+  assert.match((store.execute(owner, { op: 'help', for: 'room.read' }) as any).note, /ROOM_NOT_GRANTED/);
   assert.match((store.execute(owner, { op: 'help', for: 'org.teams' }) as any).note, /no scope field/);
   assert.match((store.execute(owner, { op: 'help', for: 'org.tasks' }) as any).note, /no scope field/);
   assert.throws(() => store.execute(owner, { op: 'help', for: 'nope' }), { code: 'INVALID_REQUEST' });

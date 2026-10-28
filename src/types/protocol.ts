@@ -10,6 +10,7 @@ import {
 export const ErrorCodeSchema = z.enum([
   'INVALID_REQUEST', 'DENIED', 'STALE_POLICY', 'STALE_ATTEMPT', 'CONFLICT',
   'BUSY', 'LIMIT', 'STORAGE_UNAVAILABLE', 'TRANSPORT_DEGRADED', 'INACTIVE',
+  'ROOM_NOT_FOUND', 'ROOM_NOT_GRANTED',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 const sequence = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);

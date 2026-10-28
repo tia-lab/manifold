@@ -91,7 +91,9 @@ test('observers can be granted and revoked read-only room access', t => {
   const composed = compose(store, owner, 'optional', true, 'grant-room');
   const team = composed.result.team.id, room = composed.result.room.id;
   store.execute(lead, { op: 'room.post', requestId: 'grant-post', room, conversationId: 'c', body: 'evidence' });
-  assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'DENIED' });
+  assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'ROOM_NOT_GRANTED' });
+  const before = (store.execute(obs, { op: 'whoami' }) as any).roomAccess.find((entry: any) => entry.id === room);
+  assert.equal(before.access, 'none');
   assert.throws(() => store.execute(lead, { op: 'room.grant', requestId: 'lead-grant',
     room, agent: 'obs', reason: 'not principal' }), { code: 'DENIED' });
   store.execute(owner, { op: 'room.grant', requestId: 'grant-obs', room, agent: 'obs', reason: 'observer' });
@@ -104,6 +106,8 @@ test('observers can be granted and revoked read-only room access', t => {
   store.execute(owner, { op: 'room.grant', requestId: 'grant-obs', room, agent: 'obs', reason: 'observer' });
   assert.equal(inbox().length, 0, 'grant replay does not duplicate the notice');
   assert.equal((store.execute(obs, { op: 'room.read', room }) as any).items.length, 1);
+  assert.equal((store.execute(obs, { op: 'whoami' }) as any).roomAccess
+    .find((entry: any) => entry.id === room).access, 'granted');
   assert.throws(() => store.execute(obs, { op: 'room.post', requestId: 'obs-post',
     room, conversationId: 'c', body: 'no' }), { code: 'DENIED' });
   store.execute(owner, { op: 'team.scale', requestId: 'add-eng2', team, add: { agent: 'eng2', role: 'engineer' },
@@ -114,7 +118,9 @@ test('observers can be granted and revoked read-only room access', t => {
   assert.equal(inbox().length, 1, 'revocation is announced');
   assert.match(inbox()[0].body, /revoked/);
   store.execute(obs, { op: 'ack', requestId: 'ack-revoke', messageId: inbox()[0].id });
-  assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'DENIED' });
+  assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'ROOM_NOT_GRANTED' });
+  assert.equal((store.execute(obs, { op: 'whoami' }) as any).roomAccess
+    .find((entry: any) => entry.id === room).access, 'none');
   store.close();
 });
 

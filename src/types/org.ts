@@ -201,7 +201,11 @@ export const TeamSchema = z.strictObject({
 });
 export const RoomSummarySchema = z.strictObject({ id: Id, closedAt: Milliseconds.nullable() });
 export type RoomSummary = z.infer<typeof RoomSummarySchema>;
-export const TeamViewSchema = TeamSchema.extend({ room: RoomSummarySchema.nullable() });
+export const AssignmentCapacitySchema = z.strictObject({
+  active: z.number().int().min(0).max(64),
+  max: z.number().int().min(0).max(16),
+});
+export const TeamViewSchema = TeamSchema.extend({ room: RoomSummarySchema.nullable(), assignmentCapacity: AssignmentCapacitySchema });
 export type TeamView = z.infer<typeof TeamViewSchema>;
 export const BlockedDependencySchema = z.strictObject({
   task: Id,

@@ -31,7 +31,9 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
   const claims = host.claimScopes(request.claims)
   requireThat(claims.length <= host.teamsBlueprint!.caps.maxClaimsPerAssignment, 'LIMIT', 'Claim limit exceeded.')
   const active = Number((host.database.get('SELECT COUNT(*) AS n FROM assignments WHERE state IN ' + ACTIVE) as { n: number }).n)
-  requireThat(active < host.teamsBlueprint!.caps.maxActiveAssignments, 'LIMIT', 'Active assignment cap reached.')
+  if (active >= host.teamsBlueprint!.caps.maxActiveAssignments)
+    throw new ManifoldError('LIMIT', 'Active assignment cap reached (' + active + '/' +
+      host.teamsBlueprint!.caps.maxActiveAssignments + '). Wait for an assignment to finish; no new assignment was written.')
   const members = activeMembers(team.members)
   // Default to a reachable member; the explicit gate below explains when none exists.
   const fallback = members.find((member) => reachable(host.database, member.agent))?.agent ??
@@ -40,9 +42,16 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
   requireThat(members.some((member) => member.agent === assignee), 'DENIED', 'Assignee is not an active team member.')
   requireThat(!host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, assignee
     ), 'CONFLICT', 'Worker already has an unfinished incoming assignment.')
-  requireThat(Number((host.database.get(
-          'SELECT COUNT(*) AS n FROM assignments WHERE team=? AND state IN ' + ACTIVE, team.id) as { n: number }
-      ).n) < template.bounds.maxConcurrentAssignments, 'LIMIT', 'Team concurrency cap reached.')
+  const teamActive = Number((host.database.get(
+    'SELECT COUNT(*) AS n FROM assignments WHERE team=? AND state IN ' + ACTIVE, team.id) as { n: number }).n)
+  const teamLimit = template.bounds.maxConcurrentAssignments
+  if (teamActive >= teamLimit) {
+    const blockers = host.database.all('SELECT id,assignee,state FROM assignments WHERE team=? AND state IN ' +
+      ACTIVE + ' ORDER BY rowid', team.id) as Array<{ id?: string; assignee?: string; state?: string }>
+    throw new ManifoldError('LIMIT', 'Team ' + team.name + ' (' + team.id + ') has ' + teamActive + '/' + teamLimit +
+      ' active assignments; wait for one to finish before assigning. Blocking: ' +
+      (blockers.map(row => String(row.id) + '→' + String(row.assignee) + '(' + String(row.state) + ')').join(', ') || 'none'))
+  }
   if (request.parent)
     requireThat(host.database.get('SELECT id FROM assignments WHERE id=?', request.parent),
       'INVALID_REQUEST', 'Unknown parent assignment.')

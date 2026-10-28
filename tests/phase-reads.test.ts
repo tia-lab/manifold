@@ -72,6 +72,8 @@ test('phase history is party-authorized, paged, bounded and read-only', t => {
   const lead = store.bind('lead1', 'lead');
   const worker1 = store.bind('worker1', 'w1');
   const worker2 = store.bind('worker2', 'w2');
+  assert.throws(() => store.execute(owner, { op: 'org.phases' } as any),
+    { code: 'INVALID_REQUEST', message: /requires a phase assignment id/ });
   const teamValue = team(store, owner);
   const parentTask = task(store, owner, 'parent-task');
   const parent = assign(store, owner, 'assign-parent', parentTask.id, teamValue.id, 'lead1');

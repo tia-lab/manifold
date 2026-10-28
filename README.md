@@ -173,6 +173,8 @@ Organization operations are `org.status`, `org.teams.config`, `org.teams`,
   Manifold enforces the declared permissions and the one human-facing channel, not
   a universal software-team lifecycle. A project may use PM-style coordinators,
   but that is a project role and permission choice, not a built-in runtime mode.
+  `org.teams[].assignmentCapacity` exposes active/max assignments; cap errors name
+  the blocking assignment ids.
 
 ## Team rooms
 
@@ -192,9 +194,9 @@ readable but refuse posts. Retention prunes fully processed room messages over
 active grants per agent. A grant/revoke writes one durable control message to the
 grantee, so the change wakes attention and can be ACKed instead of polled. Read
 grants do not create room deliveries or unread counts beyond that control notice.
-Members and granted readers discover rooms through `org.teams` and `whoami`; an
-empty `whoami.rooms` means no membership/grant yet, not that the project has no
-rooms.
+`whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room
+with `access: member|granted|owner|none`. `room.read` distinguishes `ROOM_NOT_FOUND`
+from `ROOM_NOT_GRANTED`.
 
 The TUI Messages screen is a live filtered feed, not a room picker: All, Unread,
 DMs and each room; select a message, ACK its exact delivery, or post when a room

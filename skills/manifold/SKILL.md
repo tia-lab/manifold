@@ -90,7 +90,9 @@ and the blueprint.
 | `INACTIVE` | not bound | stop; report to the operator; no retries |
 | `INVALID_REQUEST` | a field is wrong/missing | the message names it; fix **that** field, retry the same `requestId` |
 | `DENIED` | permission/phase/identity | read `whoami` + `org.assignments`; do not retry; report |
-| `LIMIT` | cap/quota/seat | shrink, retire or ask the team's accountable member; do not retry |
+| `LIMIT` | cap/quota/seat | shrink, retire or ask the team's accountable member; a team cap error names active/max and blocking assignment ids; do not retry unchanged |
+| `ROOM_NOT_FOUND` | room id is unknown | use `org.teams[].room`; a team name is not a room id |
+| `ROOM_NOT_GRANTED` | room exists, no access | read `whoami.roomAccess`; wait for the grant control message, ACK it, then retry |
 | `CONFLICT` | state moved | re-read the current state; retry only with the corrected intent |
 | `STALE_POLICY` / `STALE_ATTEMPT` | configuration/binding changed | stop; the operator reconciles |
 | `TRANSPORT_DEGRADED` | broker unreachable | report; durable mail still exists |

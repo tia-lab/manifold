@@ -194,3 +194,10 @@ and historical probes.
   attempt-aware review oracle evaluated the latest attempt per team. This verifies
   the room-grant wake, task-owner projection and claim-diagnostic changes in the
   full harness.
+
+- 2026-10-28 final access/capacity/phase fixes (executed, deterministic): added
+  `ROOM_NOT_FOUND`/`ROOM_NOT_GRANTED` and `whoami.roomAccess`; grant notices are
+  documented in inbox/now; `org.teams[].assignmentCapacity` exposes active/max and
+  `assign` cap errors name blocking assignment ids; `org.phases` without
+  `assignment` fails with a clear read-contract error before send-schema fallback.
+  Regression tests updated. Full suite/check passed. Live rerun pending.

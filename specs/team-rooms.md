@@ -41,7 +41,9 @@ beyond ACKs") into a product design.
   pump wakes attention.
 - `room.grant`/`room.revoke` write one durable control message to the grantee naming
   the room and resulting access; that control notice is the wake/event for an observer.
-  Grant replay does not duplicate the notice. Broker publication hints remain deferred.
+  Grant replay does not duplicate the notice. `whoami.roomAccess` exposes every project
+  room as `member|granted|owner|none`; `room.read` returns `ROOM_NOT_FOUND` or
+  `ROOM_NOT_GRANTED` instead of a shared prose denial. Broker hints remain deferred.
 - Tests: `tests/rooms-core.test.ts` — post/read/observer denial, per-delivery ACK,
   idempotency, closed room, schema v4 tables, cap pruning and unread retention.
 
