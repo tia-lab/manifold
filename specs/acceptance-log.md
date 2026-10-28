@@ -224,3 +224,11 @@ and historical probes.
   with no registry; project assignment scope remains permission-gated and the
   full-power PM profile is granted project reads; unknown top-level fields now name
   the field and op. Focused/full suite pending.
+
+- 2026-10-28 run-3 full-power (executed, PASS 40/40, 501s): both reviews completed,
+  both rooms active, 8 grant notices and 10 room-request notices. The run still filed
+  six new reports: whoami room-access docs; requested-room state; room.read throwing
+  versus ok:false; task.create deps visibility; task.create no team/assignee binding;
+  and read-only observers receiving no delivery/attention for new room messages.
+  Several are product-design choices (assignment authority, read-only readers),
+  not regressions. Full suite/check pass.

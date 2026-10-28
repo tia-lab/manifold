@@ -266,12 +266,13 @@ as a second runtime configuration source.
 
 ## Current limits
 
-- The latest 17-agent full-power run passed all 40 verifier checks in 427s with
+- The latest 17-agent full-power run passed all 40 verifier checks in 501s with
   six-member engineering teams, completed reviews, room design/review messages and
   eight observer read-grant notices. It still filed six new friction reports; the
-  verifier requires issue reporting, not a zero-issue outcome. An earlier rerun
-  failed 39/40 after reviewer sessions stopped; the attention retry and attempt-aware
-  review rule are now implemented and verified.
+  verifier requires issue reporting, not a zero-issue outcome. These include design
+  questions around read-only observer attention and task creation versus assignment.
+  An earlier rerun failed 39/40 after reviewer sessions stopped; the attention retry
+  and attempt-aware review rule are now implemented and verified.
   This is bounded live evidence, not owner feature acceptance or a scale guarantee.
 - Live session termination and live watchdog timer/notice behavior remain
   unverified; owner feature acceptance has not been claimed.

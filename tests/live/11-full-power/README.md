@@ -65,10 +65,11 @@ rewritten.
 
 ## Result — 2026-10-28 (executed, passed)
 
-- Latest rerun after the six issue fixes: **40/40** checks, active run **427s**;
-  both engineering reviews reached `completed`, with 8 room-grant notices. The six
-  agents still filed six new friction reports (room-id guidance, project-assignment
-  docs, feature lifecycle, task feature id, observer room request, validator text).
+- Latest rerun after the six issue fixes: **40/40** checks, active run **501s**;
+  both engineering reviews reached `completed`, with 8 room-grant notices and 10
+  room-access request notices. The agents still filed six new friction reports
+  (room access docs/requested state, room.read error style, task dependency/task
+  assignment semantics, observer attention for read-only rooms).
 - Earlier run: 40/40, 366s. An intermediate rerun was 39/40 after reviewer sessions
   stopped; its replacement review only reached `reported`. The attempt-aware review
   rule now evaluates the latest attempt per team, and the attention retry covers
