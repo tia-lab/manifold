@@ -16,6 +16,7 @@ export interface FixtureOptions {
   maxAttempts?: number;
   perOwnerQuota?: number;
   pm?: boolean;
+  hub?: boolean;
   teams?: boolean;
 }
 
@@ -40,11 +41,17 @@ export function writeProject(root: string, options: FixtureOptions): string {
   ];
   const delivery = options.teams === false ? undefined : {
     templates: {
+      ...(options.hub ? { hub: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, profile: 'p' }],
+        topology: { mode: 'hub', convergerRole: 'lead' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['hub'], retirePolicy: { mode: 'idle' },
+      } } : {}),
       ...(options.crew ? { crew: {
         memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, maxCount: 3, profile: 'p' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 3 },
-        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
+        acceptedTaskKinds: ['crew'], retirePolicy: { mode: 'idle' },
       } } : {}),
       pipeline: {
         memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 1, profile: 'p' }],
@@ -53,15 +60,17 @@ export function writeProject(root: string, options: FixtureOptions): string {
         acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
       },
     },
-    taskKinds: { implement: { template: 'pipeline' } },
+    taskKinds: { implement: { template: 'pipeline' },
+      ...(options.crew ? { crew: { template: 'crew' } } : {}),
+      ...(options.hub ? { hub: { template: 'hub' } } : {}) },
     caps: { maxTeams: 8, maxMembersPerTeam: 3, maxActiveAssignments: 16, maxTeamsPerOwner: options.perOwnerQuota ?? 4,
       maxClaimsPerAssignment: 4, meshMaxRounds: 3 },
     permissions: {
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'] },
-        scale: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: [...['pipeline'], ...(options.crew ? ['crew'] : []), ...(options.hub ? ['hub'] : [])] },
+        scale: { templates: [...['pipeline'], ...(options.crew ? ['crew'] : []), ...(options.hub ? ['hub'] : [])], scope: 'all' }, retireOwn: 'all' },
       ...(options.pm ? { pm: { mayAssign: true, mayDispatch: true,
         compose: { templates: ['crew'] }, scale: { templates: ['crew'], scope: 'own' }, retireOwn: 'own' } } : {}),
-      worker: {},
+      worker: options.hub ? { mayAssign: true } : {},
     },
     launchProfiles: {
       p: { kind: 'pi', executable: 'pi', model: 'deepseek/deepseek-flash', cwd: '.',

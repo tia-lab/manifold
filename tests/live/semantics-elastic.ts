@@ -64,9 +64,43 @@ const err = (fn: () => unknown) => { try { fn(); return ''; } catch (e: any) { r
   store.close();
 }
 
-const pass = results.every(r => r.pass);
+// C) topology: only a current member holding the hub converger role may finalize.
+const topo: Array<{ criterion: string; pass: boolean; evidence: string }> = [];
+{
+  const { store } = open('11-topology', { agents: ['lead1', 'w1', 'w2'], hub: true });
+  const lead = store.bind('lead1', 'lead'), w1 = store.bind('w1', 'w1'), w2 = store.bind('w2', 'w2');
+  const team = (store.execute(lead, { op: 'team.compose', requestId: 't11-team', template: 'hub',
+    size: 3, reason: 'hub', launch: false }) as any).result.team;
+  const task1 = (store.execute(lead, { op: 'task.create', requestId: 't11-t1', feature: 'f',
+    kind: 'hub', body: 'w' }) as any).result.task;
+  const a1 = (store.execute(lead, { op: 'assign', requestId: 't11-a1', task: task1.id, team: team.id,
+    assignee: 'w1', goal: 'g', acceptance: 'e' }) as any).result.assignment;
+  store.execute(w1, { op: 'report', requestId: 't11-r1', assignment: a1.id, evidence: 'done' });
+  const accepted = (store.execute(lead, { op: 'finalize', requestId: 't11-f1', assignment: a1.id,
+    decision: 'accept' }) as any).result.assignment;
+  topo.push({ criterion: 'the converger assigner finalizes a hub team', pass: accepted.state === 'finalized',
+    evidence: 'state=' + accepted.state });
+  // The task is created by the dispatcher; w2 (a plain member) only assigns it, to test
+  // that the converger rule — not assignment permission — is what denies the finalize.
+  const task2 = (store.execute(lead, { op: 'task.create', requestId: 't11-t2', feature: 'f2',
+    kind: 'hub', body: 'w2' }) as any).result.task;
+  const a2 = (store.execute(w2, { op: 'assign', requestId: 't11-a2', task: task2.id, team: team.id,
+    assignee: 'lead1', goal: 'g', acceptance: 'e' }) as any).result.assignment;
+  store.execute(lead, { op: 'report', requestId: 't11-r2', assignment: a2.id, evidence: 'done' });
+  const denied = err(() => store.execute(w2, { op: 'finalize', requestId: 't11-f2', assignment: a2.id,
+    decision: 'accept' }));
+  topo.push({ criterion: 'a non-converger member cannot finalize a hub team',
+    pass: /Hub aggregation is exclusive to the hub role/.test(denied), evidence: denied });
+  store.close();
+}
+
+const pass10 = results.every(r => r.pass);
+const pass11 = topo.every(r => r.pass);
 mkdirSync(join(base, '10-quota-pool'), { recursive: true });
+mkdirSync(join(base, '11-topology'), { recursive: true });
 writeFileSync(join(base, '10-quota-pool', 'verified.json'),
-  JSON.stringify({ test: '10-quota-pool', pass, results }, null, 2) + '\n');
-console.log(JSON.stringify({ pass, results }));
-process.exit(pass ? 0 : 1);
+  JSON.stringify({ test: '10-quota-pool', pass: pass10, results }, null, 2) + '\n');
+writeFileSync(join(base, '11-topology', 'verified.json'),
+  JSON.stringify({ test: '11-topology', pass: pass11, results: topo }, null, 2) + '\n');
+console.log(JSON.stringify({ pass10, results, pass11, topo }));
+process.exit(pass10 && pass11 ? 0 : 1);

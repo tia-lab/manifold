@@ -16,6 +16,7 @@ Run: 2026-10-28 · HEAD 9d4fac1 · workspace w9 · broker 127.0.0.1:4222
 | 08 crash-release-recovery | **PASS 2/2** | release ends liveness; fail + relaunch + reassign works |
 | 09 elastic-workflow | **PASS 7/7** | two crews from one pool, launch on scale-add, cap `LIMIT`, remove succeeds (after the L4 fix) |
 | 10 quota-pool | **PASS 5/5** | delegate quota `2/2`, seat ceiling `LIMIT`, no team on refusal |
+| 11 topology | **PASS 2/2** | converger finalizes; a non-converger member is denied |
 
 04–08 run as scripted agents on real Stores (`tests/live/semantics.ts`, seconds). 01–03 use real
 panes. The pane-level kill variant of 08 is not re-run (it needs a live session deliberately

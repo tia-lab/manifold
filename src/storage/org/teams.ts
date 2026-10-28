@@ -164,7 +164,7 @@ function releaseMember(host: OrgCore, actor: string, request: ScaleTeam) {
         Date.now(), team.id, agent)
       host.history(team.id, 'scale_remove', request.reason + '; closed ' + closed.closedPanes + ' pane(s), ' +
         closed.closedTabs + ' tab(s); attempt ' + (closed.attempt === 'ended' ? 'ended: true'
-          : closed.attempt === 'released-by-session' ? 'released by its session during the close'
+          : closed.attempt === 'released-by-session' ? 'attempt ended during the close (not recorded by this request)'
           : closed.attempt === 'unverified' ? 'release unverified (the planned attempt ended in a lost window)'
             : 'ended: no live attempt at decision'), actor, request)
       return { accepted: true, op: 'team.scale' as const, id: team.id, team: host.team(team.id)}

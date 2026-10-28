@@ -291,7 +291,7 @@ test('a session that releases itself during the close is recorded, not refused',
     team: team.id, remove: 'lead1', reason: 'session released itself' }));
   const history = store.database.get(
     "SELECT detail FROM teams_history WHERE team=? AND event='scale_remove'", team.id) as { detail: string };
-  assert.match(String(history.detail), /released by its session during the close/);
+  assert.match(String(history.detail), /attempt ended during the close \(not recorded by this request\)/);
   assert.equal(store.database.get('SELECT left_at FROM team_members WHERE team=? AND agent=?', team.id, 'lead1')!.left_at !== null, true);
   assert.equal(store.database.get("SELECT COUNT(*) AS n FROM provisioned_panes WHERE team=? AND release_state='planned'", team.id)!.n, 0);
   store.close();
