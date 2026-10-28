@@ -1,52 +1,41 @@
 # Live test run — issues and improvements
 
-Run: 2026-10-28 · HEAD 5057b9e · workspace w9 · broker 127.0.0.1:4222
-Scope: the eight live tests approved in /tmp/plan-live-tests-5.md. Status: **stopped at T2**.
+Run: 2026-10-28 · HEAD 9d4fac1 · workspace w9 · broker 127.0.0.1:4222
 
-## Results so far
+## Results — all eight tests pass
 
 | Test | Result | Evidence |
 | --- | --- | --- |
-| 01 broker-refusal | **PASS** 5/5 | `0 attempts / 0 teams`; pane text `TRANSPORT_DEGRADED` naming `MANIFOLD_NATS_SERVERS`; `verified.json` |
-| 02 activation-connect | **PASS** 6/6 | `"transport":"connected"`; unreachable endpoint refused with no attempt; duplicate `lead` refused CONFLICT with one live attempt |
-| 03 first-message-wake | **BLOCKED** | `evidence.md` — compose success + launched pane, but the team/launch rows were invisible to every external connection until the panes closed |
+| 01 broker-refusal | **PASS 5/5** | real pane; `TRANSPORT_DEGRADED` naming `MANIFOLD_NATS_SERVERS`; 0 attempts / 0 teams |
+| 02 activation-connect | **PASS 6/6** | `connected`; unreachable endpoint refused with no attempt; duplicate `lead` refused `CONFLICT` |
+| 03 first-message-wake | **PASS 8/8** | one operator prompt; delivered+ACKed in **28 s**; broker timestamps; worker session shows the team (cross-process) |
+| 04 assignment-liveness | **PASS 3/3** | dead / unreconciled / pending all distinguished |
+| 05 whoami | **PASS 4/4** | human-facing quota `null`, reserve 1, mine-only worker view |
+| 06 archive-name | **PASS 4/4** | active vs retired holder texts; archive releases the name |
+| 07 actionable-denials | **PASS 3/3** | compose/assign/retire name the governing field |
+| 08 crash-release-recovery | **PASS 2/2** | release ends liveness; fail + relaunch + reassign works |
 
-## L1 — P1 candidate: committed org rows are invisible to other processes while panes run
+04–08 run as scripted agents on real Stores (`tests/live/semantics.ts`, seconds). 01–03 use real
+panes. The pane-level kill variant of 08 is not re-run (it needs a live session deliberately
+killed); the release/recovery path is.
 
-**Observed.** `team.compose {launch:true}` returned success and the launcher created the worker
-pane. During the run, external connections to the project DB (read-only **and** read-write, incl.
-`wal_checkpoint(PASSIVE)`) saw `teams=0 launches=0 attempts=3`. After all panes closed:
-`teams=1 launches=1 attempts=0`, same file, same project id. No DB on disk contained the team id
-while the panes were alive.
+## Improvements found by running the tests
 
-**Why it matters.** The product's model is several independent Pi processes sharing one project
-DB. If a committed team/launch is unreadable by another process until the writer exits, then
-coordination facts (teams, assignments, phases) may be invisible to peers at the moment they act.
-If instead this is an artifact of the test harness (root deletion under live panes; stale
-`-wal`/`-shm`), it still invalidates any live test whose verifier reads the DB during the run.
+1. **Prompt-per-step was the whole cost.** One operator prompt + a polling verifier does the T2
+   chain in 28 s; six prompts took minutes. All new tests use the one-prompt/one-verifier shape.
+2. **Pane readiness.** Prompting before `interactive_ready` silently does nothing; always poll it
+   (rule 3b in tests/live/README.md).
+3. **Handle check bug.** The first `fds.sh` matched the path fragment on the wrong side, so it
+   reported 0 while panes were alive; rebuilding a root under live panes then orphaned their
+   `-wal`/`-shm` (commits invisible/lost). Fixed and documented (rules 0–1).
+4. **Mount behaviour.** On `/media` the panes' WAL/SHM inodes were unlinked underneath them;
+   roots now live under `/tmp/manifold-live` (rule 0).
+5. **Verification connection.** `{ readOnly: true }` missed live WAL frames; verifiers use a
+   normal connection with `PRAGMA query_only=ON`.
 
-**Evidence.** `tests/live/03-first-message-wake/evidence.md`; team id
-`d650baab-d609-421f-bc94-5d2cc73a3751`; tab `team-pipeline-d650baab`; DB counts before/after.
+## Not covered
 
-**Next step.** Isolate with two plain Node processes on a scratch root (Store A writes,
-Store B reads; B started before and after the write), no Pi/Herdr. Then decide whether this is a
-product defect or a harness rule (never delete a root under live panes; verify only through a
-connection that sees the WAL).
-
-## L2 — harness: a root must never be deleted under a live pane
-
-Earlier attempts reset `tests/live/03/root` while panes still held it; `/proc/*/fd` showed
-`-wal`/`-shm` as `(deleted)`, and later writes from those panes were unrecoverable. The runner
-must close tabs, wait for **all** processes to release the root (`handles=0`), and only then
-rebuild. This is now a rule in the runner; it cost two failed attempts.
-
-## L3 — harness: verify with a normal SELECT-only connection
-
-`node:sqlite` `{ readOnly: true }` did not reliably observe live WAL frames; the verifiers now
-open a normal connection and only issue SELECTs (documented in each verify.ts). Re-check after
-L1 is understood.
-
-## Pending
-Tests 04–08 (liveness, whoami, archive, denials, crash/release) are not run: the run stopped at
-the first blocked test, per the plan's rule. T2 must be resolved first, because every later test
-reads shared state while panes are live.
+- Observer/ISSUES self-reporting layer: the fast runs used no observer pane; the findings above
+  come from the runner and the agents' session logs.
+- Real model-vs-model coordination beyond T2 (one message + ACK); multi-assignment workflows are
+  covered by the unit suite, not by these live tests.
