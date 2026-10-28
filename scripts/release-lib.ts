@@ -1,5 +1,9 @@
 export type Increment = 'patch' | 'minor' | 'major';
 
+export function isSemver(value: string): boolean {
+  return /^\d+\.\d+\.\d+$/.test(value);
+}
+
 export function bumpVersion(version: string, increment: Increment): string {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/.exec(version);
   if (!match) throw new Error('Expected a semver version, got ' + version);

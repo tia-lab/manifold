@@ -310,6 +310,8 @@ npm run bench   # local WAL/FULL acceptance timing
 
 # local release: tests, version bump, changelog, commit, annotated tag
 bun run release patch
+# one-time initial tag on an untagged repository
+bun run release 0.0.1 --initial
 # explicit push of the current branch and tag
 bun run release patch --push
 ```

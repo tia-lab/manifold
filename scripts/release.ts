@@ -2,16 +2,21 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bumpVersion, mergeChangelog, renderSection } from './release-lib.ts';
+import { bumpVersion, isSemver, mergeChangelog, renderSection } from './release-lib.ts';
 import type { Increment, ReleaseCommit } from './release-lib.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const push = args.includes('--push');
+const initial = args.includes('--initial');
 const values = args.filter(arg => !arg.startsWith('--'));
-const increment = values[0] as Increment | undefined;
-if (values.length !== 1 || !increment || !['patch', 'minor', 'major'].includes(increment)) {
-  console.error('Usage: bun run release <patch|minor|major> [--push]');
+const requested = values[0];
+if (values.length !== 1 || !requested) {
+  console.error('Usage: bun run release <patch|minor|major|VERSION> [--initial] [--push]');
+  process.exit(2);
+}
+if (initial && !isSemver(requested)) {
+  console.error('release: --initial requires an explicit version such as 0.0.1');
   process.exit(2);
 }
 
@@ -30,7 +35,15 @@ if (!branch) fail('detached HEAD; check out a branch first.');
 const packagePath = join(root, 'package.json');
 const pkg = JSON.parse(readFileSync(packagePath, 'utf8')) as { version?: string; name?: string };
 if (!pkg.version) fail('package.json has no version.');
-const version = bumpVersion(String(pkg.version), increment);
+let version = String(pkg.version);
+if (initial) {
+  if (capture('git', ['tag', '--list', 'v*'])) fail('--initial requires a repository with no existing release tags.');
+  version = requested;
+} else if (['patch', 'minor', 'major'].includes(requested)) {
+  version = bumpVersion(String(pkg.version), requested as Increment);
+} else {
+  fail('explicit versions require --initial; otherwise use patch, minor or major.');
+}
 const tag = 'v' + version;
 if (capture('git', ['tag', '--list', tag])) fail('tag ' + tag + ' already exists.');
 console.log('release: ' + pkg.name + ' ' + pkg.version + ' -> ' + version);
