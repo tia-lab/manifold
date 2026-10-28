@@ -72,9 +72,16 @@ record('design assigned to each architect',
   assigned.some(row => row.kind === 'design' && row.assignee === 'arch-a') &&
   assigned.some(row => row.kind === 'design' && row.assignee === 'arch-b'),
   JSON.stringify(assigned.filter(row => row.kind === 'design')));
+// Attempt-aware: a failed historical review attempt may be replaced. Require the
+// latest review per engineering team to reach a completed/finalized review state.
+const latestReviews = rows("SELECT tm.name AS team, a.assignee AS assignee, a.state AS state" +
+  " FROM assignments a JOIN tasks t ON t.id=a.task JOIN teams tm ON tm.id=a.team" +
+  " WHERE t.kind='review' AND a.rowid = (SELECT MAX(a2.rowid) FROM assignments a2" +
+  " JOIN tasks t2 ON t2.id=a2.task WHERE a2.team=a.team AND t2.kind='review') ORDER BY tm.name");
 record('review work reached completion',
-  rows("SELECT a.assignee AS assignee, a.state AS state FROM assignments a JOIN tasks t ON t.id=a.task WHERE t.kind='review'").every(row => ['completion_sent', 'finalized'].includes(String(row.state))),
-  JSON.stringify(rows("SELECT a.assignee AS assignee, a.state AS state FROM assignments a JOIN tasks t ON t.id=a.task WHERE t.kind='review'")));
+  ['eng-a', 'eng-b'].every(team => latestReviews.some(row => row.team === team &&
+    ['completion_sent', 'finalized', 'completed'].includes(String(row.state)))),
+  JSON.stringify(latestReviews));
 record('review assigned to each reviewer',
   assigned.some(row => row.kind === 'review' && row.assignee === 'rev-a') &&
   assigned.some(row => row.kind === 'review' && row.assignee === 'rev-b'),

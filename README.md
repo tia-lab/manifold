@@ -260,12 +260,11 @@ as a second runtime configuration source.
 
 ## Current limits
 
-- The 17-agent full-power run passed all 40 verifier checks with six-member
-  engineering teams, room design/review messages and observer read grants. A later
-  rerun reached 39/40: reviewer sessions stopped after posting findings, the
-  replacement review was only `reported`, and the lead closed early. The attention
-  retry and live message feed are deterministic fixes; a live rerun remains pending.
-  This is bounded evidence, not owner feature acceptance or a scale guarantee.
+- The latest 17-agent full-power run passed all 40 verifier checks in 352s with
+  six-member engineering teams, completed reviews, room design/review messages and
+  observer read grants. An earlier rerun failed 39/40 after reviewer sessions
+  stopped; the attention retry and attempt-aware review rule are now implemented.
+  This is bounded live evidence, not owner feature acceptance or a scale guarantee.
 - Live session termination and live watchdog timer/notice behavior remain
   unverified; owner feature acceptance has not been claimed.
 - Room attention uses the local 1-second pump; per-member NATS room publication

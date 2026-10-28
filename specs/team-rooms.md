@@ -1,6 +1,6 @@
 # First-class team rooms
 
-Status: **slices 1–5 implemented and verified locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. An earlier max-load run passed 40/40; a later rerun reached 39/40 after a reviewer session stopped before completion. Attention/feed fixes are deterministic; the live rerun is pending.
+Status: **slices 1–5 implemented and verified locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. The latest max-load run passed 40/40 with both reviews completed. An earlier rerun reached 39/40 after a reviewer session stopped; the attention retry and attempt-aware review oracle are now implemented.
 This spec turns the full-power test findings ("teams do not organize/communicate
 beyond ACKs") into a product design.
 

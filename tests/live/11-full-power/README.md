@@ -65,14 +65,15 @@ rewritten.
 
 ## Result — 2026-10-28 (executed, passed)
 
-- Earlier verifier: **40/40** checks; active run 366s.
-- Latest rerun (2026-10-28): **39/40** — review completion failed after reviewer
-  sessions stopped; replacement review only reached `reported` and the lead closed
-  early. The verifier also needs an attempt-aware review rule.
+- Latest rerun: **40/40** checks, active run **352s**; both engineering reviews
+  reached `completed`.
+- Earlier run: 40/40, 366s. An intermediate rerun was 39/40 after reviewer sessions
+  stopped; its replacement review only reached `reported`. The attempt-aware review
+  rule now evaluates the latest attempt per team, and the attention retry covers
+  idle unread mail.
 - Teams: 4 — `pm` 3, `eng-a` 6, `eng-b` 6, `observers` 5.
-- 17 identities, 16 launches, 6 assignments, 40 messages and 15 room messages.
-- Both rooms carried architect design messages and reviewer findings; both review
-  assignments reached `completion_sent`.
+- 17 identities, 6 assignments, 40 messages; both rooms carried architect design
+  messages and reviewer findings.
 - All eight observer grants were active; observers received zero room deliveries.
 - 6 issues across 4 categories (workflow, bug, ergonomics, docs); every PM and all
   four observers filed at least one.

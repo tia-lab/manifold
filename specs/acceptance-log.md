@@ -170,3 +170,11 @@ and historical probes.
   counted failed historical review attempts, so the oracle needs an attempt-aware
   rule. This exposed the sent-notice-versus-processed gap now covered by the
   attention retry and the TUI live-feed work above. Live rerun pending.
+
+- 2026-10-28 full-power rerun 2 (executed, PASS 40/40, 352s): both engineering teams
+  reached six members, both reviews reached `completed`, both rooms carried
+  architect/reviewer messages, all eight observer grants were present with zero
+  observer deliveries, six issues covered four categories, and the seed tests/build
+  passed. The attempt-aware review oracle evaluates the latest review per team while
+  still rejecting a replacement that only reaches `reported`. This validates the
+  attention retry and live filtered-feed changes in the full harness.
