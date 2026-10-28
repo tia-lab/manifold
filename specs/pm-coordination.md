@@ -190,9 +190,9 @@ project. Preserve live-binding and rebind guards.
 1. Create `pm-managed.json` and `pm-managed/SKILL.md`; add an inactive
    `pm-managed: { "mode": "clone" }` catalog entry to `.pi/manifold/project.json`
    while `active` stays unchanged. Validate with read-only
-   `/manifold-profile status pm-managed`.
+   `/manifold profile status pm-managed`.
 2. From an unbound trusted operator session at the zero-live boundary, run
-   `/manifold-profile switch pm-managed` (or the supported equivalent) and
+   `/manifold profile switch pm-managed` (or the supported equivalent) and
    confirm the effective digests. Never switch while a live attempt exists.
 3. Start or retain the human-facing `lead` session at the reconciled boundary;
    the lead is already bound when the PM team launches and is skipped.

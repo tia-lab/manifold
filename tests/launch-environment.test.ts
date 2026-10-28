@@ -169,7 +169,7 @@ test('activation carries an explicit servers value to the real launch seam and a
   assert.ok(tool);
   const activeTool = tool;
   const activate = async (servers?: string) => {
-    await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: 'human', root: f.root,
+    await commands.get('manifold')!.handler('activate ' + JSON.stringify({ agentId: 'human', root: f.root,
       ...(servers ? { servers } : {}) }), ctx);
   };
   const createSolo = async (requestId: string) => {

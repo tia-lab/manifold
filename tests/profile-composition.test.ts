@@ -539,6 +539,6 @@ test('any journal while composition is enabled blocks load and names recovery', 
     writeJson(root, '.pi/manifold/journal.json', { format: 1, affectsActive });
     assertRejectedCode(() => loadActiveConfiguration(root), ['STORAGE_UNAVAILABLE'],
       'journal affectsActive=' + String(affectsActive));
-    assert.throws(() => loadActiveConfiguration(root), /manifold-profile recover/);
+    assert.throws(() => loadActiveConfiguration(root), /manifold profile recover/);
   }
 });

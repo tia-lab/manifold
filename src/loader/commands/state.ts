@@ -68,7 +68,7 @@ export function readLock(root: string): ProfileLock | null {
 		if (error instanceof ManifoldError && error.code === 'INVALID_REQUEST') {
 			throw new ManifoldError(
 				'STORAGE_UNAVAILABLE',
-				'Profile lock is empty or too large; run /manifold-profile update.'
+				'Profile lock is empty or too large; run /manifold profile update.'
 			)
 		}
 		throw error
@@ -80,7 +80,7 @@ export function readLock(root: string): ProfileLock | null {
 	} catch {
 		throw new ManifoldError(
 			'STORAGE_UNAVAILABLE',
-			'Profile lock is not valid JSON; run /manifold-profile update.'
+			'Profile lock is not valid JSON; run /manifold profile update.'
 		)
 	}
 	try {
@@ -90,7 +90,7 @@ export function readLock(root: string): ProfileLock | null {
 			throw error
 		throw new ManifoldError(
 			'STORAGE_UNAVAILABLE',
-			'Invalid profile lock; run /manifold-profile update.'
+			'Invalid profile lock; run /manifold profile update.'
 		)
 	}
 }

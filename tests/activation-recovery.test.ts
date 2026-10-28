@@ -57,7 +57,7 @@ function instance(connect: typeof stubTransport = stubTransport) {
   manifold(api as unknown as ExtensionAPI, { connect });
   return {
     activate: async (agent: string, root: string, ctx: ExtensionContext): Promise<void> => {
-      await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: agent, root }), ctx);
+      await commands.get('manifold')!.handler('activate ' + JSON.stringify({ agentId: agent, root }), ctx);
     },
     command: async (name: string, args: string, ctx: ExtensionContext): Promise<unknown> =>
       commands.get(name)!.handler(args, ctx),
@@ -135,7 +135,7 @@ test('a cached activation failure is diagnosable and one bounded retry self-heal
     await assert.rejects(manifoldInstance.op({ op: 'inbox' }, root), { code: 'STORAGE_UNAVAILABLE' });
     assert.deepEqual(liveAttempts(f.root), [], 'a failed activation must not leave a live attempt');
 
-    // Repairing the cause lets the next call's single retry self-heal without /manifold-activate.
+    // Repairing the cause lets the next call's single retry self-heal without /manifold activate.
     mutate(f.root, 'UPDATE metadata SET root=?', realpathSync(f.root));
     assert.match(JSON.stringify(await manifoldInstance.op({ op: 'inbox' }, root)), /"ok":true/);
     assert.match(JSON.stringify(await manifoldInstance.op({ op: 'status' }, root)), /"ok":true/);
@@ -157,7 +157,7 @@ test('manifold-release reconciles one crashed attempt, audits it and is idempote
   const manifoldInstance = instance();
   return (async () => {
     await manifoldInstance.activate('human', f.root, root);
-    await manifoldInstance.command('manifold-release', 'worker', root);
+    await manifoldInstance.command('manifold', 'release worker', root);
     // Exactly that agent's attempt ended; the operator's own binding is untouched.
     assert.deepEqual(liveAttempts(f.root).map(row => row.agent), ['human']);
     const released = auditRows(f.root);
@@ -167,7 +167,7 @@ test('manifold-release reconciles one crashed attempt, audits it and is idempote
     assert.match(notices.at(-1)!, /Released worker attempt/);
 
     // Idempotent: the second release returns the original result and appends nothing.
-    await manifoldInstance.command('manifold-release', 'worker', root);
+    await manifoldInstance.command('manifold', 'release worker', root);
     const again = auditRows(f.root);
     assert.equal(again.length, 1, 'the audit append is not repeated');
     assert.deepEqual({ attempt: again[0].attempt, request_id: again[0].request_id, at: again[0].at },
@@ -180,11 +180,11 @@ test('manifold-release reconciles one crashed attempt, audits it and is idempote
     repaired.release(rebind);
     repaired.close();
 
-    await assert.rejects(manifoldInstance.command('manifold-release', 'human', root),
+    await assert.rejects(manifoldInstance.command('manifold', 'release human', root),
       { code: 'DENIED', message: /currently bound agent/ });
-    await assert.rejects(manifoldInstance.command('manifold-release', 'ghost', root),
+    await assert.rejects(manifoldInstance.command('manifold', 'release ghost', root),
       { code: 'DENIED', message: /not a project member/ });
-    await assert.rejects(manifoldInstance.command('manifold-release', 'spare', root),
+    await assert.rejects(manifoldInstance.command('manifold', 'release spare', root),
       { code: 'STALE_ATTEMPT', message: /No live attempt/ });
 
     await manifoldInstance.shutdown(root);

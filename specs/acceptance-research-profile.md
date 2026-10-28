@@ -42,7 +42,7 @@ external-framework installation, external-repository execution or live research 
   ...)` through the same locked/journaled path as the operator command.
 - Status verified active `research`, matching policy/blueprint metadata, no
   pending journal and released operator lock. Activated this lead through the
-  documented `/manifold-activate` command in its verified Herdr pane `w9:p72`.
+  documented `/manifold activate` command in its verified Herdr pane `w9:p72`.
 - `team.create` request `monotykamary-research-launch-01` created team
   `731349a6-94c2-4260-85df-a5b6cd51870f` (`repo-research`) and returned eight
   `launched` records. `peers` independently showed all eight research identities

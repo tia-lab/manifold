@@ -25,7 +25,7 @@ try {
   const acks = row ? (db.prepare("SELECT * FROM operations WHERE message_id=? AND actor<>?").all(row.id, row.sender) as any[]) : [];
   record('exactly one ACK for the exact id', acks.length === 1, 'acks=' + acks.length);
   // Paused-window proof from durable timestamps + the runner's resume time: the message was
-  // observed while the PM was paused, but processed only after /manifold-resume.
+  // observed while the PM was paused, but processed only after /manifold resume.
   // Fast run: no pause/resume (the paused window is optional). With a resume time, the ACK
   // must follow it; without one, an observed-and-processed message is the delivery proof.
   const resumeAt = Number(read(join(root, 'logs/resume-at.txt')).trim() || 0);

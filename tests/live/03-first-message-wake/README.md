@@ -20,11 +20,11 @@ during the run).
 ## Steps
 1. `node tests/live/03-first-message-wake/prepare.ts`
 2. Start lead and observer; prompt the lead once to compose with launch:true.
-3. Wait for the worker pane to bind; prompt the worker `/manifold-pause`.
+3. Wait for the worker pane to bind; prompt the worker `/manifold pause`.
 4. Operator prompt to the lead: send the goal (marker `LIVE-T2-GOAL-7421`) to `worker1`.
 5. Wait for the lead's `send` result in its pane; write `root/logs/resume-at.txt` immediately
    **before** the next step.
-6. Prompt the worker `/manifold-resume`, then fetch the inbox and ACK the exact id with
+6. Prompt the worker `/manifold resume`, then fetch the inbox and ACK the exact id with
    `requestId live-t2-ack`.
 7. Prompt the worker `{"op":"org.teams","limit":10}`; capture its pane to
    `root/logs/worker-teams.txt` (cross-process proof).

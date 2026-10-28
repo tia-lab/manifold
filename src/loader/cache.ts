@@ -238,6 +238,6 @@ export function requireCacheCapacity(
 	requireThat(
 		additionalBytes <= CACHE_SOFT_LIMIT_BYTES - total,
 		'LIMIT',
-		'Profile cache would exceed its 64 MiB soft limit; run /manifold-profile gc before adding more (journal-referenced blobs are GC roots).'
+		'Profile cache would exceed its 64 MiB soft limit; run /manifold profile gc before adding more (journal-referenced blobs are GC roots).'
 	)
 }

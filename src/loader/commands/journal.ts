@@ -45,13 +45,13 @@ export function journalPath(root: string): string {
 function pointerBody(value: unknown): ProfilePointer | null {
   if (value === null) return null;
   try { return PointerSchema.parse(value); }
-  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Journal pointer body is invalid; run /manifold-profile recover.'); }
+  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Journal pointer body is invalid; run /manifold profile recover.'); }
 }
 
 function lockBody(value: unknown): ProfileLock | null {
   if (value === null) return null;
   try { return ProfileLockSchema.parse(value); }
-  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Journal lock body is invalid; run /manifold-profile recover.'); }
+  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Journal lock body is invalid; run /manifold profile recover.'); }
 }
 
 export function journalCacheRoots(journal: Journal): Set<string> {
@@ -68,16 +68,16 @@ export function readJournal(root: string): Journal | null {
   try { bytes = readOptionalRegularFile(root, JOURNAL_PATH, JOURNAL_LIMIT); }
   catch (error) {
     if (error instanceof ManifoldError && error.code === 'INVALID_REQUEST') {
-      throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is empty or too large; run /manifold-profile recover.');
+      throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is empty or too large; run /manifold profile recover.');
     }
     throw error;
   }
   if (!bytes) return null;
   let value: unknown;
   try { value = JSON.parse(bytes.toString('utf8')); }
-  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is not valid JSON; run /manifold-profile recover.'); }
+  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is not valid JSON; run /manifold profile recover.'); }
   try { return JournalSchema.parse(value); }
-  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is malformed; run /manifold-profile recover.'); }
+  catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Profile journal is malformed; run /manifold profile recover.'); }
 }
 
 function journalBytes(journal: Journal): Buffer {
@@ -114,7 +114,7 @@ export function deleteJournal(root: string): void {
 function cloneName(clone: CloneBody): string {
   const name = basename(clone.path, '.json');
   requireThat(/^[A-Za-z0-9_-]{1,64}$/.test(name), 'STORAGE_UNAVAILABLE',
-    'Journal clone path is invalid; run /manifold-profile recover.');
+    'Journal clone path is invalid; run /manifold profile recover.');
   return name;
 }
 

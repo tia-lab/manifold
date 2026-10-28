@@ -54,7 +54,7 @@ function readLock(root: string, schemas: LoaderSchemas): ProfileLock | null {
   catch (error) {
     if (error instanceof ManifoldError && error.code === 'INVALID_REQUEST') {
       throw new ManifoldError('STORAGE_UNAVAILABLE',
-        'Profile lock is empty or too large; run /manifold-profile update.');
+        'Profile lock is empty or too large; run /manifold profile update.');
     }
     throw error;
   }
@@ -69,7 +69,7 @@ function readJournalState(root: string): { present: boolean; affectsActive: bool
   catch (error) {
     if (error instanceof ManifoldError && error.code === 'INVALID_REQUEST') {
       throw new ManifoldError('STORAGE_UNAVAILABLE',
-        'Profile journal is empty or too large; run /manifold-profile recover.');
+        'Profile journal is empty or too large; run /manifold profile recover.');
     }
     throw error;
   }
@@ -148,7 +148,7 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
   const active = pointer.active;
   if (active === null) {
     throw new ManifoldError('INVALID_REQUEST',
-      'No active profile; run /manifold-profile use NAME.');
+      'No active profile; run /manifold profile use NAME.');
   }
   const selected = selectedNames(pointer);
   const names = selected ?? [active];
@@ -186,12 +186,12 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
     if ('profiles' in project.value) {
       if (journal.present && (journal.affectsActive || project.value.allow_multi_profile)) {
         throw new ManifoldError('STORAGE_UNAVAILABLE',
-          'Interrupted profile operation affects the active profile; run /manifold-profile recover.');
+          'Interrupted profile operation affects the active profile; run /manifold profile recover.');
       }
       return loadProfile(root, project.value, schemas, journal.present);
     }
     requireThat(!journal.present, 'STORAGE_UNAVAILABLE',
-      'A profile journal exists; restore reference project.json and run /manifold-profile recover.');
+      'A profile journal exists; restore reference project.json and run /manifold profile recover.');
     return loadInline(root, project.value, project.bytes);
   };
 }

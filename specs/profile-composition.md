@@ -76,7 +76,7 @@ validated. A broken unselected entry does not affect the effective
 configuration.
 
 If any journal exists while composition is enabled, activation fails closed with
-`STORAGE_UNAVAILABLE` and names `/manifold-profile recover`, even when the
+`STORAGE_UNAVAILABLE` and names `/manifold profile recover`, even when the
 journal says `affectsActive: false`. This is stricter than the default-off
 single-active path, which keeps its existing journal behavior.
 

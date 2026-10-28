@@ -271,7 +271,7 @@ another name` otherwise). Archived teams count toward no quota and never return 
 Permission refusals name the acting role, the target, the governing field and its current value
 (`teams.permissions.<role>.compose.templates`, `.mayAssign`, `.mayDispatch`,
 `.scale.templates`/`.scale.scope`, `.retireOwn`), plus the creator when scope decides. A
-stale policy or limits digest tells the operator to run `/manifold-rebind` before activating.
+stale policy or limits digest tells the operator to run `/manifold rebind` before activating.
 An already-created/unlaunched team's `team.launch` refusal names the only valid launch paths
 (proposed intent, or compose with `launch:true`) and the drain → retire → archive → compose
 recovery. Name conflicts name the holder id and state and offer archive only for a retired
@@ -280,9 +280,9 @@ holder.
 ## 19. Legacy config files and doctor
 
 Legacy `.pi/manifold/config.json` and `teams.json` are **never read**. Their presence is
-reported (loader `legacyFiles`, the activation status line and `/manifold-doctor`) and does not
+reported (loader `legacyFiles`, the activation status line and `/manifold doctor`) and does not
 block activation while `project.json` exists; when `project.json` is absent the refusal names
-the legacy files. `/manifold-doctor` is read-only and runs in two phases: phase 1 (no Store
+the legacy files. `/manifold doctor` is read-only and runs in two phases: phase 1 (no Store
 open) reports the config in use, legacy files, stored-vs-running policy/blueprint/limits
 digests read directly from the SQLite file and the broker reference; phase 2 reports the active
 session (identity, permissions, capacity, transport). It never migrates, writes or activates.

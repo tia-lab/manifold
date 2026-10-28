@@ -165,7 +165,7 @@ or none; not bytes), and from/to digests:
 ~~~
 
 Operator lock (operator.lock, 0600, ignored): O_EXCL file with pid, token, command,
-startedAt. Every mutating profile command and /manifold-rebind takes it for the
+startedAt. Every mutating profile command and /manifold rebind takes it for the
 whole operation via task L's shared module; neither caller re-implements locking.
 It is released in a finally-style path on every exit, including
 validation refusal, journal-present refusal and journal-write failure. Existing
@@ -309,8 +309,8 @@ path or history tables.
 
 ## 8. Command surface
 
-One operator command, /manifold-profile, registered in the extension and requiring
-ctx.isProjectTrusted() exactly as /manifold-rebind (src/extension.ts:166-185). It is
+One operator command, /manifold profile, registered in the extension and requiring
+ctx.isProjectTrusted() exactly as /manifold rebind (src/extension.ts:166-185). It is
 never a manifold tool op. It prints compact JSON with paths/digests, never profile
 bodies or credentials.
 
@@ -436,7 +436,7 @@ mayRetireTeam, and if the target template retirePolicy.mode is owner that agent'
 role equals target humanFacingRole (the requireRetire + isOwner predicate; team
 membership is not required); active member and proposed-intent launch profiles exist
 in target launchProfiles. The metadata update uses
-WHERE singleton=1 AND policy=? AND blueprint=?. Task 1 updates the /manifold-rebind
+WHERE singleton=1 AND policy=? AND blueprint=?. Task 1 updates the /manifold rebind
 caller to pass the loader target; no compatibility window. rebindPolicy(root,input)
 remains only for legacy/tests and must refuse profile mode if called directly.
 
@@ -549,7 +549,7 @@ Disjoint write paths; task 2 defines shared interfaces so 3-5 can run in paralle
 | # | Task | Depends | Write paths | Acceptance |
 | --- | --- | --- | --- | --- |
 | L | Shared operator-lock module | none | src/loader/lock.ts, tests/operator-lock.test.ts | O_EXCL acquire/release with finally on every exit; atomic stale rename+token; pid advisory; used by tasks 1 and 8, never re-implemented. |
-| 1 | Rebind target/identity/checks + caller | L,2,3,6a | src/storage/database.ts, src/extension.ts, tests/policy-rebind.test.ts, tests/rebind-blueprint.test.ts | Add rebindPolicyTo; update the /manifold-rebind caller to pass the loader target with no compatibility window; use task L's lock module; keep rebindPolicy(root,input) only for legacy/tests and make it refuse profile mode if called directly; requestId includes history + all four digests; prior/root/reason checks retained; retries are no-ops, no fabricated replay; changed includes blueprint; no-op no audit; remove only the two blueprint-equality refusals; keep all other refusals; add retained task-kind/template acceptance, the exact requireRetire + isOwner predicate, member/intent launch-profile checks; audit immutable. |
+| 1 | Rebind target/identity/checks + caller | L,2,3,6a | src/storage/database.ts, src/extension.ts, tests/policy-rebind.test.ts, tests/rebind-blueprint.test.ts | Add rebindPolicyTo; update the /manifold rebind caller to pass the loader target with no compatibility window; use task L's lock module; keep rebindPolicy(root,input) only for legacy/tests and make it refuse profile mode if called directly; requestId includes history + all four digests; prior/root/reason checks retained; retries are no-ops, no fabricated replay; changed includes blueprint; no-op no audit; remove only the two blueprint-equality refusals; keep all other refusals; add retained task-kind/template acceptance, the exact requireRetire + isOwner predicate, member/intent launch-profile checks; audit immutable. |
 | 2 | Compact schema/expansion | none | src/types/profile.ts, src/loader/schema.ts, src/loader/expand.ts, tests/profile-schema.test.ts | Strict format 1; forbidden fields rejected; roles.sendTo default []; exact field map; relative cwd; explicit validateLaunchProfiles; expanded types pass existing validators; digest stability; adversarial cases. |
 | 3 | Paths/cache/atomic/ignore | 2 | src/loader/paths.ts, src/loader/cache.ts, .gitignore, tests/profile-cache.test.ts | readRegularFile (isFile/no symlink/size); directory/FIFO/socket/missing tests; atomic write; checksum/partial refusal; add ignore rules for cache/journal/operator.lock; correct .gitignore:6-8. |
 | 4 | Git source | 3 | src/loader/source-git.ts, tests/profile-source-git.test.ts, tests/fixtures/profiles/git/** | ls-remote; fetch-by-commit; ref fallback; full-commit shallow heads/tags + cat-file -e; pin commit; blob size/checksum; no shell; credential URL refusal; moved branch; missing object; offline. |
@@ -567,7 +567,7 @@ database.ts/extension.ts; task 6a owns loader files; task 6b owns store.ts/org/c
 task 8 owns commands.ts/package.json; task 9a owns docs; task 9b owns specs. Task 2
 owns types/profile.ts; 3-5 import without editing. Task 3 owns .gitignore. Task 4/5
 fixtures are separate; tests use temp dirs, never the real DB. Task 1 owns the
-/manifold-rebind caller in extension.ts; task 8 registers /manifold-profile through
+/manifold rebind caller in extension.ts; task 8 registers /manifold profile through
 a second extension entry in package.json, so extension.ts is not shared. Task 9 is a
 follow-up; this assignment writes only docs/config-loader-plan.md.
 

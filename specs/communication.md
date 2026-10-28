@@ -128,7 +128,7 @@ sessions defer the follow-up until agent_settled. An aborted turn does not mark 
 undelivered revision announced: pending mail may notify at settle, and a failed
 notice is retried. Repeats/reconnects at the same revision cause no new turns;
 unacknowledged old mail cannot create a polling inference loop. Only the explicit
-`/manifold-pause` command sets operator pause; `/manifold-resume` explicitly resumes
+`/manifold pause` command sets operator pause; `/manifold resume` explicitly resumes
 and replays. A notice-failure retry is a distinct bounded state, not operator pause.
 Shutdown/switch stops old
 callbacks before resource cleanup/rebind.

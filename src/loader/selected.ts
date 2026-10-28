@@ -39,11 +39,11 @@ export function assertUseEntry(name: string,
 	entry: Extract<ProfilePointer['profiles'][string], { mode: 'use' }>,
 	lockEntry: LockEntry | undefined): void {
 	requireThat(lockEntry, 'STORAGE_UNAVAILABLE',
-		'Profile lock entry is missing for ' + name + '; run /manifold-profile update ' + name + '.')
+		'Profile lock entry is missing for ' + name + '; run /manifold profile update ' + name + '.')
 	requireThat(lockEntry.source.kind === entry.source.kind &&
 		lockEntry.source.url === entry.source.url && lockEntry.version === entry.version,
 		'STORAGE_UNAVAILABLE',
-		'Profile pointer and lock disagree for ' + name + '; run /manifold-profile update ' + name + '.')
+		'Profile pointer and lock disagree for ' + name + '; run /manifold profile update ' + name + '.')
 	requireThat(entry.source.kind === 'git'
 		? lockEntry.resolved.commit !== null : lockEntry.resolved.commit === null,
 		'STORAGE_UNAVAILABLE', 'Profile lock commit does not match source kind for ' + name + '.')
@@ -83,10 +83,10 @@ export function readSelected(root: string, pointer: ProfilePointer, lock: Profil
 	}
 	const lockEntry = lock && Object.hasOwn(lock.profiles, name) ? lock.profiles[name] : undefined
 	requireThat(lockEntry, 'STORAGE_UNAVAILABLE',
-		'Profile lock entry is missing for ' + name + '; run /manifold-profile update ' + name + '.')
+		'Profile lock entry is missing for ' + name + '; run /manifold profile update ' + name + '.')
 	const bytes = readCachedProfile(root, lockEntry.resolved.sha256)
 	requireThat(bytes.length === lockEntry.resolved.bytes, 'STORAGE_UNAVAILABLE',
-		'Profile cache size mismatch; run /manifold-profile update.')
+		'Profile cache size mismatch; run /manifold profile update.')
 	const raw = parseJson(bytes)
 	if (rejectReserved) assertCompositionSafeProfile(raw, name)
 	const profile = validateProfile(raw)

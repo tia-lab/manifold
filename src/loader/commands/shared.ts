@@ -237,7 +237,7 @@ export function useEntryTarget(
 			'STORAGE_UNAVAILABLE',
 			'Pointer and lock disagree for ' +
 				name +
-				'; run /manifold-profile update ' +
+				'; run /manifold profile update ' +
 				name +
 				'.'
 		)
@@ -264,7 +264,7 @@ export function useTarget(
 		'STORAGE_UNAVAILABLE',
 		'Profile lock entry is missing for ' +
 			name +
-			'; run /manifold-profile update ' +
+			'; run /manifold profile update ' +
 			name +
 			'.'
 	)
@@ -274,7 +274,7 @@ export function useTarget(
 		'STORAGE_UNAVAILABLE',
 		'Profile cache size mismatch for ' +
 			name +
-			'; run /manifold-profile update ' +
+			'; run /manifold profile update ' +
 			name +
 			'.'
 	)
@@ -414,7 +414,7 @@ export async function transaction(
 	requireThat(
 		!readJournal(root),
 		'CONFLICT',
-		'A profile journal already exists; run /manifold-profile recover.'
+		'A profile journal already exists; run /manifold profile recover.'
 	)
 	writeJournalExclusive(root, entry)
 	try {
@@ -430,7 +430,7 @@ export async function transaction(
 			recoverJournal(root, entry)
 			deleteJournal(root)
 		} catch {
-			/* leave the journal for /manifold-profile recover */
+			/* leave the journal for /manifold profile recover */
 		}
 		throw error
 	}

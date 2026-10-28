@@ -108,8 +108,10 @@ Optionally select a canonical root explicitly:
 pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
 ```
 
-No flag means no state or network startup. Use `/manifold` for the read-only
-inspector; use the native `manifold` tool for messages and organization work.
+No flag means no state or network startup. `/manifold` opens the operator screen
+(status plus activate, inspect, doctor, attention, reconcile, rebind, release and
+profiles); `/manifold inspect` is the read-only inspector. The native `manifold` tool
+is for messages and organization work.
 
 ## Communication
 
@@ -151,7 +153,7 @@ The optional `teams` object in `project.json` may carry owner-approved
 `launch: true`, `team.launch`, or the operator path; no peer message can supply
 a profile, model, cwd, pane, tab or credential. Uncertain launches block blind
 duplication until the owner maps an observed Herdr identity back with
-`team.reconcile` or `/manifold-reconcile`.
+`team.reconcile` or `/manifold reconcile`.
 
 ## Watchdog, panes and termination
 
@@ -167,13 +169,14 @@ duplication until the owner maps an observed Herdr identity back with
 
 | Command                                | Purpose                                                      |
 | -------------------------------------- | ------------------------------------------------------------ |
-| `/manifold [peer]`                     | read-only inspector: routes, history, teams, tasks, launches |
-| `/manifold-release <agentId> [reason]` | end one crashed agent's live attempt, audited                |
-| `/manifold-reconcile {...}`            | map an observed Herdr identity to a launch intent            |
-| `/manifold-pause` / `/manifold-resume` | suspend/resume attention without losing mail                 |
-| `/manifold-activate {...}`             | operator-only activation with agentId/root/servers           |
-| `/manifold-profile <command>`          | profile catalog and recovery commands; see USAGE.md          |
-| `/manifold-rebind {"reason":"..."}`    | reconcile database policy/blueprint at a safe boundary       |
+| `/manifold`                            | operator screen: status and every action below              |
+| `/manifold inspect [peer]`             | read-only inspector: routes, history, teams, tasks, launches |
+| `/manifold release <agentId> [reason]` | end one crashed agent's live attempt, audited                |
+| `/manifold reconcile {...}`            | map an observed Herdr identity to a launch intent            |
+| `/manifold pause` / `/manifold resume` | suspend/resume attention without losing mail                 |
+| `/manifold activate {...}`             | operator-only activation with agentId/root/servers           |
+| `/manifold profile <command>`          | profile catalog and recovery commands; see USAGE.md          |
+| `/manifold rebind {"reason":"..."}`    | reconcile database policy/blueprint at a safe boundary       |
 
 ## Examples
 

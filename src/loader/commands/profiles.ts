@@ -16,7 +16,7 @@ import type { ProfileCommandContext, ProfileCommandResult } from './shared.ts';
 function selectedRepairRefusal(name: string): ManifoldError {
 	return new ManifoldError(
 		'STORAGE_UNAVAILABLE',
-		'Selected profile ' + name + ' has no healthy exact lock/cache entry; disable allow_multi_profile and run /manifold-profile update ' + name + '.'
+		'Selected profile ' + name + ' has no healthy exact lock/cache entry; disable allow_multi_profile and run /manifold profile update ' + name + '.'
 	)
 }
 

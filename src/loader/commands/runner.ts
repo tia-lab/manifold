@@ -27,7 +27,7 @@ export async function runProfileCommand(
 	const tokens = typeof input === 'string' ? parseArgs(input) : [input.command, ...(input.args ?? [])]
 	const command = tokens[0]
 	const args = tokens.slice(1)
-	requireThat(command, 'INVALID_REQUEST', 'Use /manifold-profile <command>.')
+	requireThat(command, 'INVALID_REQUEST', 'Use /manifold profile <command>.')
 	requireThat((PROFILE_COMMANDS as readonly string[]).includes(command), 'INVALID_REQUEST',
 		'Unknown profile command: ' + command + '.')
 	if (command === 'status') return statusCommand(root, args[0])
@@ -49,7 +49,7 @@ export async function runProfileCommand(
 	}
 	return withOperatorLock(root, 'manifold-profile ' + command, async () => {
 		requireThat(!readJournal(root), 'CONFLICT',
-			'A profile journal already exists; run /manifold-profile recover.')
+			'A profile journal already exists; run /manifold profile recover.')
 		const current = readProject(root)
 		requireThat(current.kind === 'reference', 'INVALID_REQUEST', INLINE_CATALOG)
 		requireThat(!context.liveBinding, 'CONFLICT',

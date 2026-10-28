@@ -173,8 +173,8 @@ Native UI executed in existing alpha `w9:p2`: `/reload`, `/manifold`, peer route
 selection, `/manifold beta`, history-row selection and scrollable message details.
 Observed connected alpha footer with 0 pending, separate registered send/receive
 routes to beta/human, sent/received rows and distinct delivery timestamps. Escape
-returned normally without adding pause; `/manifold-pause`, inspector open/Escape,
-then explicit `/manifold-resume` preserved and restored the known pause state.
+returned normally without adding pause; `/manifold pause`, inspector open/Escape,
+then explicit `/manifold resume` preserved and restored the known pause state.
 No model turn or new agent was used. One initial wait-for-text navigation attempt
 did not confirm its destination; the original pane was inspected before reopening
 the direct history view. No blind launch/input retry was used.
@@ -321,7 +321,7 @@ validation; additive `launches` table; creation intent states
 `proposed -> launch_requested -> reconciled (success/failed)`; per-member launch
 states `requested -> launching -> launched/uncertain/failed`; `launch` opt-in on
 `team.create`/`team.scale`; `team.launch` for proposed 3b intents; `org.launches`
-read page; owner-only `team.reconcile` plus `/manifold-reconcile`; pending launches
+read page; owner-only `team.reconcile` plus `/manifold reconcile`; pending launches
 block retirement. Storage uses an injected `Launcher`; the extension injects the
 default Herdr launcher; tests inject a fake and never spawn a real session.
 
@@ -349,7 +349,7 @@ probe, owner feature acceptance or exactly-once external-effect claim is made. N
 
 ### Slice 3d proactive watchdog (deterministic, passed; live timer pending)
 
-Owner-authorized 3d implementation per [organization.md](organization.md): additive `expectations` table with a partial unique open-expectation index; assign -> assigner awaits reported, report -> assignee awaits finalized, finalize -> assigner awaits completion_sent, complete -> assignee awaits completed, and the closing finalize accept fulfills completed; fail/cancel closes open rows. Blueprint `reportedMs`/`finalizedMs`/`completionSentMs`/`maxDeadlineMs` defaults with bounded `assign.deadlineMs`; the final completed row uses the completion-sent deadline. The SQLite-only watchdog has no role gate, never writes assignments or claims, coalesces fresh fulfilled/escalated rows into one metadata-only custom notice, sets operator pause only on the explicit `/manifold-pause` command, shows a transient failed-notice retry separately as `· notice retry`, never pauses on Escape/Ctrl-C or an aborted turn, and stops on shutdown. BUG-R keypress-pause rework (executed, passed): removed the legacy `agent_end` aborted-turn pause and kept lead's terminal-input no-pause edit. BUG-S rework: `Attention.cancelTurn()` is now non-lossy (it never advances `announced`), so an undelivered revision still announces at the `agent_settled` flush and a failed-notice retry survives cancellation. `tests/attention-keypress.test.ts` covers Escape/Ctrl-C, aborted `agent_end`, an `announced=N`/`pending=N+1` cancel, notice retry after settle, footer operator/retry distinction and operator pause/resume; `tests/boundaries.test.ts` keeps the cancellation decision explicit as `paused:false` with a justification comment; `specs/communication.md` and the `src/extension.ts` terminal-hook comment now state that an aborted turn leaves undelivered revisions unannounced until settle and that only `/manifold-pause` sets operator pause while notice retry is distinct (corrected under the lead's rework authorization). BUG-S targeted `node --test tests/attention-keypress.test.ts`: 4 passed, 0 failed. `npm run check` passed (strict TypeScript and 700-line limit) and `npx tsc --noEmit` was clean after the rework. Full `npm test`: 155 tests, 154 passed, 1 skipped (opt-in real NATS), 0 failed, 1647.574983 ms. No new live TUI probe and no owner acceptance inferred.
+Owner-authorized 3d implementation per [organization.md](organization.md): additive `expectations` table with a partial unique open-expectation index; assign -> assigner awaits reported, report -> assignee awaits finalized, finalize -> assigner awaits completion_sent, complete -> assignee awaits completed, and the closing finalize accept fulfills completed; fail/cancel closes open rows. Blueprint `reportedMs`/`finalizedMs`/`completionSentMs`/`maxDeadlineMs` defaults with bounded `assign.deadlineMs`; the final completed row uses the completion-sent deadline. The SQLite-only watchdog has no role gate, never writes assignments or claims, coalesces fresh fulfilled/escalated rows into one metadata-only custom notice, sets operator pause only on the explicit `/manifold pause` command, shows a transient failed-notice retry separately as `· notice retry`, never pauses on Escape/Ctrl-C or an aborted turn, and stops on shutdown. BUG-R keypress-pause rework (executed, passed): removed the legacy `agent_end` aborted-turn pause and kept lead's terminal-input no-pause edit. BUG-S rework: `Attention.cancelTurn()` is now non-lossy (it never advances `announced`), so an undelivered revision still announces at the `agent_settled` flush and a failed-notice retry survives cancellation. `tests/attention-keypress.test.ts` covers Escape/Ctrl-C, aborted `agent_end`, an `announced=N`/`pending=N+1` cancel, notice retry after settle, footer operator/retry distinction and operator pause/resume; `tests/boundaries.test.ts` keeps the cancellation decision explicit as `paused:false` with a justification comment; `specs/communication.md` and the `src/extension.ts` terminal-hook comment now state that an aborted turn leaves undelivered revisions unannounced until settle and that only `/manifold pause` sets operator pause while notice retry is distinct (corrected under the lead's rework authorization). BUG-S targeted `node --test tests/attention-keypress.test.ts`: 4 passed, 0 failed. `npm run check` passed (strict TypeScript and 700-line limit) and `npx tsc --noEmit` was clean after the rework. Full `npm test`: 155 tests, 154 passed, 1 skipped (opt-in real NATS), 0 failed, 1647.574983 ms. No new live TUI probe and no owner acceptance inferred.
 
 Executed: `npm run check` passed strict TypeScript and the 700-line limit. `node --test tests/watchdog.test.ts`: **6 passed, 0 failed/skipped**, 396.542921 ms, with an injected clock and fake notify callback (no real timer): fulfillment wakes once, overdue escalates once, deadline override and the full phase sequence work, a worker-owned expectation needs no role gate, two fulfilled expectations coalesce into one notice, failure closes expectations, and timeout mutates no assignment/task/claim. `npm test`: **74 passed, 0 failed, 1 skipped**, 893.102795 ms; the skip is the opt-in real NATS probe.
 
@@ -405,7 +405,7 @@ communication only, including a busy-recipient scenario. Fresh ignored root:
 `.pi/manifold/experiments/communication-Q1g7ZA`; nonce
 `a7ea6fdc-176e-46cb-b1f0-0475bbc06dfe`. Actual Main session
 `01a16e87-b6f9-76f4-b883-32d1d371d356` in `w9:p1` is bound as human using
-`/manifold-activate`; native status reports connected. New panes alpha `w9:p2`,
+`/manifold activate`; native status reports connected. New panes alpha `w9:p2`,
 beta `w9:p3`; focus preserved. No existing Manifold agents were live.
 
 Executed: native `herdr agent start` for `manifold-alpha-a7ea6f` and
@@ -619,7 +619,7 @@ fix proposal in `.dev/impl-report.md` (BUG-1). Summary of what is actually prove
   (`session_shutdown`, `clearExtensionCache`, `moduleCache: false`) and preserves
   CLI flag values, so a cached activation error is per-instance; the durable block
   is the un-ended `attempts` row.
-- Operational answer: a fresh `/manifold-activate` after a settled reload does clear
+- Operational answer: a fresh `/manifold activate` after a settled reload does clear
   the cached error for version/project/root mismatches; activation is permanently
   blocked only by a stale live attempt, which has no in-tool recovery today.
 - Limits: the exact live sequence in Main was not observed, no Pi session log was
@@ -644,7 +644,7 @@ Owner approved all four proposed fixes. Implemented and deterministically verifi
   `stored version 1 versus running 2`), keep `STORAGE_UNAVAILABLE`, stay fail-closed
   and never mutate history. The migration target version now comes from
   `SCHEMA_VERSION` rather than a hardcoded literal.
-- FIX-4 operator reconcile: operator-only `/manifold-release <agentId> [reason]`
+- FIX-4 operator reconcile: operator-only `/manifold release <agentId> [reason]`
   plus `Store.releaseAgent` and an append-only `releases` audit table
   (agent, attempt, released_by=operator, request_id, reason, at; immutable and
   retention triggers). It validates the agent against the current policy, requires
@@ -662,7 +662,7 @@ Executed: `npm run check` passed strict TypeScript and the 700-line limit.
 history, diagnosable `status`, one-retry self-heal, release reconcile + audit +
 idempotency, and refusal of release as a tool operation. `npm test`: **53 passed,
 1 skipped** (opt-in real NATS), **0 failed**, 820.947705 ms. `git diff --check`
-clean. No live Pi/Herdr probe of `/manifold-release` was run, no broker traffic was
+clean. No live Pi/Herdr probe of `/manifold release` was run, no broker traffic was
 produced, no `.dev/test-*` fixture was modified, and no owner acceptance is inferred
 from these checks.
 

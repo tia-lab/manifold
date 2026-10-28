@@ -60,7 +60,7 @@ function profileStatus(
 			'STORAGE_UNAVAILABLE',
 			'Profile lock entry is missing for ' +
 				name +
-				'; run /manifold-profile update ' +
+				'; run /manifold profile update ' +
 				name +
 				'.'
 		)
@@ -175,7 +175,7 @@ function runtimeStatus(
 					operation: journal.operation,
 					phase: journal.phase,
 					affectsActive: journal.affectsActive,
-					recover: '/manifold-profile recover'
+					recover: '/manifold profile recover'
 				}
 			: { present: false },
 		lock: operator

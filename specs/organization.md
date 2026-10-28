@@ -24,7 +24,7 @@ any agent. Guided rules ship as Manifold-owned skills, not Occam profiles.
 | D8.6 | Template inheritance: native `extends` + deltas only, max depth 3, no weakening of bounds. No Occam dependency. |
 | D8.7 | Schema v2 is additive; upgrade only when zero live attempts (same reconcile discipline as policy changes). |
 | D8.8 | Limits: <=64 teams, <=16 members/team, <=64 active assignments/project, mesh rounds <=3, pages <=50. |
-| D8.9 | Attempt recovery is an explicit operator command only: `/manifold-release <agentId> [reason]` ends exactly one crashed agent's live attempt, writes an append-only `releases` audit row (agent, attempt, released_by=operator, request_id, reason, at) and is idempotent per attempt. It is not a tool or peer operation, never releases the currently bound agent, never expires other agents and never changes `maxActiveAttempts`; no heartbeat, lease or timer exists. |
+| D8.9 | Attempt recovery is an explicit operator command only: `/manifold release <agentId> [reason]` ends exactly one crashed agent's live attempt, writes an append-only `releases` audit row (agent, attempt, released_by=operator, request_id, reason, at) and is idempotent per attempt. It is not a tool or peer operation, never releases the currently bound agent, never expires other agents and never changes `maxActiveAttempts`; no heartbeat, lease or timer exists. |
 
 ## Blueprint schema (Zod v1, strict, fail-closed)
 
@@ -477,7 +477,7 @@ Mutation results may carry `intent` and `launches`. Exact replay returns the
 stored receipt; changed input conflicts. Replaying a launch operation resumes
 only rows that are still `requested` and never duplicates `launching`,
 `uncertain`, `launched` or `failed` rows. Reads never mutate. The operator command
-`/manifold-reconcile <json>` invokes the same owner-only `team.reconcile` path.
+`/manifold reconcile <json>` invokes the same owner-only `team.reconcile` path.
 
 ### Limits, caps and drain
 

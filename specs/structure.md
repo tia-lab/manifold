@@ -64,7 +64,7 @@ manifold/
       lock.ts                       operator lock acquire/break/release
       source-git.ts                 bounded Git source fetch and pinning
       source-url.ts                 HTTPS source fetch with redirect/size bounds
-      commands/                     /manifold-profile catalog, journal, status and gc commands
+      commands/                     /manifold profile catalog, journal, status and gc commands
     storage/
       schema.ts                     SQLite v1 base + additive v2 organization/expectation/launch/provisioning DDL
       database.ts                   open/close/transactions/statements, metadata diagnostics and operator policy rebind

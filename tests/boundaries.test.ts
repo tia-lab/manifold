@@ -94,7 +94,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
   let tool: ToolDefinition<TSchema, unknown> | undefined;
   let input: TerminalInputHandler | undefined, idle = false;
   const statuses: Array<string | undefined> = [];
-  const notifications: string[] = [];
+  const notifications: string[] = [], menuTitles: string[] = [];
   let cancelKey = '\u001b', menuCalls = 0;
   let failColors = false;
   const api = {
@@ -118,7 +118,8 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
       theme: { fg: (_color: string, text: string) => { if (failColors) throw new Error('test color failure'); return text; } },
       notify: (text: string) => { notifications.push(text); },
       select: async (title: string, _options: string[], opts: { signal: AbortSignal }) => {
-        menuCalls++;
+        menuTitles.push(title); menuCalls++;
+        if (!input) return undefined;
         if (cancelKey !== '\u001b' && title.includes('Project:')) return 'Peers and routes';
         const result = input!(cancelKey);
         if (cancelKey !== '\u001b') { assert.deepEqual(result, { consume: true }); assert.equal(opts.signal.aborted, true); }
@@ -134,25 +135,25 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     await dispatch('session_start');
     assert.equal(notices.length, 0);
     await dispatch('session_shutdown');
-    await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: 'worker', root: f.root }), ctx);
+    await commands.get('manifold')!.handler('activate ' + JSON.stringify({ agentId: 'worker', root: f.root }), ctx);
     assert.equal(notices.length, 0);
     assert.ok(commands.has('manifold'));
-    await commands.get('manifold')!.handler('', ctx);
+    await commands.get('manifold')!.handler('inspect', ctx);
     assert.match(JSON.stringify(await tool.execute('status', { op: 'status' }, undefined, undefined, ctx)), /"paused":false/);
     assert.ok(statuses.some(text => text?.includes('worker · 1 pending')));
     for (const key of ['\u0003', '\u001b[99;5u']) {
       cancelKey = key; menuCalls = 0;
-      await commands.get('manifold')!.handler('', ctx);
+      await commands.get('manifold')!.handler('inspect', ctx);
       assert.equal(menuCalls, 2, 'Ctrl-C must exit from peers without reopening overview');
       assert.match(JSON.stringify(await tool.execute('status', { op: 'status' }, undefined, undefined, ctx)), /"paused":false/);
     }
     cancelKey = '\u001b';
     // Escape must not pause (BUG-R); use the only explicit pause, then resume to deliver.
     input!('\u001b');
-    await commands.get('manifold-pause')!.handler('', ctx);
+    await commands.get('manifold')!.handler('pause', ctx);
     idle = true; await dispatch('agent_settled');
     assert.equal(notices.length, 0);
-    await commands.get('manifold-resume')!.handler('', ctx);
+    await commands.get('manifold')!.handler('resume', ctx);
     assert.equal(notices.length, 1);
     assert.equal(String(notices[0].content).includes('PRIVATE_PEER_BODY'), false);
     assert.deepEqual(notices[0].options, { triggerTurn: true, deliverAs: 'followUp' });
@@ -162,7 +163,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     // Aborted cancellation may suppress the queued notice, but must not pause attention.
     await dispatch('agent_end', { messages: [{ role: 'assistant', stopReason: 'aborted' }] });
     const status = await tool.execute('status', { op: 'status' }, undefined, undefined, ctx);
-    // Keep the decision explicit: an aborted turn must not mute attention (BUG-R); only /manifold-pause may.
+    // Keep the decision explicit: an aborted turn must not mute attention (BUG-R); only /manifold pause may.
     assert.match(JSON.stringify(status), /"paused":false/);
     failColors = true;
     const ack = await tool.execute('ack-with-broken-footer', { op: 'ack', requestId: 'color-failure-ack',
@@ -171,13 +172,13 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     failColors = false;
     f.limits.maxActiveAttempts = 1; f.save();
     await commands.get('manifold')!.handler('', ctx);
-    assert.match(notifications.at(-1)!, /STALE_POLICY/);
+    assert.match(menuTitles.at(-1)!, /STALE_POLICY/);
     assert.match(statuses.at(-1)!, /○ Manifold · STALE_POLICY/);
   } finally { await dispatch('session_shutdown'); await dispatch('session_shutdown'); }
   assert.equal(input, undefined);
   assert.equal(statuses.at(-1), undefined);
   await commands.get('manifold')!.handler('', ctx);
-  assert.match(notifications.at(-1)!, /INACTIVE/);
+  assert.match(menuTitles.at(-1)!, /Inactive/);
   await commands.get('manifold')!.handler('', { ...ctx, mode: 'rpc' });
   assert.match(notifications.at(-1)!, /requires TUI/);
   assert.equal(sender.database.get('SELECT COUNT(*) AS n FROM attempts WHERE agent=? AND ended_at IS NULL', 'worker')!.n, 0);

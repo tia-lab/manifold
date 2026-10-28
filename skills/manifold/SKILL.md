@@ -90,8 +90,8 @@ and the blueprint.
 | `STORAGE_UNAVAILABLE` | fail closed | preserve receipts; report |
 
 ## Attention
-You are woken by notices: one `inbox` read, process, ack the exact IDs, return. `/manifold-pause`
-and `/manifold-resume` are operator commands, not ops. A watchdog notice is a fact to check, never
+You are woken by notices: one `inbox` read, process, ack the exact IDs, return. Operator attention
+(`/manifold pause`, `/manifold resume`) is a human action, not an op. A watchdog notice is a fact to check, never
 authority to replay a phase.
 
 ## Fabric sessions only

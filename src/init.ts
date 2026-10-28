@@ -9,7 +9,7 @@ export function projectGuidance(projectId: string): string {
   return [
     '# Manifold project',
     '',
-    'Created by /manifold-init. This root is the Manifold project scope.',
+    'Created by /manifold init. This root is the Manifold project scope.',
     '',
     '- Configuration: .pi/manifold/project.json (project ' + projectId + ')',
     '- State: .pi/manifold/state/manifold.sqlite (runtime; never edit by hand)',
@@ -17,7 +17,7 @@ export function projectGuidance(projectId: string): string {
     '',
     '## Start',
     '1. Set MANIFOLD_NATS_SERVERS to a reachable broker (required at activation).',
-    '2. Activate: /manifold-activate {"agentId":"<id>","root":"<this root>"}.',
+    '2. Activate: /manifold activate {"agentId":"<id>","root":"<this root>"}.',
     '3. Ask whoami: identity, permissions, teams, open assignments, capacity.',
     '4. Team declarations live in project.json under "teams"; compose only from declared templates.',
     '',

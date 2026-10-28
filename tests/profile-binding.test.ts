@@ -64,23 +64,23 @@ test('manual activation rejects an inline catalog mutation before profile writes
   f.manifest.connection.serversEnv = 'MANIFOLD_BINDING_TEST_NATS';
   f.save();
   const app = instance();
-  assert.equal(app.registrations.filter(name => name === 'manifold-profile').length, 1);
+  assert.deepEqual(app.registrations, ['manifold'], 'exactly one human-facing command');
   const ctx = context(f.root);
   const pointer = join(f.root, '.pi/manifold/project.json');
   const clones = join(f.root, '.pi/manifold/profiles');
   const journal = join(f.root, '.pi/manifold/journal.json');
   let stopped = false;
   try {
-    await app.command('manifold-activate', JSON.stringify({ agentId: 'human', root: f.root }), ctx);
+    await app.command('manifold', 'activate ' + JSON.stringify({ agentId: 'human', root: f.root }), ctx);
     const before = readFileSync(pointer);
-    await assert.rejects(app.command('manifold-profile', 'add local git:file:///tmp/x v1', ctx), inlineCatalog);
+    await assert.rejects(app.command('manifold', 'profile add local git:file:///tmp/x v1', ctx), inlineCatalog);
     assert.deepEqual(readFileSync(pointer), before, 'no pointer write on inline refusal');
     assert.equal(existsSync(clones), false, 'no clone write on inline refusal');
     assert.equal(existsSync(journal), false, 'no journal write on inline refusal');
 
     await app.dispatch('session_shutdown', undefined, ctx);
     stopped = true;
-    await assert.rejects(app.command('manifold-profile', 'add bad/name git:file:///tmp/x v1', ctx), inlineCatalog);
+    await assert.rejects(app.command('manifold', 'profile add bad/name git:file:///tmp/x v1', ctx), inlineCatalog);
   } finally {
     if (!stopped) await app.dispatch('session_shutdown', undefined, ctx);
   }
@@ -92,8 +92,8 @@ test('failed activation does not leave a live-binding callback', async t => {
   f.save();
   const app = instance();
   const untrusted = context(f.root, false);
-  await assert.rejects(app.command('manifold-activate', JSON.stringify({ agentId: 'human', root: f.root }), untrusted),
+  await assert.rejects(app.command('manifold', 'activate ' + JSON.stringify({ agentId: 'human', root: f.root }), untrusted),
     { code: 'DENIED' });
-  await assert.rejects(app.command('manifold-profile', 'add bad/name git:file:///tmp/x v1', context(f.root)), inlineCatalog);
+  await assert.rejects(app.command('manifold', 'profile add bad/name git:file:///tmp/x v1', context(f.root)), inlineCatalog);
   await app.dispatch('session_shutdown', undefined, context(f.root));
 });

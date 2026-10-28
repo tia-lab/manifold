@@ -95,5 +95,5 @@ test('a stale digest tells the operator to rebind before activating', t => {
   f.manifest.agents.push({ id: 'added', role: 'worker', team: 'main' });
   f.save();
   assert.throws(() => new Store(f.root),
-    { code: 'STALE_POLICY', message: /\/manifold-rebind/ });
+    { code: 'STALE_POLICY', message: /\/manifold rebind/ });
 });

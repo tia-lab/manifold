@@ -11,7 +11,7 @@ import { fixture, stubTransport } from './helpers.ts';
 // BUG-R regression: turn cancellation is not an attention decision. Escape and
 // Ctrl-C previously called attention.pause() plus watchdog.pause() from the terminal
 // input hook, so any cancelled turn silently deafened the agent until an operator
-// ran /manifold-resume. Observed live: the lead missed a member report because an
+// ran /manifold resume. Observed live: the lead missed a member report because an
 // interrupted program had paused attention. Operator pause is explicit; a notice
 // retry is a separate transient state and must never be conflated with it.
 function instance() {
@@ -32,7 +32,7 @@ function instance() {
   manifold(api as unknown as ExtensionAPI, { connect: stubTransport });
   return {
     activate: async (agent: string, root: string, ctx: ExtensionContext): Promise<void> => {
-      await commands.get('manifold-activate')!.handler(JSON.stringify({ agentId: agent, root }), ctx);
+      await commands.get('manifold')!.handler('activate ' + JSON.stringify({ agentId: agent, root }), ctx);
     },
     command: async (name: string, args: string, ctx: ExtensionContext): Promise<unknown> =>
       commands.get(name)!.handler(args, ctx),
@@ -90,12 +90,12 @@ test('Escape and Ctrl-C cancel a turn without pausing attention or the watchdog'
   assert.equal(watchdogOf(after)?.paused, false, 'cancellation keys must not pause the watchdog');
 
   // Operator pause is explicit and resume clears it; no other path sets operator pause.
-  await extension.command('manifold-pause', '', ctx);
+  await extension.command('manifold', 'pause', ctx);
   const paused = await extension.op({ op: 'status' }, ctx);
   assert.equal(attentionOf(paused)?.paused, true);
   assert.equal(attentionOf(paused)?.pausedReason, 'operator');
 
-  await extension.command('manifold-resume', '', ctx);
+  await extension.command('manifold', 'resume', ctx);
   const resumed = await extension.op({ op: 'status' }, ctx);
   assert.equal(attentionOf(resumed)?.paused, false);
   assert.equal(watchdogOf(resumed)?.paused, false);

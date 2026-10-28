@@ -20,7 +20,7 @@ function assertStorageUpdate(action: () => unknown): void {
   assert.throws(action, (error: unknown) => {
     assert.ok(error instanceof ManifoldError);
     assert.equal(error.code, 'STORAGE_UNAVAILABLE');
-    assert.match(error.message, /\/manifold-profile update/);
+    assert.match(error.message, /\/manifold profile update/);
     return true;
   });
 }

@@ -347,7 +347,7 @@ other state, with the archive remedy only when the holder is retired. Tests:
 
 Compose/assign/dispatch/scale/drain/retire denials now name the role, the target, the governing
 permission field and its current value (plus the creator when scope decides). Stale policy and
-limits digests point at `/manifold-rebind`. An already-created team's `team.launch` refusal
+limits digests point at `/manifold rebind`. An already-created team's `team.launch` refusal
 names the only launch paths and the drain → retire → archive → compose recovery. The name
 conflict (shipped with archive) names the holder and offers archive only for retired holders.
 Tests: `tests/actionable-refusals.test.ts` (four cases). Contract §18.
@@ -357,7 +357,7 @@ Tests: `tests/actionable-refusals.test.ts` (four cases). Contract §18.
 
 The loader reports `legacyFiles` (config.json/teams.json) without blocking activation; a
 missing project.json names them in the refusal. The activation footer warns when they exist.
-New read-only `/manifold-doctor` (src/doctor.ts): phase 1 without a Store open reports config
+New read-only `/manifold doctor` (src/doctor.ts): phase 1 without a Store open reports config
 mode/digests, legacy files, stored-vs-running digest match from the SQLite file and the broker
 reference; phase 2 reports the active session (whoami + transport). It never migrates or
 writes. Tests: `tests/loader-legacy.test.ts` (warn, missing-pointer message) and

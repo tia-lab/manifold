@@ -185,7 +185,7 @@ test('the operator command rebinds without creating a Store or binding', async t
   store.release(binding); store.close();
   addAgent(f);
   const notices: string[] = [], app = instance();
-  await app.command('manifold-rebind', JSON.stringify({ reason: 'command probe' }), context(f.root, notices));
+  await app.command('manifold', 'rebind ' + JSON.stringify({ reason: 'command probe' }), context(f.root, notices));
   assert.equal(policyOf(f.root), loadActiveConfiguration(f.root).policyDigest);
   assert.equal(auditRows(f.root).length, 1);
   assert.match(notices.at(-1)!, /policy rebound/);

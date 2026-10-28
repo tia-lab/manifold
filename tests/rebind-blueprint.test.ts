@@ -400,12 +400,12 @@ test('operator command rebinds the loaded profile under the shared operator lock
     compactProfile(f, teamsBlueprint()));
   const app = instance(), notices: string[] = [];
   const holder = acquireOperatorLock(f.root, 'test holder');
-  await assert.rejects(app.command('manifold-rebind', JSON.stringify({ reason: 'locked probe' }), context(f.root, notices)),
+  await assert.rejects(app.command('manifold', 'rebind ' + JSON.stringify({ reason: 'locked probe' }), context(f.root, notices)),
     { code: 'CONFLICT' });
   releaseOperatorLock(holder);
   assert.equal(auditRows(f.root).length, 0);
 
-  await app.command('manifold-rebind', JSON.stringify({ reason: 'profile command' }), context(f.root, notices));
+  await app.command('manifold', 'rebind ' + JSON.stringify({ reason: 'profile command' }), context(f.root, notices));
   const meta = readMeta(f.root);
   assert.equal(meta.policy, target.policyDigest);
   assert.equal(meta.blueprint, target.blueprintDigest);

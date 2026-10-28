@@ -296,7 +296,7 @@ test('empty or oversized lock/journal maps to STORAGE with guidance', t => {
   writeUse(lockRoot, 'eng', compactProfile());
   writeBytes(lockRoot, '.pi/manifold/lock.json', Buffer.alloc(0));
   assert.throws(() => loadActiveConfiguration(lockRoot), { code: 'STORAGE_UNAVAILABLE' });
-  assert.throws(() => loadActiveConfiguration(lockRoot), /manifold-profile update/);
+  assert.throws(() => loadActiveConfiguration(lockRoot), /manifold profile update/);
   writeBytes(lockRoot, '.pi/manifold/lock.json', Buffer.alloc(128 * 1024 + 1, 0x20));
   assert.throws(() => loadActiveConfiguration(lockRoot), { code: 'STORAGE_UNAVAILABLE' });
 
@@ -304,7 +304,7 @@ test('empty or oversized lock/journal maps to STORAGE with guidance', t => {
   writeUse(journalRoot, 'eng', compactProfile());
   writeBytes(journalRoot, '.pi/manifold/journal.json', Buffer.alloc(0));
   assert.throws(() => loadActiveConfiguration(journalRoot), { code: 'STORAGE_UNAVAILABLE' });
-  assert.throws(() => loadActiveConfiguration(journalRoot), /manifold-profile recover/);
+  assert.throws(() => loadActiveConfiguration(journalRoot), /manifold profile recover/);
   writeBytes(journalRoot, '.pi/manifold/journal.json', Buffer.alloc(512 * 1024 + 1, 0x20));
   assert.throws(() => loadActiveConfiguration(journalRoot), { code: 'STORAGE_UNAVAILABLE' });
 
@@ -386,7 +386,7 @@ test('active null refuses activation with an actionable command', t => {
     profiles: { eng: { mode: 'use', source: SOURCE, version: 'v1' } },
   });
   assert.throws(() => loadActiveConfiguration(root), { code: 'INVALID_REQUEST' });
-  assert.throws(() => loadActiveConfiguration(root), /manifold-profile use|switch/i);
+  assert.throws(() => loadActiveConfiguration(root), /manifold profile use|switch/i);
 });
 
 test('missing lock, missing cache and checksum mismatch fail closed', t => {
@@ -440,7 +440,7 @@ test('journal affectsActive true blocks with recover guidance; false is ignored'
   writeUse(root, 'eng', compactProfile());
   writeJson(root, '.pi/manifold/journal.json', { format: 1, affectsActive: true });
   assert.throws(() => loadActiveConfiguration(root), { code: 'STORAGE_UNAVAILABLE' });
-  assert.throws(() => loadActiveConfiguration(root), /manifold-profile recover/);
+  assert.throws(() => loadActiveConfiguration(root), /manifold profile recover/);
 
   writeJson(root, '.pi/manifold/journal.json', { format: 1, affectsActive: false });
   assert.equal(loadActiveConfiguration(root).active, 'eng');

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/storage/store.ts';
-import { PROFILE_COMMANDS, PROFILE_HELP, registerProfileCommand } from '../src/loader/commands/index.ts';
+import { PROFILE_COMMANDS, PROFILE_HELP, createProfileCommand } from '../src/loader/commands/index.ts';
 import { runProfileCommand } from '../src/loader/commands/runner.ts';
 import { writeCachedProfile } from '../src/loader/cache.ts';
 
@@ -94,24 +94,16 @@ function dbRow(root: string, sql: string): any {
   try { return db.prepare(sql).get(); } finally { db.close(); }
 }
 
-test('public command registration lists clone and excludes fork/unfork', async t => {
+test('profile handler lists clone and excludes fork/unfork', async t => {
   assert.ok(PROFILE_COMMANDS.includes('clone'));
   assert.equal((PROFILE_COMMANDS as readonly string[]).includes('fork'), false);
   assert.equal((PROFILE_COMMANDS as readonly string[]).includes('unfork'), false);
   assert.match(PROFILE_HELP, /clone/);
   assert.doesNotMatch(PROFILE_HELP, /fork|unfork/);
   assert.equal((PROFILE_COMMANDS as readonly string[]).includes('migrate'), false);
-  const registered: any[] = [];
   let liveChecks = 0;
-  const pi = {
-    registerCommand: (name: string, options: unknown) => registered.push({ name, ...(options as object) }),
-    getFlag: () => undefined,
-  };
-  registerProfileCommand(pi as any, () => { liveChecks += 1; return true; });
-  assert.equal(registered.length, 1);
-  assert.equal(registered[0].name, 'manifold-profile');
-  assert.match(registered[0].description, /clone/);
-  assert.doesNotMatch(registered[0].description, /fork|unfork/);
+  const pi = { getFlag: () => undefined };
+  const runProfile = createProfileCommand(pi as any, () => { liveChecks += 1; return true; });
   const root = tempRoot(t);
   writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
   const notices: string[] = [];
@@ -120,11 +112,11 @@ test('public command registration lists clone and excludes fork/unfork', async t
     sessionManager: { getSessionId: () => 'test-session' },
     ui: { notify: (text: string) => notices.push(text) },
   };
-  await registered[0].handler('status', ctx);
+  await runProfile('status', ctx as any);
   assert.equal(liveChecks, 1);
   assert.match(notices[0], /"command":"status"/);
   const before = readFileSync(join(root, '.pi/manifold/project.json'));
-  await assert.rejects(() => registered[0].handler('migrate local', ctx), { code: 'INVALID_REQUEST' });
+  await assert.rejects(() => runProfile('migrate local', ctx as any), { code: 'INVALID_REQUEST' });
   assert.equal(liveChecks, 2);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before);
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/local.json')), false);

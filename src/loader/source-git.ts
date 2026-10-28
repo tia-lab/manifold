@@ -236,7 +236,7 @@ function gitBuffer(args: string[], profile: string): Buffer {
 	} catch {
 		throw new ManifoldError(
 			'STORAGE_UNAVAILABLE',
-			'Git profile object is unreadable at the pinned commit; run /manifold-profile update ' +
+			'Git profile object is unreadable at the pinned commit; run /manifold profile update ' +
 				profile +
 				' with a valid ref.'
 		)
@@ -453,7 +453,7 @@ export function fetchGitProfile(
 	requireThat(
 		sizeText !== null,
 		'STORAGE_UNAVAILABLE',
-		'Git profile object is missing or unreadable at the pinned commit; run /manifold-profile update ' +
+		'Git profile object is missing or unreadable at the pinned commit; run /manifold profile update ' +
 			profile +
 			' with a valid ref.'
 	)
@@ -475,7 +475,7 @@ export function fetchGitProfile(
 	requireThat(
 		bytes.length === size,
 		'STORAGE_UNAVAILABLE',
-		'Git profile object did not match its recorded size; run /manifold-profile update ' +
+		'Git profile object did not match its recorded size; run /manifold profile update ' +
 			profile +
 			' with a valid ref.'
 	)

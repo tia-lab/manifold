@@ -27,7 +27,7 @@ Do not mix fields from the two shapes; unknown or mixed fields are refused with
 
 `.pi/manifold/config.json` and `.pi/manifold/teams.json` were removed and are never read. For an
 existing **v2** database, stop live work, write `project.json`, and run
-`/manifold-rebind {"reason":"project.json cutover"}` at a safe boundary. The
+`/manifold rebind {"reason":"project.json cutover"}` at a safe boundary. The
 manifest shape changed (there is no separate `teams` selector), so database
 metadata does not match until that rebind; activation and operations fail closed
 rather than silently reinitializing history.
@@ -91,10 +91,10 @@ or select the canonical root explicitly:
 pi --manifold-agent lead --manifold-root /absolute/path/to/project
 ```
 
-`/manifold-activate` is the operator equivalent (JSON is required):
+`/manifold activate` is the operator equivalent (JSON is required):
 
 ```text
-/manifold-activate {"agentId":"lead","root":"/absolute/path/to/project"}
+/manifold activate {"agentId":"lead","root":"/absolute/path/to/project"}
 ```
 
 Set the referenced environment variables outside the repository, for example:
@@ -237,8 +237,8 @@ For a remote read-only profile, add a `use` entry:
 Then fetch/pin it and activate it explicitly:
 
 ```text
-/manifold-profile update eng
-/manifold-profile use eng
+/manifold profile update eng
+/manifold profile use eng
 ```
 
 Startup is offline: it reads the local pointer, lock, cache and journal and never
@@ -252,7 +252,7 @@ Remote sources are only the implemented forms:
 - `git:` sources (including `https`, `ssh`, `git`, `file` and scp-like syntax;
   host Git handles SSH credentials);
 - `url:` sources, HTTPS only, public, no userinfo, query or fragment;
-- a bare `https://` argument to `/manifold-profile add` is treated as a URL source.
+- a bare `https://` argument to `/manifold profile add` is treated as a URL source.
 
 There is no paste/import command, arbitrary configuration URL, token-in-URL
 support, or automatic source discovery.
@@ -351,12 +351,12 @@ While composition is enabled, `status`, `recover`, `gc` and `add` work.
 `use` and `switch` are refused entirely. Change the selection by editing
 `project.json` and rebinding at a safe boundary. Selected inputs must remain
 valid: a missing or mismatched lock/cache/clone fails closed, and any pending
-journal requires `/manifold-profile recover`.
+journal requires `/manifold profile recover`.
 
 Selected `add` never refetches or repins: it is an idempotent no-op only when the
 existing lock/cache SHA-256 and byte count are healthy; otherwise it is refused
 with `CONFLICT` or `STORAGE_UNAVAILABLE` before fetch or writes. Disable
-composition at the safe boundary, run `/manifold-profile update NAME`, then
+composition at the safe boundary, run `/manifold profile update NAME`, then
 re-enable it. Unselected adds and default-off repair behavior are unchanged.
 `status` uses the same selected-input validation as loading; an invalid selected
 input reports `compositionError` and no healthy policy/blueprint digests.
@@ -379,38 +379,46 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 
 ## Commands
 
+One command: `/manifold`.
+
+- `/manifold` opens the TUI home — status, activate, inspect, doctor, attention,
+  reconcile, rebind, release and profiles. Every action below is a menu entry.
+- `/manifold <verb> [args]` runs the same action directly (automation, scripts, panes).
+
 Create a configuration explicitly (activation never scaffolds one):
 
 ```text
-/manifold-init <agent-id> <role>
+/manifold init <agent-id> <role>
 ```
 
 It writes a minimal, schema-validated `.pi/manifold/project.json` (same shape as
 `examples/project.example.json`) and refuses when a configuration already exists. Then
-`/manifold-activate`.
+`/manifold activate`.
 
 | Command                                                  | Purpose                                                                                   |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `pi --manifold-agent ID [--manifold-root PATH]`          | Activate a session with the declared agent identity.                                      |
-| `/manifold-activate {"agentId":"ID","root":"/abs/path"}` | Operator activation (optional `servers`).                                                 |
-| `/manifold`                                              | Read-only inspector: routes, history, teams, tasks, launches.                             |
-| `/manifold-profile status [NAME]`                        | Show mode, active profile, digests, cache/lock state, journal and database matching.      |
-| `/manifold-profile add NAME SOURCE VERSION`              | Fetch and add a catalog `use` profile; does not activate it. Selected names only no-op when healthy, otherwise refuse before fetch. |
-| `/manifold-profile update NAME [VERSION]`                | Refetch/pin a `use` profile; rebinds if active. Refused for a selected composed profile.  |
-| `/manifold-profile use NAME`                             | Activate a catalog profile when `active` is null. Refused while composition is enabled.   |
-| `/manifold-profile switch NAME`                          | Switch an already active catalog to another profile. Refused while composition is enabled. |
-| `/manifold-profile clone NAME`                           | Turn a `use` profile into an editable clone. Refused for a selected composed profile.      |
-| `/manifold-profile remove NAME`                          | Remove an inactive profile; a clone is archived first. Refused for a selected composed profile. |
-| `/manifold-profile recover`                              | Converge an interrupted catalog operation from the journal.                               |
-| `/manifold-profile gc`                                   | Remove unreferenced cache material under the operator lock.                               |
-| `/manifold-rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. |
-| `/manifold-pause`, `/manifold-resume`                    | Pause/resume attention only; they do not reload configuration.                            |
-| `/manifold-release AGENT [reason]`                       | End one crashed agent's live attempt, audited.                                            |
-| `/manifold-reconcile {...}`                              | Map an observed Herdr launch identity to its recorded intent.                             |
+| `/manifold activate {"agentId":"ID","root":"/abs/path"}` | Operator activation (optional `servers`).                                                 |
+| `/manifold`                                              | TUI home: status and every operator action.                                               |
+| `/manifold inspect [PEER]`                               | Read-only inspector: routes, history, teams, tasks, launches.                             |
+| `/manifold doctor [ROOT]`                                | Read-only diagnostics: configuration, digests, broker reference, identity and capacity.   |
+| `/manifold profile status [NAME]`                        | Show mode, active profile, digests, cache/lock state, journal and database matching.      |
+| `/manifold profile add NAME SOURCE VERSION`              | Fetch and add a catalog `use` profile; does not activate it. Selected names only no-op when healthy, otherwise refuse before fetch. |
+| `/manifold profile update NAME [VERSION]`                | Refetch/pin a `use` profile; rebinds if active. Refused for a selected composed profile.  |
+| `/manifold profile use NAME`                             | Activate a catalog profile when `active` is null. Refused while composition is enabled.   |
+| `/manifold profile switch NAME`                          | Switch an already active catalog to another profile. Refused while composition is enabled. |
+| `/manifold profile clone NAME`                           | Turn a `use` profile into an editable clone. Refused for a selected composed profile.      |
+| `/manifold profile remove NAME`                          | Remove an inactive profile; a clone is archived first. Refused for a selected composed profile. |
+| `/manifold profile recover`                              | Converge an interrupted catalog operation from the journal.                               |
+| `/manifold profile gc`                                   | Remove unreferenced cache material under the operator lock.                               |
+| `/manifold rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. |
+| `/manifold pause`, `/manifold resume`                    | Pause/resume attention only; they do not reload configuration.                            |
+| `/manifold release AGENT [reason]`                       | End one crashed agent's live attempt, audited.                                            |
+| `/manifold reconcile {...}`                              | Map an observed Herdr launch identity to its recorded intent.                             |
 
-`/manifold-profile migrate` no longer exists. A pre-existing journal whose
+`/manifold profile migrate` no longer exists. A pre-existing journal whose
 operation is `migrate` is recover-only, but `recover` requires the catalog form:
-restore the reference `project.json`, run `/manifold-profile recover`, then adopt
+restore the reference `project.json`, run `/manifold profile recover`, then adopt
 the inline form. The inline form does not accept a pending journal.
 
 ## Operations (agent reference)
@@ -471,17 +479,17 @@ Change `project.json` or an active clone only when no work is in flight:
 Then:
 
 1. Edit `project.json` (or the active clone file).
-2. Run `/manifold-rebind {"reason":"describe the change"}` at that boundary.
+2. Run `/manifold rebind {"reason":"describe the change"}` at that boundary.
 3. Start a new session or explicitly re-activate; existing sessions do not
    silently reload policy.
 
-`/manifold-rebind` is idempotent when already current and writes no audit row
+`/manifold rebind` is idempotent when already current and writes no audit row
 for a no-op. It refuses live work with `STALE_ATTEMPT` or `CONFLICT` and writes
 nothing. It also refuses a changed `projectId`, a different canonical root, and
 references that would strand active members, task kinds, templates, retire
 permission or launch profiles.
 
-Do not use `/manifold-pause` as a configuration reload: it only suppresses
+Do not use `/manifold pause` as a configuration reload: it only suppresses
 attention. Do not edit `lock.json`, the cache, the journal or the database to
 force a change.
 
@@ -493,10 +501,10 @@ force a change.
 | `INVALID_REQUEST` with a schema detail                                                                      | Fix the named field; mixed inline/catalog fields and unknown fields are refused.                                              |
 | `INVALID_REQUEST` on `allow_multi_profile` / `active_profiles`                                              | Composition is opt-in. Set `allow_multi_profile: true` and an explicit, unique, in-catalog `active_profiles` list whose first entry is `active`. Inline config cannot use either field. A selected profile owning a `__proto__` definition key is also refused; `constructor`/`toString` remain valid own ids. |
 | `CONFLICT` on a composition or a selected-profile command                                                   | Shared duplicate ids or connection/human-facing definitions differ, or a catalog command tried to mutate a selected profile. Make shared definitions identical; change selection in `project.json` at a safe boundary. |
-| `STORAGE_UNAVAILABLE` on a selected composition input or journal                                            | A selected lock/cache/clone is missing or mismatched, or a journal is pending. Repair the named input or run `/manifold-profile recover`; do not delete history. |
-| `STORAGE_UNAVAILABLE` naming `/manifold-profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
-| `STORAGE_UNAVAILABLE` naming `/manifold-profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
-| `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold-rebind`, then restart/re-activate. |
+| `STORAGE_UNAVAILABLE` on a selected composition input or journal                                            | A selected lock/cache/clone is missing or mismatched, or a journal is pending. Repair the named input or run `/manifold profile recover`; do not delete history. |
+| `STORAGE_UNAVAILABLE` naming `/manifold profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
+| `STORAGE_UNAVAILABLE` naming `/manifold profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
+| `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold rebind`, then restart/re-activate. |
 | `STALE_ATTEMPT` / `CONFLICT` from rebind                                                                    | Live work or a reference boundary blocks the change. Complete or stop that work; do not delete the database.                  |
 | `INVALID_REQUEST` on `add/update/use/switch/clone/remove`                                                   | The project uses inline configuration. Use `project.json` directly, or move to the catalog form first.                        |
 | `DENIED`                                                                                                    | The project is not trusted, or a path is a symlink/non-regular file outside the safe root.                                    |
