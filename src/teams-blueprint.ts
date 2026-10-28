@@ -157,6 +157,14 @@ function mergeTemplate(
 	for (const slot of slots)
 		requireThat(slot.maxCount === undefined || slot.maxCount >= slot.count, 'INVALID_REQUEST',
 			'Role maxCount cannot be below its declared count.')
+	// Launch profiles are selected by role, not by slot. Multiple slots for one role
+	// must therefore agree; otherwise the first slot silently controls every member.
+	const roleProfiles = new Map<string, string | undefined>()
+	for (const slot of slots) {
+		if (!roleProfiles.has(slot.role)) roleProfiles.set(slot.role, slot.profile)
+		else requireThat(roleProfiles.get(slot.role) === slot.profile, 'INVALID_REQUEST',
+			'Template role ' + slot.role + ' has conflicting launch profiles across its slots.')
+	}
 	const slotCeiling = slots.reduce((sum, slot) => sum + (slot.maxCount ?? slot.count), 0)
 	requireThat(slotCeiling >= bounds.minMembers, 'INVALID_REQUEST',
 		'Template member slots cannot reach its minimum size.')

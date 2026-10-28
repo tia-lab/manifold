@@ -61,7 +61,7 @@ assignee. Unfinished deps appear in `waitingOn`. `org.assignments` defaults to s
 project scope requires `readProjectAssignments` and otherwise returns DENIED.
 `assign {requestId,task,team,assignee?,parent?,goal,exclusions?,acceptance,claims?}`;
 `dispatch {requestId,task,goal,acceptance,exclusions?,claims?,assignee?,parent?}` (no `team`);
-`report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}`;
+`report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}` (accept omits rationale; rework requires it; accept -> finalized, assignee complete -> completion_sent, assigner finalize accept -> completed);
 `complete {requestId,assignment,evidence}`; `fail {requestId,assignment,reason,outcome?}`.
 Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,room?}`;
 `team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;

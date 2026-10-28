@@ -35,6 +35,24 @@ function teamsBlueprint(): any {
     },
   };
 }
+test('conflicting launch profiles for one role are rejected', () => {
+  const conflict = teamsBlueprint();
+  conflict.templates.pipeline.memberSlots = [
+    { role: 'lead', count: 1 },
+    { role: 'worker', count: 1, profile: 'alpha' },
+    { role: 'worker', count: 1, profile: 'beta' },
+  ];
+  assert.throws(() => validateTeamsBlueprint(conflict),
+    { code: 'INVALID_REQUEST', message: /conflicting launch profiles/ });
+  const same = teamsBlueprint();
+  same.templates.pipeline.memberSlots = [
+    { role: 'lead', count: 1 },
+    { role: 'worker', count: 1, profile: 'alpha' },
+    { role: 'worker', count: 1, profile: 'alpha' },
+  ];
+  assert.ok(validateTeamsBlueprint(same));
+});
+
 test('teamsBlueprint is strict, versioned, bounded and defaults caps fail-closed', () => {
   const valid = teamsBlueprint();
   assert.equal(validateTeamsBlueprint(valid).templates.pipeline!.bounds!.maxMembers, 3);

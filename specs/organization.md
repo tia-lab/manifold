@@ -110,7 +110,7 @@ creation_intents(id, team, template, members_json, proposed_by,
 | task.deps | requestId, task, deps | mayDispatch | update dependency edges |
 | assign | requestId, task, team, assignee?, goal, exclusions, acceptance | mayAssign | atomic: assignment + claim acquisition + lead auto-claim; accepts a dependency-pending task as a waiting pre-assignment |
 | report | requestId, assignment, evidence | assignee (or topology holder) | assigned -> reported |
-| finalize | requestId, assignment, decision | assigner | reported -> finalized (accept or in-scope rework record) |
+| finalize | requestId, assignment, decision | assigner | reported -> finalized (accept; rationale omitted) or rework (rationale required); completion_sent -> completed on accept |
 | complete | requestId, assignment, evidence | assignee | finalized -> completion_sent -> completed after assigner ack |
 | fail | requestId, assignment, reason | accountable actor | failed/cancelled branch; claims release only at safe boundary |
 

@@ -255,3 +255,9 @@ and historical probes.
   Tests cover 3-message pagination and request replay. Design-gap reports (claim
   release, scale batching, task create binding, room.read throw style) were not
   changed. Full suite/check passed (460 tests, 459 pass, 1 opt-in NATS skip).
+
+- 2026-10-28 three expert reports (implemented, deterministic): template validation
+  rejects conflicting launch profiles for multiple slots of one role; finalize docs
+  state accept omits rationale and the two-phase finalize/complete/finalize contract;
+  assignment conflict errors name the blocking assignment id, state and team.
+  Regression tests added. Full suite/check passed (461 tests, 460 pass, 1 opt-in NATS skip).

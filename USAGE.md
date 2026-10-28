@@ -519,6 +519,9 @@ Template policy: room is forbidden, optional or required (absent means optional)
   the coordinator selects the team; it never takes a `team` field.
 - `report` `{requestId, assignment, evidence}`.
 - `finalize` `{requestId, assignment, decision: "accept"|"rework", rationale?}` — assigner only.
+  `accept` must omit `rationale`; `rework` requires it. `accept` finalizes the report;
+  after the assignee `complete`s, the assigner runs `finalize accept` again to
+  acknowledge `completion_sent` and reach `completed`.
 - `complete` `{requestId, assignment, evidence}` — assignee only.
 - `fail` `{requestId, assignment, reason, outcome?: "failed"|"cancelled"}`.
 - `assignment.close` `{requestId, assignment, outcome: "completed"|"failed", evidence?, reason?}` —

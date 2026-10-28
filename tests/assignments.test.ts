@@ -174,7 +174,8 @@ test('one unfinished incoming assignment per worker and lead auto-claim are enfo
   const worker = assign(store, owner, 'assign-worker', second.id, team.id, 'worker1');
   assert.equal(worker.assignee, 'worker1');
   assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'busy-worker-2', task: third.id,
-    team: team.id, assignee: 'worker1', goal: 'x', acceptance: 'y' }), { code: 'CONFLICT' });
+    team: team.id, assignee: 'worker1', goal: 'x', acceptance: 'y' }),
+  { code: 'CONFLICT', message: new RegExp(worker.id + '.*state assigned') });
   assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'not-member', task: third.id,
     team: team.id, assignee: 'human', goal: 'x', acceptance: 'y' }), { code: 'DENIED' });
   assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'team-cap', task: third.id,

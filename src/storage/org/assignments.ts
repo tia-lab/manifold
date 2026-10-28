@@ -40,8 +40,12 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
     leadMember(team.members).agent
   const assignee = override ?? request.assignee ?? fallback
   requireThat(members.some((member) => member.agent === assignee), 'DENIED', 'Assignee is not an active team member.')
-  requireThat(!host.database.get('SELECT id FROM assignments WHERE assignee=? AND state IN ' + ACTIVE, assignee
-    ), 'CONFLICT', 'Worker already has an unfinished incoming assignment.')
+  const existing = host.database.get('SELECT id,state,team FROM assignments WHERE assignee=? AND state IN ' +
+    ACTIVE + ' ORDER BY rowid DESC LIMIT 1', assignee) as
+    { id?: string; state?: string; team?: string } | undefined
+  if (existing) throw new ManifoldError('CONFLICT', 'Worker ' + assignee + ' already has unfinished assignment ' +
+    String(existing.id) + ' in state ' + String(existing.state) + ' (team ' + String(existing.team) +
+    '). Finalize/complete or close it before assigning another.')
   const teamActive = Number((host.database.get(
     'SELECT COUNT(*) AS n FROM assignments WHERE team=? AND state IN ' + ACTIVE, team.id) as { n: number }).n)
   const teamLimit = template.bounds.maxConcurrentAssignments
