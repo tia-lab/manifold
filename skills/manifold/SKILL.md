@@ -42,18 +42,22 @@ activates. Never type an identifier from prose: copy it from a result.
 
 Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadlines + pending + pendingMessages/pendingRooms);
 `issue.template {category}` / `issue.open {...}` (structured reports about Manifold itself when enabled);
-`room.post {requestId,room,conversationId,body,correlationId?}` / `room.read {room,after?,limit?}`
+`room.post {requestId,room,conversationId,body,correlationId?}` / `room.read {room,after?,limit?}` /
+`room.request {requestId,room,reason}`
 (team room; ack the exact room message id; observers read only when granted);
 `help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
 `peers {after?,limit?,fields?}` (`canSendTo`/`canReceiveFrom`; `canSend`/`canReceive` are aliases); `inbox {after?,limit?,fields?}` (roomItems when room mail is pending);
-`history {after?,limit?,peer?}`; `org.status`; `org.teams.config`; `org.teams` includes `room`;
+`history {after?,limit?,peer?}`; `org.status`; `org.teams.config`; `org.teams` includes `room {id}` and `assignmentCapacity`;
 `org.list {kind, after?, limit?, assignment?, scope?, fields?}` (the paged read for teams, tasks, assignments,
 phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?,scope?}` (your work; `scope:"project"` only with `readProjectAssignments`, redacted for non-owners;
 the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
 `org.launches {after?,limit?,intent?}`.
 Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.
 Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {requestId,task,deps}`;
-`feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`;
+`feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`. `feature` is a
+free-form label, not a feature registry; reuse it for related tasks. No feature
+create/list op exists. `org.assignments` defaults to self; project scope requires
+`readProjectAssignments` and otherwise returns DENIED.
 `assign {requestId,task,team,assignee?,parent?,goal,exclusions?,acceptance,claims?}`;
 `dispatch {requestId,task,goal,acceptance,exclusions?,claims?,assignee?,parent?}` (no `team`);
 `report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}`;
@@ -61,6 +65,7 @@ Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {request
 Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,room?}`;
 `team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;
 `team.room {requestId,team,enabled,reason}`; `room.grant {requestId,room,agent,reason}`; `room.revoke {requestId,room,agent,reason}`;
+`room.request {requestId,room,reason}` asks the principal, without granting access.
 `team.launch {requestId,intent}`;
 `team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;
 `assignment.close {requestId,assignment,outcome:completed|failed,evidence?,reason?}` (completed→complete, failed→fail);

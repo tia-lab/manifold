@@ -86,6 +86,9 @@ export const RoomGrantSchema = z.strictObject({
 export const RoomRevokeSchema = z.strictObject({
   op: z.literal('room.revoke'), requestId: Id, room: Id, agent: Id, reason,
 });
+export const RoomRequestSchema = z.strictObject({
+  op: z.literal('room.request'), requestId: Id, room: Id, reason,
+});
 export const TeamDrainSchema = z.strictObject({ op: z.literal('team.drain'), requestId: Id, team: Id });
 export const TeamRetireSchema = z.strictObject({ op: z.literal('team.retire'), requestId: Id, team: Id });
 export const TeamArchiveSchema = z.strictObject({ op: z.literal('team.archive'), requestId: Id, team: Id });
@@ -205,7 +208,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
   TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema, TeamArchiveSchema,
   TeamLaunchSchema, TeamReconcileSchema, TeamRoomSchema,
-  RoomGrantSchema, RoomRevokeSchema,
+  RoomGrantSchema, RoomRevokeSchema, RoomRequestSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
   AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);

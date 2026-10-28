@@ -79,6 +79,14 @@ created_at, published_at, observed_at, processed_at
 - Observers already have a redacted `org.assignments {scope:"project"}` view when
   granted `readProjectAssignments`.
 
+### Observer access request
+
+A non-member may ask the team principal for access with
+`room.request {requestId, room, reason}`. The requester receives a durable control
+confirmation and the principal receives the request; neither is a grant. The
+principal or owner decides with `room.grant`. The request does not change
+`whoami.roomAccess` until a grant is issued.
+
 ### TUI
 
 `/manifold` is an opaque overlay shell with an action list. Messages/Peers/Activity

@@ -102,7 +102,7 @@ const project = {
       lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pm', 'observer'] },
         scale: { templates: ['pm', 'observer', 'eng-elastic'], scope: 'all' }, retireOwn: 'all' },
       pm: { mayAssign: true, mayDispatch: true, compose: { templates: ['eng-elastic'] },
-        scale: { templates: ['eng-elastic'], scope: 'own' }, retireOwn: 'own' },
+        scale: { templates: ['eng-elastic'], scope: 'own' }, retireOwn: 'own', readProjectAssignments: true },
       observer: { readProjectAssignments: true }, architect: {}, engineer: {}, reviewer: {},
     },
     launchProfiles: {

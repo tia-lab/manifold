@@ -124,6 +124,30 @@ test('observers can be granted and revoked read-only room access', t => {
   store.close();
 });
 
+test('a non-member can request access and receives a pending confirmation', t => {
+  const { store, owner, obs } = org(t);
+  const composed = compose(store, owner, 'optional', true, 'request-room');
+  const room = composed.result.room.id;
+  assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'ROOM_NOT_GRANTED' });
+  const request = store.execute(obs, { op: 'room.request', requestId: 'request-room-access',
+    room, reason: 'observe the design' }) as any;
+  assert.equal(request.result.accepted, true);
+  assert.equal(request.result.principal, 'owner');
+  const mine = (store.execute(obs, { op: 'inbox' }) as any).items;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].sender, 'control');
+  assert.match(mine[0].body, /request sent/);
+  const principal = (store.execute(owner, { op: 'inbox' }) as any).items;
+  assert.equal(principal.length, 1);
+  assert.match(principal[0].body, /Room access requested/);
+  store.execute(obs, { op: 'room.request', requestId: 'request-room-access',
+    room, reason: 'observe the design' });
+  assert.equal((store.execute(obs, { op: 'inbox' }) as any).items.length, 1, 'replay is idempotent');
+  assert.equal((store.execute(obs, { op: 'whoami' }) as any).roomAccess
+    .find((entry: any) => entry.id === room).access, 'none');
+  store.close();
+});
+
 test('org.teams and whoami expose room membership', t => {
   const { store, owner, lead } = org(t);
   const composed = compose(store, owner, 'optional', true, 'view-room');

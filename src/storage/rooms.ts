@@ -3,7 +3,7 @@ import { ManifoldError, requireThat } from '../errors.ts';
 import { CONTROL_SENDER, digest, findAgent } from '../policy.ts';
 import type { Limits } from '../types/limits.ts';
 import type { Manifest } from '../types/policy.ts';
-import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRevokeSchema } from '../types/protocol.ts';
+import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRequestSchema, RoomRevokeSchema } from '../types/protocol.ts';
 import type { Ack } from '../types/protocol.ts';
 import type { Database } from './database.ts';
 
@@ -12,6 +12,7 @@ export type RoomRead = import('zod').infer<typeof RoomReadSchema>;
 export type RoomPostResult = import('zod').infer<typeof RoomPostResultSchema>;
 export type RoomGrant = import('zod').infer<typeof RoomGrantSchema>;
 export type RoomRevoke = import('zod').infer<typeof RoomRevokeSchema>;
+export type RoomRequest = import('zod').infer<typeof RoomRequestSchema>;
 export type RoomDelivery = { id: string; room: string; sender: string; conversationId: string;
   correlationId: string | null; body: string; createdAt: number };
 export type RoomReadItem = { id: string; sender: string; conversationId: string; correlationId: string | null;
@@ -67,6 +68,29 @@ export class RoomService {
         ' ON CONFLICT(room,agent) DO UPDATE SET granted_at=excluded.granted_at, revoked_at=NULL',
         room.id, request.agent, Date.now());
       if (newlyGranted) this.notifyAccess(request.agent, room.id, room.team, true);
+      this.adminRecord(actor, request, result);
+    });
+    return result;
+  }
+
+  /** Ask the team principal for read access; no access is granted automatically. */
+  request(actor: string, request: RoomRequest) {
+    const room = this.room(request.room);
+    requireThat(!this.member(room.team, actor) && !this.isOwner(actor) && !this.reader(room.id, actor),
+      'CONFLICT', 'This identity already has room access.');
+    const prior = this.adminReplay(actor, request);
+    if (prior) return prior;
+    const principal = (this.database.get('SELECT created_by FROM teams WHERE id=?', room.team) as
+      { created_by?: string } | undefined)?.created_by;
+    requireThat(principal, 'STORAGE_UNAVAILABLE', 'Room team has no principal; preserve history.');
+    const result = { accepted: true as const, op: 'room.request' as const, room: room.id, agent: actor, principal };
+    this.database.transaction(() => {
+      this.notifyControl(String(principal), 'control-room-request-' + room.id, room.id,
+        'Room access requested: agent ' + actor + ' asks to read team ' + room.team + ', room ' + room.id +
+        '. Reason: ' + request.reason + '. Use room.grant if approved.');
+      this.notifyControl(actor, 'control-room-request-sent-' + room.id, room.id,
+        'Room access request sent for team ' + room.team + ', room ' + room.id + '; principal ' + principal +
+        ' was notified. No access is granted until a grant control message arrives.');
       this.adminRecord(actor, request, result);
     });
     return result;
@@ -135,7 +159,7 @@ export class RoomService {
     requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'ROOM_NOT_GRANTED',
       'Room exists, but this identity has no active membership or room read grant. ' +
       'A grant is announced by a control message in inbox/now.pendingMessages; ACK it and retry. ' +
-      'Use org.teams[].room for room ids; team names are not room ids.');
+      'Use org.teams[].room.id for room ids; team names are not room ids.');
     type Row = { seq?: number; id?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
     const rows = this.database.all('SELECT seq,id,sender,conversation,correlation,body,created_at' +
@@ -225,7 +249,7 @@ export class RoomService {
   private room(id: string): RoomRow {
     const row = this.database.get('SELECT r.id,r.team,r.closed_at,t.state AS team_state' +
       ' FROM rooms r JOIN teams t ON t.id=r.team WHERE r.id=?', id) as RoomRow | undefined;
-    requireThat(row, 'ROOM_NOT_FOUND', 'Unknown room id. Use a room id from org.teams[].room, not a team name.');
+    requireThat(row, 'ROOM_NOT_FOUND', 'Unknown room id. Use a room id from org.teams[].room.id, not a team name.');
     return row;
   }
   private member(team: string, actor: string): boolean {
@@ -244,20 +268,22 @@ export class RoomService {
       { created_by?: string } | undefined;
     return actor === row?.created_by || this.isOwner(actor);
   }
-  private notifyAccess(agent: string, room: string, team: string, granted: boolean): void {
+  private notifyControl(recipient: string, conversation: string, correlation: string, body: string): void {
     const pending = Number((this.database.get('SELECT COUNT(*) AS n FROM messages' +
       ' WHERE processed_at IS NULL AND sender=?', CONTROL_SENDER) as { n?: number } | undefined)?.n ?? 0);
     requireThat(pending < CONTROL_CAPACITY, 'LIMIT',
       'Control notification capacity reached; ACK existing control mail before retrying.');
+    this.database.run('INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at)' +
+      ' VALUES(?,?,?,?,?,?,?)', randomUUID(), CONTROL_SENDER, recipient, conversation, correlation, body, Date.now());
+  }
+  private notifyAccess(agent: string, room: string, team: string, granted: boolean): void {
     const action = granted ? 'granted' : 'revoked';
     const body = 'Room access ' + action + ' for team ' + team + ', room ' + room + '. ' +
       (granted ? 'whoami.rooms now includes it. ' : 'whoami.rooms no longer includes it. ') +
       'ACK this control message after reading it.';
-    this.database.run('INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at)' +
-      ' VALUES(?,?,?,?,?,?,?)', randomUUID(), CONTROL_SENDER, agent, 'control-room-access-' + room, room,
-      body, Date.now());
+    this.notifyControl(agent, 'control-room-access-' + room, room, body);
   }
-  private adminReplay(actor: string, request: RoomGrant | RoomRevoke) {
+  private adminReplay(actor: string, request: RoomGrant | RoomRevoke | RoomRequest) {
     const prior = this.database.get('SELECT digest,result FROM room_operations WHERE actor=? AND request_id=?',
       actor, request.requestId) as { digest?: string; result?: string } | undefined;
     if (!prior) return undefined;
@@ -266,7 +292,7 @@ export class RoomService {
     try { return JSON.parse(String(prior.result)); }
     catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt room receipt; preserve history.'); }
   }
-  private adminRecord(actor: string, request: RoomGrant | RoomRevoke, result: unknown): void {
+  private adminRecord(actor: string, request: RoomGrant | RoomRevoke | RoomRequest, result: unknown): void {
     this.database.run('INSERT INTO room_operations(actor,request_id,digest,result,message_id) VALUES(?,?,?,?,?)',
       actor, request.requestId, digest(request), JSON.stringify(result), '');
   }

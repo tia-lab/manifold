@@ -95,7 +95,7 @@ its assignment is `waiting`, its dependencies are frozen, and `nextAction` is `w
 Never report it before dependencies complete; promotion sends the ready notice.
 
 When an observer needs a room, `whoami.rooms` stays empty until the grant is issued.
-Use `org.teams[].room`, wait for the grant, then re-check; do not poll or treat an
+Use `org.teams[].room.id`; if you lack access, use `room.request`; wait for the grant control notice, then re-check. Do not poll or treat an
 empty list as evidence that the project has no room. Claims are
 assignment-time metadata, not a lock: a live session can write a claimed path, so verify
 artifacts against the report rather than trusting the claim alone.

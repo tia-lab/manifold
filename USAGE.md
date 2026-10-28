@@ -463,8 +463,10 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   `org.tasks` / `org.ready` `{after?, limit?}`;
   `org.assignments` `{after?, limit?, scope?}` (your work; the owner sees all; each item has `nextAction`).
   Only `org.assignments` has a `scope` field; `org.teams` and `org.tasks` are unscoped
-  project reads. `scope:"project"` requires `permissions.<role>.readProjectAssignments`;
-  non-owners get the redacted summary, owners get full records. `now` uses project scope when allowed.
+  project reads. `scope` defaults to `self`; `scope:"project"` requires
+  `permissions.<role>.readProjectAssignments` and otherwise returns `DENIED` — never
+  a successful empty page. With permission, non-owners get the redacted summary,
+  owners get full records. `now` uses project scope when allowed.
   `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}` — assignment is
   required; this is a read, not a send;
   `org.launches` `{after?, limit?, intent?}`.
@@ -478,7 +480,7 @@ room. The feed refreshes every second and includes readable room history plus DM
 Observers with read grants can read; posting is refused unless the bound identity is
 an active team member.
 
-Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message appears in inbox/now.pendingMessages and is the wake/event to ACK. `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room with access `member|granted|owner|none`. `room.read` returns `ROOM_NOT_FOUND` for an unknown id and `ROOM_NOT_GRANTED` for an existing room without access; use `org.teams[].room`, wait for the control notice, then retry.
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message appears in inbox/now.pendingMessages and is the wake/event to ACK. `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room with access `member|granted|owner|none`. `room.read` returns `ROOM_NOT_FOUND` for an unknown id and `ROOM_NOT_GRANTED` for an existing room without access; use `org.teams[].room.id`, request access with `room.request` if needed, wait for the control notice, then retry.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
@@ -495,9 +497,9 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `ack` `{requestId, messageId}` — the exact id; reading does not ack.
 
 ### Planning and assignment
-- `task.create` `{requestId, feature, kind, deps?, body}` — creates an unassigned task. `assign` remains the authoritative owner operation; `org.tasks` now returns the active assignment's `assignee` (or `null`).
+- `task.create` `{requestId, feature, kind, deps?, body}` — creates an unassigned task. `feature` is a free-form project label, not a foreign key; there is no feature create/list registry. Reuse the label for related tasks. `assign` remains the authoritative owner operation; `org.tasks` returns the active assignment's `assignee` (or `null`).
 - `task.deps` `{requestId, task, deps}`.
-- `feature.plan` `{requestId, feature, tasks: [{ref, kind, deps?, body}]}`.
+- `feature.plan` `{requestId, feature, tasks: [{ref, kind, deps?, body}]}` — the same free-form feature label groups the graph; no separate feature record is created.
 - `assign` `{requestId, task, team, assignee?, parent?, goal, exclusions?, acceptance, claims?}`.
   Path claims must be project-relative (for example `src/queue.ts`); absolute paths
   are rejected with an example. A claim conflict names both the requested claim and
@@ -563,6 +565,7 @@ rebind boundary.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
 - `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
 - `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it; the grantee receives one durable control notice.
+- `room.request` `{requestId, room, reason}` — a non-member asks the team principal for read access; both requester and principal receive control messages. It does not grant access.
 - `team.drain` / `team.retire` / `team.archive` `{requestId, team}` — retire and archive close the room; drain leaves it open for wrap-up.
 
 Role, template and slot names are project data: never assume `lead`, `pm` or `worker`. Error codes

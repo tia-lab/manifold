@@ -156,7 +156,7 @@ Organization operations are `org.status`, `org.teams.config`, `org.teams`,
 `team.propose`, `team.propose-change`, `team.launch`, `team.reconcile`,
 `task.create`, `task.deps`, `feature.plan`,
 `dispatch`, `assign`, `report`, `finalize`, `complete`, `fail`, `room.post`,
-`room.read`, `room.grant` and `room.revoke`. Agent reads include `whoami`,
+`room.read`, `room.grant`, `room.revoke` and `room.request`. Agent reads include `whoami`,
 `help`, `now`, `diagnose` and `org.list`; optional `issue.*` reports are separate.
 
 - `feature.plan` writes a dependency-aware task graph; `dispatch` selects ready
@@ -195,7 +195,8 @@ active grants per agent. A grant/revoke writes one durable control message to th
 grantee, so the change wakes attention and can be ACKed instead of polled. Read
 grants do not create room deliveries or unread counts beyond that control notice.
 `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room
-with `access: member|granted|owner|none`. `room.read` distinguishes `ROOM_NOT_FOUND`
+with `access: member|granted|owner|none`; `room.request` asks the principal for
+access and is announced to both parties. Use `org.teams[].room.id`. `room.read` distinguishes `ROOM_NOT_FOUND`
 from `ROOM_NOT_GRANTED`.
 
 The TUI Messages screen is a live filtered feed, not a room picker: All, Unread,

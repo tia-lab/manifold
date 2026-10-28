@@ -88,6 +88,8 @@ test('help returns a generated contract for every op and one op on demand', t =>
   assert.match((store.execute(owner, { op: 'help', for: 'org.teams' }) as any).note, /no scope field/);
   assert.match((store.execute(owner, { op: 'help', for: 'org.tasks' }) as any).note, /no scope field/);
   assert.throws(() => store.execute(owner, { op: 'help', for: 'nope' }), { code: 'INVALID_REQUEST' });
+  assert.throws(() => store.execute(owner, { op: 'org.tasks', fields: ['id'] } as any),
+    { code: 'INVALID_REQUEST', message: /unsupported field\(s\) fields/ });
 });
 
 test('an evidence object is stored as one canonical JSON string', t => {

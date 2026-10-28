@@ -265,11 +265,27 @@ export class Store {
       observedAt: row.observed_at, processedAt: row.processed_at,
     });
   }
+  private validateRequestShape(input: unknown): void {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !('op' in input)) return;
+    const op = (input as { op?: unknown }).op;
+    if (typeof op !== 'string') return;
+    let help;
+    try { help = helpFor(op); } catch { throw new ManifoldError('INVALID_REQUEST', 'Unknown op "' + op + '". Call help for the operation list.'); }
+    if (!('required' in help)) return;
+    const allowed = Object.keys(help.fields ?? {});
+    const unknown = Object.keys(input).filter(key => key !== 'op' && !allowed.includes(key));
+    if (unknown.length) throw new ManifoldError('INVALID_REQUEST',
+      'Invalid op ' + op + ': unsupported field(s) ' + unknown.join(', ') + '. Allowed: ' + allowed.join(', ') + '.');
+    const missing = help.required.filter(field => !Object.hasOwn(input, field));
+    if (missing.length) throw new ManifoldError('INVALID_REQUEST',
+      'Invalid op ' + op + ': missing required field(s) ' + missing.join(', ') + '.');
+  }
   execute(binding: Binding, input: unknown) {
     if (input && typeof input === 'object' && !Array.isArray(input) &&
         (input as { op?: unknown }).op === 'org.phases' && !Object.hasOwn(input, 'assignment'))
       throw new ManifoldError('INVALID_REQUEST',
         'org.phases requires a phase assignment id; this is a read, not a send. Call help for org.phases.');
+    this.validateRequestShape(input);
     const request = RequestSchema.parse(input);
     // One canonical evidence encoding: objects are stringified once, here, before idempotency
     // records or phase writes see them; a string keeps its exact bytes.
@@ -277,11 +293,12 @@ export class Store {
       (request as { evidence?: unknown }).evidence = JSON.stringify(request.evidence);
     if (request.op === 'help') return { ok: true, ...helpFor(request.for) };
     if (request.op === 'diagnose') return { ok: true, ...doctorReport(this.root) };
-    if (request.op === 'room.grant' || request.op === 'room.revoke') {
+    if (request.op === 'room.grant' || request.op === 'room.revoke' || request.op === 'room.request') {
       this.guard(binding);
       const result = request.op === 'room.grant'
         ? this.rooms.grant(binding.agentId, request)
-        : this.rooms.revoke(binding.agentId, request);
+        : request.op === 'room.revoke' ? this.rooms.revoke(binding.agentId, request)
+          : this.rooms.request(binding.agentId, request);
       return { ok: true, result };
     }
     if (request.op === 'room.post') {

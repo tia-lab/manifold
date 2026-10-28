@@ -210,3 +210,17 @@ and historical probes.
   and PM project reads need clarity; observer room access has no request/pending path;
   unknown-field validation text is generic. These are separate open reports, not
   failures of the three fixed root causes.
+
+- 2026-10-28 new run-2 issue fixes (implemented, deterministic): room-id guidance
+  now says `org.teams[].room.id`; `room.request` gives a non-member a durable
+  request path and requester/principal control notices; task/feature docs define
+  `feature` as a free-form label with no registry; project-scope assignment docs
+  state `DENIED` without `readProjectAssignments`; unknown top-level request fields
+  are rejected with the field and op named. Focused/full suite pending.
+
+- 2026-10-28 run-2 follow-up corrections (implemented, deterministic): room guidance
+  points at `org.teams[].room.id`; `room.request` adds a durable request-to-principal
+  path with requester confirmation; feature is documented as a free-form task label
+  with no registry; project assignment scope remains permission-gated and the
+  full-power PM profile is granted project reads; unknown top-level fields now name
+  the field and op. Focused/full suite pending.
