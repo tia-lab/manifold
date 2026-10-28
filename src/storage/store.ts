@@ -295,8 +295,14 @@ export class Store {
     this.guard(binding);
     if (request.op === 'now') {
       const who = this.org.execute(binding.agentId, { op: 'whoami' }) as { ok: true } & Record<string, unknown>;
-      const page = this.org.execute(binding.agentId, { op: 'org.assignments', limit: 20 }) as
-        { ok: true; items: unknown[]; next: string | null };
+      let page: { ok: true; items: unknown[]; next: string | null };
+      try { page = this.org.execute(binding.agentId, { op: 'org.assignments', limit: 20, scope: 'project' }) as
+        { ok: true; items: unknown[]; next: string | null }; }
+      catch (error) {
+        if (!(error instanceof ManifoldError) || error.code !== 'DENIED') throw error;
+        page = this.org.execute(binding.agentId, { op: 'org.assignments', limit: 20, scope: 'self' }) as
+          { ok: true; items: unknown[]; next: string | null };
+      }
       const { ok: _ok, ...identity } = who;
       const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n);
       const pendingMessages = this.database.all(

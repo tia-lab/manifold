@@ -26,7 +26,7 @@ You own eng-b. Use manifold only. Work only in __REPO__; do not read tests/live 
 
 STEP 5 - send this to obs-1, obs-2, obs-3 and obs-4 separately:
 You are a communication/team observer. Use manifold only.
-1) Read org.teams, org.tasks and org.assignments as the phase progresses.
+1) Read org.teams, org.tasks and org.assignments with scope project (redacted summary) as the phase progresses.
 2) File at least one high-quality Manifold issue using issue.template {"op":"issue.template","category":"workflow"} (or ergonomics/docs) and then issue.open with that templateVersion and every required field. Report real friction in Manifold's coordination, tabs, messages or documentation. Do not do project engineering work.
 3) Send lead a report OBS-____-DONE with the issue id and one sentence of evidence.
 

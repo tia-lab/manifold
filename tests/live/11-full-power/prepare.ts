@@ -100,7 +100,7 @@ const project = {
         scale: { templates: ['pm', 'observer', 'eng-elastic'], scope: 'all' }, retireOwn: 'all' },
       pm: { mayAssign: true, mayDispatch: true, compose: { templates: ['eng-elastic'] },
         scale: { templates: ['eng-elastic'], scope: 'own' }, retireOwn: 'own' },
-      observer: {}, architect: {}, engineer: {}, reviewer: {},
+      observer: { readProjectAssignments: true }, architect: {}, engineer: {}, reviewer: {},
     },
     launchProfiles: {
       pm: { kind: 'pi', executable: '/home/tia/.bun/bin/pi', model: 'deepseek/deepseek-flash',

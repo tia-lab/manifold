@@ -28,6 +28,7 @@ function teams(root: string): any {
         scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       lead: { mayAssign: true, mayDispatch: true, retireOwn: 'none' },
       worker: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
+      observer: { readProjectAssignments: true },
     },
     launchProfiles: { p: { kind: 'pi', executable: 'pi', model: 'deepseek/deepseek-flash',
       cwd: root, arguments: [], timeoutMs: 30000 } },
@@ -40,13 +41,16 @@ function org(t: Parameters<typeof fixture>[0]) {
     owner: { sendTo: [{ role: 'lead', scope: 'same-team' }, { role: 'worker', scope: 'same-team' }] },
     lead: { sendTo: [{ role: 'owner', scope: 'same-team' }] },
     worker: { sendTo: [{ role: 'owner', scope: 'same-team' }] },
+    observer: { sendTo: [{ role: 'owner', scope: 'project' }] },
   };
   f.manifest.humanFacingRole = 'owner';
   f.manifest.agents = [
     { id: 'owner1', role: 'owner', team: 'main' },
     { id: 'lead1', role: 'lead', team: 'main' },
     { id: 'worker1', role: 'worker', team: 'main' },
+    { id: 'obs-1', role: 'observer', team: 'obs' },
   ];
+  f.manifest.teamIds = ['main', 'obs'];
   f.setTeams(teams(f.root));
   return f;
 }
@@ -216,5 +220,25 @@ test('peers exposes directional send/receive aliases', t => {
   assert.equal(worker.canSendTo, worker.canSend);
   assert.equal(worker.canReceiveFrom, worker.canReceive);
   assert.equal(typeof worker.canSendTo, 'boolean');
+  store.close();
+});
+
+test('observers get a redacted project assignment view', t => {
+  const { store, worker, assignment } = lifecycle(org(t));
+  const observer = store.bind('obs-1', 'obs-session');
+  assert.deepEqual((store.execute(observer, { op: 'org.assignments' }) as any).items, []);
+  assert.throws(() => store.execute(worker, { op: 'org.assignments', scope: 'project' }),
+    { code: 'DENIED', message: /readProjectAssignments/ });
+  const project = store.execute(observer, { op: 'org.assignments', scope: 'project' }) as any;
+  const item = project.items.find((candidate: any) => candidate.id === assignment.id);
+  assert.ok(item);
+  assert.equal(item.assignee, 'lead1');
+  assert.equal(item.team, assignment.team);
+  for (const key of ['goal', 'acceptance', 'exclusions', 'claims', 'featureRevision', 'evidence'])
+    assert.equal(key in item, false, key + ' must be redacted');
+  const listed = store.execute(observer, { op: 'org.list', kind: 'assignments', scope: 'project' }) as any;
+  assert.ok(listed.items.some((candidate: any) => candidate.id === assignment.id));
+  const now = store.execute(observer, { op: 'now' }) as any;
+  assert.ok(now.assignments.some((candidate: any) => candidate.id === assignment.id));
   store.close();
 });

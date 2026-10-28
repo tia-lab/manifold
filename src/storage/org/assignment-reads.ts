@@ -28,12 +28,27 @@ export function nextAction(a: Assignment, actor: string) {
 }
 
 export function assignmentPage(database: Database, actor: string, owner: boolean,
-  request: Extract<Request, { op: 'org.assignments' }>) {
-  const rows = database.all('SELECT id FROM assignments WHERE id>? AND (?=1 OR assigner=? OR assignee=?) ORDER BY id LIMIT ?',
-    request.after ?? '', owner ? 1 : 0, actor, actor, request.limit + 1);
+  request: Extract<Request, { op: 'org.assignments' }>, projectAllowed = false) {
+  const project = request.scope === 'project';
+  requireThat(!project || owner || projectAllowed, 'DENIED',
+    'Project assignment visibility requires teams.permissions.<role>.readProjectAssignments = true.');
+  const rows = project
+    ? database.all('SELECT id FROM assignments WHERE id>? ORDER BY id LIMIT ?', request.after ?? '', request.limit + 1)
+    : database.all('SELECT id FROM assignments WHERE id>? AND (?=1 OR assigner=? OR assignee=?) ORDER BY id LIMIT ?',
+      request.after ?? '', owner ? 1 : 0, actor, actor, request.limit + 1);
   const window = rows.slice(0, request.limit);
-  return { items: window.map(row => { const a = readAssignment(database, String(row.id)); return { ...a, nextAction: nextAction(a, actor) }; }),
-    next: rows.length > request.limit ? String(window.at(-1)!.id) : null };
+  const items = window.map(row => {
+    const assignment = readAssignment(database, String(row.id));
+    const action = nextAction(assignment, actor);
+    if (project && !owner) return {
+      id: assignment.id, task: assignment.task, team: assignment.team,
+      assigner: assignment.assigner, assignee: assignment.assignee,
+      state: assignment.state, nextAction: action,
+      createdAt: assignment.createdAt, updatedAt: assignment.updatedAt,
+    };
+    return { ...assignment, nextAction: action };
+  });
+  return { items, next: rows.length > request.limit ? String(window.at(-1)!.id) : null };
 }
 
 // The parent chain lets an accountable ancestor read a descendant's phase history.

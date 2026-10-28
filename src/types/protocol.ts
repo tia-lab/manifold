@@ -113,6 +113,8 @@ export const OrgListSchema = z.strictObject({
   kind: z.enum(['teams', 'tasks', 'assignments', 'phases', 'ready', 'launches']),
   after: Id.optional(), limit: z.number().int().min(1).max(50).default(20),
   assignment: Id.optional().describe('Required when kind is "phases".'),
+  scope: z.enum(['self', 'project']).default('self')
+    .describe('Assignments only: project scope requires the readProjectAssignments permission and returns a redacted summary for non-owners.'),
   ...projection,
 });
 // Agent feedback loop. Fields are permissive at the request boundary; IssueService enforces
@@ -161,7 +163,9 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.teams.config') }),
   z.strictObject({ op: z.literal('org.teams'), ...orgPage }),
   z.strictObject({ op: z.literal('org.tasks'), ...orgPage }),
-  z.strictObject({ op: z.literal('org.assignments'), ...orgPage }),
+  z.strictObject({ op: z.literal('org.assignments'), ...orgPage,
+    scope: z.enum(['self', 'project']).default('self')
+      .describe('Project scope requires the readProjectAssignments permission; non-owners receive a redacted summary.') }),
   z.strictObject({ op: z.literal('org.phases'), assignment: Id, ...page,
     phase: sequence.optional().describe('Phase cursor from PhaseView.cursor; selects bounded content mode.'),
     contentAfter: sequence.default(0).describe('Character offset for content mode.'),
@@ -226,6 +230,16 @@ export const AssignmentViewSchema = AssignmentSchema.extend({
   nextAction: z.enum(['report', 'finalize', 'complete', 'wait', 'none']),
 });
 export const AssignmentPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(AssignmentViewSchema), next: Id.nullable() });
+// Observer-facing project scope: identity/state only, never goal/acceptance/exclusions/evidence.
+export const AssignmentSummaryViewSchema = z.strictObject({
+  id: Id, task: Id, team: Id, assigner: Id, assignee: Id,
+  state: AssignmentSchema.shape.state,
+  nextAction: z.enum(['report', 'finalize', 'complete', 'wait', 'none']),
+  createdAt: AssignmentSchema.shape.createdAt, updatedAt: AssignmentSchema.shape.updatedAt,
+});
+export const AssignmentSummaryPageSchema = z.strictObject({
+  ok: z.literal(true), items: z.array(AssignmentSummaryViewSchema), next: Id.nullable(),
+});
 export const PhaseViewSchema = z.strictObject({
   phase: z.string().min(1).max(64), actor: Id, detail: z.string().max(PHASE_EVIDENCE_LIMIT),
   at: sequence, truncated: z.boolean(), cursor: sequence, detailLength: sequence,

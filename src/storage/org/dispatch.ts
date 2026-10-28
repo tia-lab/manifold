@@ -18,7 +18,8 @@ export class OrgStorage extends OrgCore {
       case 'org.teams.config': return { ok: true, ...reads.blueprintSummary(this) }
       case 'org.teams': return { ok: true, ...reads.teamPage(this, request) }
       case 'org.tasks': return { ok: true, ...reads.taskPage(this, request) }
-      case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request) }
+      case 'org.assignments': return { ok: true, ...assignmentPage(this.database, actor, this.isOwner(actor), request,
+        this.canReadProjectAssignments(actor)) }
       case 'org.phases': return { ok: true, ...phasePage(this.database, actor, this.isOwner(actor), request) }
       case 'org.ready': return { ok: true, ...reads.readyTaskPage(this, request) }
       case 'org.launches': return { ok: true, ...this.launchService.page(request) }
@@ -48,7 +49,8 @@ export class OrgStorage extends OrgCore {
       case 'teams': return { ok: true, kind: request.kind, ...reads.teamPage(this, { op: 'org.teams', after, limit }) }
       case 'tasks': return { ok: true, kind: request.kind, ...reads.taskPage(this, { op: 'org.tasks', after, limit }) }
       case 'assignments': return { ok: true, kind: request.kind,
-        ...assignmentPage(this.database, actor, this.isOwner(actor), { op: 'org.assignments', after, limit }) }
+        ...assignmentPage(this.database, actor, this.isOwner(actor),
+          { op: 'org.assignments', after, limit, scope: request.scope }, this.canReadProjectAssignments(actor)) }
       case 'phases': {
         const assignment = request.assignment
         if (!assignment) throw new ManifoldError('INVALID_REQUEST', 'org.list kind "phases" requires assignment.')

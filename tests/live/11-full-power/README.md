@@ -78,4 +78,6 @@ rewritten.
 ## Limits
 
 Observers do not see private peer messages; they use phase digests and org reads.
+Observers are granted `readProjectAssignments: true` and read `org.assignments`
+with `scope:"project"` (redacted summary).
 Manifold's live project config is not modified. The test does not commit or push.

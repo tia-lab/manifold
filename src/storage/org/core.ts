@@ -114,6 +114,8 @@ export class OrgCore {
     return this.permissionOf(actor)?.retireOwn ?? 'none' }
   isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole}
+  canReadProjectAssignments(actor: string): boolean {
+    return this.teamsBlueprint?.permissions[this.agentRole(actor)]?.readProjectAssignments === true}
   parse<T>(schema: ZodType<T>, value: unknown): T {
     const parsed = schema.safeParse(value)
     requireThat(parsed.success, 'STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.')

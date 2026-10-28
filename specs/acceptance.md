@@ -492,11 +492,14 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-493 of 504 (50.0KB limit). Use offset=494 to continue.]
-- 2026-10-28 full-power findings (slice A): `team.scale launch` now defaults a missing
-  profile from the template slot for the requested role (and refuses with the field named
-  when none exists); `help issue.open` returns `requiredByCategory`; `peers` adds
-  `canSendTo`/`canReceiveFrom` with the old fields as aliases; `now` returns up to five
-  `pendingMessages` (id, sender, conversationId, kind, createdAt). New regression:
-  `tests/team-scale-profile.test.ts`; extended `tests/agent-ergonomics.test.ts`.
-  `npm run check` and the full suite passed.
+
+[Showing lines 1-494 of 503 (50.0KB limit). Use offset=495 to continue.]
+- 2026-10-28 observer project assignment visibility (C): added optional role permission
+  `readProjectAssignments` (default false) and `scope:"project"` on
+  `org.assignments`/`org.list`. Non-owners receive a redacted summary
+  (id, task, team, assigner, assignee, state, nextAction, timestamps); goal, acceptance,
+  exclusions, claims and evidence are never returned. Owners retain full records;
+  `now` uses project scope when permitted and falls back to self on `DENIED`.
+  The full-power observer profile and brief now use project scope. Test:
+  `tests/agent-ergonomics.test.ts` (observer project view, worker denied, redaction,
+  org.list and now). Full suite and check passed.

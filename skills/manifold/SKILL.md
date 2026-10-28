@@ -45,8 +45,8 @@ Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadline
 `help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
 `peers {after?,limit?,fields?}` (`canSendTo`/`canReceiveFrom`; `canSend`/`canReceive` are aliases); `inbox {after?,limit?,fields?}`;
 `history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;
-`org.list {kind, after?, limit?, assignment?, fields?}` (the paged read for teams, tasks, assignments,
-phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?}` (your work;
+`org.list {kind, after?, limit?, assignment?, scope?, fields?}` (the paged read for teams, tasks, assignments,
+phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?,scope?}` (your work; `scope:"project"` only with `readProjectAssignments`, redacted for non-owners;
 the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
 `org.launches {after?,limit?,intent?}`.
 Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.

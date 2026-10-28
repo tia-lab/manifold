@@ -126,6 +126,8 @@ export const PermissionSchema = z.strictObject({
   compose: ComposePermissionSchema.optional(),
   scale: ScalePermissionSchema.optional(),
   retireOwn: z.enum(['none', 'own', 'all']).default('none'),
+  /** Opt-in read-only project assignment summary; never exposes goals, acceptance or evidence. */
+  readProjectAssignments: z.boolean().default(false),
 });
 
 export const TeamsBlueprintSchema = z.strictObject({

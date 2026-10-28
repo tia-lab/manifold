@@ -164,6 +164,12 @@ template, task kind, caps, permissions and a launch profile.
 }
 ```
 
+`permissions.<role>.readProjectAssignments` (default `false`) lets that role read the
+project assignment list with `org.assignments {scope:"project"}`. Non-owners receive a
+redacted summary: id, task, team, assigner, assignee, state, nextAction and timestamps.
+Goal, acceptance, exclusions, claims and evidence are never returned. The owner always
+sees full project records.
+
 `launchProfiles` are optional owner-approved launch settings. Their `cwd` is
 relative to the project root. Configuration does not launch anything by itself:
 a launch still requires an explicit `launch: true`, `team.launch` or the operator
@@ -445,10 +451,12 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   `fields` projects list items to the named
   keys (presentation only; storage and acceptance are unchanged).
 - `org.status`; `org.teams.config`;
-  `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, fields?}`
+  `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, scope?, fields?}`
   is the paged read for those six lists (`assignment` is required for `phases`);
   `org.teams` / `org.tasks` / `org.ready` `{after?, limit?}`;
-  `org.assignments` `{after?, limit?}` (your work; the owner sees all; each item has `nextAction`);
+  `org.assignments` `{after?, limit?, scope?}` (your work; the owner sees all; each item has `nextAction`).
+  `scope:"project"` requires `permissions.<role>.readProjectAssignments`; non-owners get
+  the redacted summary, owners get full records. `now` uses project scope when allowed.
   `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
   `org.launches` `{after?, limit?, intent?}`.
 
