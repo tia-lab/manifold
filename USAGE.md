@@ -480,7 +480,7 @@ room. The feed refreshes every second and includes readable room history plus DM
 Observers with read grants can read; posting is refused unless the bound identity is
 an active team member.
 
-Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message appears in inbox/now.pendingMessages and is the wake/event to ACK. `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room with access `member|granted|owner|none`. `room.read` returns `ROOM_NOT_FOUND` for an unknown id and `ROOM_NOT_GRANTED` for an existing room without access; use `org.teams[].room.id`, request access with `room.request` if needed, wait for the control notice, then retry.
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message appears in inbox/now.pendingMessages and is the wake/event to ACK. `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room with access `member|granted|owner|requested|none`. `room.read` throws on denial (`ROOM_NOT_FOUND` / `ROOM_NOT_GRANTED`); catch per room. A new room message sends each active read-grant reader a control notice; it is not a member delivery. `room.read` returns `ROOM_NOT_FOUND` for an unknown id and `ROOM_NOT_GRANTED` for an existing room without access; use `org.teams[].room.id`, request access with `room.request` if needed, wait for the control notice, then retry.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
@@ -506,10 +506,13 @@ Template policy: room is forbidden, optional or required (absent means optional)
   the active assignment holding the overlapping scope. A team concurrency `LIMIT`
   error names the team's active/max capacity and blocking assignment ids; read
   `org.teams[].assignmentCapacity` before a batch of assignments.
-  A dependency-blocked task may be pre-assigned: the task becomes assigned and its deps
-  freeze, but the assignment returns `waiting:true` and `nextAction:"wait"`. `report` is
-  refused until every dependency is done; promotion sends a control notice, clears
-  `waiting`, and changes `nextAction` to `"report"`.
+  `task.create` is definition-only: it has no team or assignee field; use `assign`
+  for the single authoritative binding. Unfinished deps appear in `waitingOn`;
+  `blockedBy` lists only failed/cancelled deps. A dependency-blocked task may be
+  pre-assigned: the task becomes assigned and its deps freeze, but the assignment
+  returns `waiting:true` and `nextAction:"wait"`. `report` is refused until every
+  dependency is done; promotion sends a control notice, clears `waiting`, and changes
+  `nextAction` to `"report"`.
 - `dispatch` `{requestId, task, goal, acceptance, exclusions?, claims?, assignee?, parent?}` —
   the coordinator selects the team; it never takes a `team` field.
 - `report` `{requestId, assignment, evidence}`.

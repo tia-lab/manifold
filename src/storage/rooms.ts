@@ -146,6 +146,14 @@ export class RoomService {
         id, room.id, actor, request.conversationId, request.correlationId ?? null, request.body, now);
       for (const recipient of recipients)
         this.database.run('INSERT INTO room_deliveries(message,recipient) VALUES(?,?)', id, recipient);
+      // Read-only observers are not members and get no delivery row, but a
+      // control notice is the only non-polling way to wake them for new activity.
+      const readers = this.database.all('SELECT agent FROM room_readers WHERE room=? AND revoked_at IS NULL' +
+        ' ORDER BY agent', room.id) as Array<{ agent?: string }>;
+      for (const reader of readers) if (reader.agent)
+        this.notifyControl(String(reader.agent), 'control-room-message-' + room.id, id,
+          'New room message from ' + actor + ' in team ' + room.team + ', room ' + room.id +
+          ' (message ' + id + '). Read it with room.read, then ACK this control notice.');
       const result: RoomPostResult = { accepted: true, op: 'room.post', messageId: id, room: room.id,
         delivered: recipients.length };
       this.database.run('INSERT INTO room_operations(actor,request_id,digest,result,message_id) VALUES(?,?,?,?,?)',

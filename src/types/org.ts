@@ -213,8 +213,8 @@ export const BlockedDependencySchema = z.strictObject({
 });
 export const TaskSchema = z.strictObject({
   id: Id, feature: Id, kind: Id, deps: z.array(Id), body: z.string(),
-  state: TaskStateSchema, assignee: Id.nullable(), createdAt: Milliseconds,
-  blockedBy: z.array(BlockedDependencySchema).max(64).default([]),
+  state: TaskStateSchema, assignee: Id.nullable(), waitingOn: z.array(Id).max(64).default([]),
+  createdAt: Milliseconds, blockedBy: z.array(BlockedDependencySchema).max(64).default([]),
 });
 export const PlanTaskSchema = z.strictObject({
   ref: Id, kind: Id, deps: z.array(Id).max(64).default([]),

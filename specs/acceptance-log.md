@@ -232,3 +232,10 @@ and historical probes.
   and read-only observers receiving no delivery/attention for new room messages.
   Several are product-design choices (assignment authority, read-only readers),
   not regressions. Full suite/check pass.
+
+- 2026-10-28 run-3 follow-up corrections (implemented, deterministic): requested
+  rooms are visible as `roomAccess: requested`; read-only observers receive a control
+  notice for each new room message; `task.waitingOn` exposes unfinished deps while
+  `blockedBy` stays terminal; `task.create` is documented as definition-only;
+  `room.read` denial is documented as throwing with stable codes; unknown request
+  fields name the op and property. Focused/full suite passed; live rerun pending.

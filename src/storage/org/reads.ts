@@ -45,7 +45,8 @@ function taskRows(host: OrgCore, rows: TaskRow[]): Task[] {
     }).sort((a, b) => a.task < b.task ? -1 : a.task > b.task ? 1 : 0)
     return host.parse(TaskSchema, {
       id: row.id, feature: row.feature, kind: row.kind, deps: parsedDependencies[index],
-      body: row.body, state: row.state, assignee: owners.get(String(row.id)) ?? null, createdAt: row.created_at, blockedBy,
+      body: row.body, state: row.state, assignee: owners.get(String(row.id)) ?? null,
+      waitingOn: dependencyIds[index].filter(dep => states.get(dep) !== 'done').sort(), createdAt: row.created_at, blockedBy,
     })
   })
 }
@@ -133,12 +134,21 @@ export function whoami(host: OrgCore, actor: string) {
   const roomAccessRows = host.database.all(
     'SELECT r.id,r.team,r.closed_at,t.name AS team_name FROM rooms r JOIN teams t ON t.id=r.team ORDER BY r.id'
   ) as Array<{ id?: string; team?: string; closed_at?: number | null; team_name?: string }>;
+  const requestedRooms = new Set<string>();
+  for (const row of host.database.all(
+    'SELECT result FROM room_operations WHERE actor=?', actor) as Array<{ result?: string }>) {
+    try {
+      const result = JSON.parse(String(row.result ?? '{}')) as { op?: string; room?: string };
+      if (result.op === 'room.request' && result.room) requestedRooms.add(String(result.room));
+    } catch { /* ignore historical malformed receipt; room read still works */ }
+  }
   const roomAccess = roomAccessRows.map(row => {
     const id = String(row.id), team = String(row.team);
     const member = host.database.get('SELECT 1 AS ok FROM team_members WHERE team=? AND agent=? AND left_at IS NULL', team, actor);
     const granted = host.database.get('SELECT 1 AS ok FROM room_readers WHERE room=? AND agent=? AND revoked_at IS NULL', id, actor);
-    return { id, team, teamName: String(row.team_name), closedAt: row.closed_at == null ? null : Number(row.closed_at),
-      access: humanFacing ? 'owner' : member ? 'member' : granted ? 'granted' : 'none' };
+    const access = humanFacing ? 'owner' : member ? 'member' : granted ? 'granted' :
+      requestedRooms.has(id) ? 'requested' : 'none';
+    return { id, team, teamName: String(row.team_name), closedAt: row.closed_at == null ? null : Number(row.closed_at), access };
   });
   return {
     agent: actor, role, humanFacing,

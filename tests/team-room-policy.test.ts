@@ -124,6 +124,23 @@ test('observers can be granted and revoked read-only room access', t => {
   store.close();
 });
 
+test('read-only readers get a control notice for new room messages, not a delivery', t => {
+  const { store, owner, lead, obs } = org(t);
+  const composed = compose(store, owner, 'optional', true, 'reader-notice-room');
+  const room = composed.result.room.id;
+  store.execute(owner, { op: 'room.grant', requestId: 'reader-grant', room, agent: 'obs', reason: 'observer' });
+  let inbox = (store.execute(obs, { op: 'inbox' }) as any).items as any[];
+  store.execute(obs, { op: 'ack', requestId: 'reader-ack-grant', messageId: inbox[0].id });
+  store.execute(lead, { op: 'room.post', requestId: 'reader-post', room, conversationId: 'c', body: 'new evidence' });
+  inbox = (store.execute(obs, { op: 'inbox' }) as any).items as any[];
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].sender, 'control');
+  assert.match(inbox[0].body, /New room message/);
+  assert.equal(Number(store.database.get('SELECT COUNT(*) AS n FROM room_deliveries WHERE recipient=?', 'obs')!.n), 0);
+  store.execute(obs, { op: 'ack', requestId: 'reader-ack-message', messageId: inbox[0].id });
+  store.close();
+});
+
 test('a non-member can request access and receives a pending confirmation', t => {
   const { store, owner, obs } = org(t);
   const composed = compose(store, owner, 'optional', true, 'request-room');
@@ -144,7 +161,7 @@ test('a non-member can request access and receives a pending confirmation', t =>
     room, reason: 'observe the design' });
   assert.equal((store.execute(obs, { op: 'inbox' }) as any).items.length, 1, 'replay is idempotent');
   assert.equal((store.execute(obs, { op: 'whoami' }) as any).roomAccess
-    .find((entry: any) => entry.id === room).access, 'none');
+    .find((entry: any) => entry.id === room).access, 'requested');
   store.close();
 });
 

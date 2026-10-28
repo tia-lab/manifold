@@ -12,7 +12,7 @@ export function createTask(host: OrgCore, actor: string, request: Extract<Reques
       const id = randomUUID()
       const draft = host.parse(TaskSchema, {
         id, feature: request.feature, kind: request.kind, deps: request.deps,
-        body: request.body, state: 'pending', assignee: null, createdAt: Date.now()})
+        body: request.body, state: 'pending', assignee: null, waitingOn: request.deps, createdAt: Date.now()})
       host.deps(draft, request.deps)
       host.database.run('INSERT INTO tasks(id,feature,kind,deps_json,body,state,created_at) VALUES(?,?,?,?,?,?,?)', id, request.feature,
         request.kind, JSON.stringify(request.deps), request.body, host.depsDone(draft) ? 'ready' : 'pending', Date.now())

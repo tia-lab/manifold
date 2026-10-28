@@ -137,9 +137,12 @@ export class OrgCore {
     const deps = parseStoredJson(String(row.deps_json))
     const owner = this.database.get('SELECT assignee FROM assignments WHERE task=? AND state IN ' + ACTIVE +
       ' ORDER BY rowid DESC LIMIT 1', id) as { assignee?: string } | undefined
+    const waitingOn = Array.isArray(deps) ? deps.filter((dep): dep is string => typeof dep === 'string' &&
+      (this.database.get('SELECT state FROM tasks WHERE id=?', dep) as { state?: TaskState } | undefined)?.state !== 'done')
+      .sort() : []
     return this.parse(TaskSchema, {
       id: row.id, feature: row.feature, kind: row.kind, deps,
-      body: row.body, state: row.state, assignee: owner?.assignee ?? null, createdAt: row.created_at,
+      body: row.body, state: row.state, assignee: owner?.assignee ?? null, waitingOn, createdAt: row.created_at,
       blockedBy: Array.isArray(deps) ? this.blockedDependencies(deps.filter((dep): dep is string => typeof dep === 'string')) : []})}
   // A pending task is visibly blocked only by a DIRECT dependency that is already
   // terminal-failed or cancelled. Unfinished dependencies are not blocking evidence.

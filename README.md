@@ -193,7 +193,8 @@ readable but refuse posts. Retention prunes fully processed room messages over
 `room.grant`/`room.revoke` give a non-member read-only access, capped at eight
 active grants per agent. A grant/revoke writes one durable control message to the
 grantee, so the change wakes attention and can be ACKed instead of polled. Read
-grants do not create room deliveries or unread counts beyond that control notice.
+grants get no member delivery rows, but each new room message sends them a control
+notice so attention can wake without polling.
 `whoami.rooms` lists readable rooms; `whoami.roomAccess` lists every project room
 with `access: member|granted|owner|none`; `room.request` asks the principal for
 access and is announced to both parties. Use `org.teams[].room.id`. `room.read` distinguishes `ROOM_NOT_FOUND`

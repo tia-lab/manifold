@@ -56,8 +56,9 @@ Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {reque
 Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {requestId,task,deps}`;
 `feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`. `feature` is a
 free-form label, not a feature registry; reuse it for related tasks. No feature
-create/list op exists. `org.assignments` defaults to self; project scope requires
-`readProjectAssignments` and otherwise returns DENIED.
+create/list op exists. `task.create` is definition-only; use `assign` for team and
+assignee. Unfinished deps appear in `waitingOn`. `org.assignments` defaults to self;
+project scope requires `readProjectAssignments` and otherwise returns DENIED.
 `assign {requestId,task,team,assignee?,parent?,goal,exclusions?,acceptance,claims?}`;
 `dispatch {requestId,task,goal,acceptance,exclusions?,claims?,assignee?,parent?}` (no `team`);
 `report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}`;
@@ -97,7 +98,7 @@ and the blueprint.
 | `DENIED` | permission/phase/identity | read `whoami` + `org.assignments`; do not retry; report |
 | `LIMIT` | cap/quota/seat | shrink, retire or ask the team's accountable member; a team cap error names active/max and blocking assignment ids; do not retry unchanged |
 | `ROOM_NOT_FOUND` | room id is unknown | use `org.teams[].room`; a team name is not a room id |
-| `ROOM_NOT_GRANTED` | room exists, no access | read `whoami.roomAccess`; wait for the grant control message, ACK it, then retry |
+| `ROOM_NOT_GRANTED` | room exists, no access | `room.read` throws; read `whoami.roomAccess` / `requested`, use `room.request`, wait for the grant control message, ACK it, then retry |
 | `CONFLICT` | state moved | re-read the current state; retry only with the corrected intent |
 | `STALE_POLICY` / `STALE_ATTEMPT` | configuration/binding changed | stop; the operator reconciles |
 | `TRANSPORT_DEGRADED` | broker unreachable | report; durable mail still exists |

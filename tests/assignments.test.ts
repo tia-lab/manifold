@@ -63,6 +63,7 @@ test('a dependency-blocked task can be pre-assigned and reports only after promo
   const team = setup(store, owner);
   const design = task(store, owner, 'pre-design');
   const review = task(store, owner, 'pre-review', [design.id]);
+  assert.deepEqual(review.waitingOn, [design.id]);
   assign(store, owner, 'pre-assign-design', design.id, team.id, 'worker1');
   const preassigned = assign(store, owner, 'pre-assign-review', review.id, team.id, 'lead1');
   assert.equal(preassigned.state, 'assigned');
