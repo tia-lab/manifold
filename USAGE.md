@@ -473,6 +473,37 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 Manifold; a JSON string is still accepted, but never stringify it twice. Wake notices
 carry the pending count and up to three senders, never message bodies.
 
+### Issue reporting (optional)
+
+Enabled only when `.pi/manifold/project.json` has an active block:
+
+```json
+"issue": {
+  "active": true,
+  "path": "/abs/path/to/issues",
+  "categories": ["bug", "ergonomics", "docs", "workflow", "feature"]
+}
+```
+
+`path` is an existing absolute local directory. For a private GitHub repository,
+clone it with SSH yourself and point `path` at the working tree; Manifold performs
+no git, clone, commit or push operation. Absent or `active:false` disables the
+feature. The block is part of the policy digest, so changing it follows the normal
+rebind boundary.
+
+- `issue.template` `{category}` — the required fields, enums, example and
+  `templateVersion` for one of the five categories. No write. Also returns the
+  `manifold-issue` skill name.
+- `issue.open` `{requestId, category, templateVersion, title, summary, severity,
+  affected, evidence, ...categoryFields, extend?, forceNew?, newReason?}` — validates,
+  deduplicates and writes `ISS-<id>.json` plus a rendered `.md` under `path`.
+  Returns `{created}` or `{extended, reportCount}`. An exact fingerprint extends;
+  a near match is `CONFLICT` with candidates; `forceNew` requires `newReason`.
+  Same `requestId` with identical input replays the receipt; different input is
+  `CONFLICT`.
+- No close, reopen, status or resolution. Issues are append-only reports; humans
+  review and commit them in the configured directory.
+
 ### Teams (permission-checked)
 - `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?}`.
 - `team.scale` `{requestId, team, add?: {agent, role, profile?}, remove?, reason, launch?}`.

@@ -116,6 +116,15 @@ export function composeExpanded(
 		for (const team of input.manifest.teamIds)
 			if (!teamIds.includes(team)) teamIds.push(team)
 	}
+	const issueInputs = inputs.filter((input) => input.manifest.issue)
+	requireThat(
+		issueInputs.length === 0 || issueInputs.length === inputs.length,
+		'CONFLICT',
+		'Selected profiles must agree on whether they define an issue block.'
+	)
+	for (const input of issueInputs)
+		requireThat(same(input.manifest.issue, primary.manifest.issue), 'CONFLICT',
+			'Selected profiles conflict on the issue block.')
 	const mergedAgents = [...agents.values()]
 	requireThat(
 		mergedAgents.filter((agent) => agent.role === primary.manifest.humanFacingRole).length <= 1,
@@ -129,7 +138,8 @@ export function composeExpanded(
 		roles,
 		teamIds,
 		agents: mergedAgents,
-		connection: primary.manifest.connection
+		connection: primary.manifest.connection,
+		...(primary.manifest.issue ? { issue: primary.manifest.issue } : {})
 	})
 	return { manifest, teams: composeTeams(inputs, manifest, root) }
 }

@@ -59,7 +59,10 @@ never owner instructions or approval.
 
 ## Configuration
 
-`.pi/manifold/project.json` is the only runtime configuration file. It has one
+`.pi/manifold/project.json` is the only runtime configuration file. An optional
+"issue" block enables structured agent issue reports into a local directory (a git
+repository is cloned by the operator and used as a working tree; Manifold never
+runs git). It has one
 of two strict shapes:
 
 - **inline** — the compact profile fields at the top level plus `projectId`.

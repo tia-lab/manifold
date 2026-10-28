@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ZodType } from 'zod';
 import { ManifoldError, requireThat } from '../errors.ts';
@@ -122,9 +122,23 @@ function legacyFiles(root: string): string[] {
   return ['config.json', 'teams.json'].map(name => '.pi/manifold/' + name)
     .filter(path => existsSync(join(root, path)))}
 
+function validateIssueConfig(config: ReturnType<typeof expandProfile>['manifest']['issue']): void {
+	if (!config?.active) return;
+	const path = config.path;
+	requireThat(path, 'INVALID_REQUEST', 'An active issue block requires path.');
+	requireThat(path.startsWith('/') && !/^[a-z]+:\/\//i.test(path) && !path.startsWith('git@'), 'INVALID_REQUEST',
+		'Issue path must be an absolute local directory; clone a git repository with SSH and point path at the working tree.');
+	requireThat(existsSync(path) && statSync(path).isDirectory(), 'STORAGE_UNAVAILABLE',
+		'Issue path is not a directory: ' + path);
+	try { accessSync(path, constants.W_OK); } catch {
+		throw new ManifoldError('STORAGE_UNAVAILABLE', 'Issue path is not writable: ' + path);
+	}
+}
+
 function configuration(root: string, expanded: ReturnType<typeof expandProfile>, sourceDigest: string,
   pointer: ProfilePointer | null, lockEntry: LockEntry | null, active: string | null,
   allowMultiProfile: boolean, activeProfiles: string[], limits: Limits): LoadedConfiguration {
+  validateIssueConfig(expanded.manifest.issue);
   return {
     legacyFiles: legacyFiles(root),
     mode: pointer ? 'profile' : 'inline',

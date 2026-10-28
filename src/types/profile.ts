@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Id, ManifestSchema } from './policy.ts';
 import { LaunchProfileSchema, TeamsBlueprintSchema } from './org.ts';
 import { LimitsSchema } from './limits.ts';
+import { IssueConfigSchema } from './issue.ts';
 
 // Compact profile format 1. projectId is injected by the caller from the project
 // pointer; the profile itself never carries one.
@@ -40,6 +41,8 @@ export const ProfileSchema = z.strictObject({
   connection: ManifestSchema.shape.connection,
   /** Omitted means communication only; there is no boolean or path selector here. */
   teams: ProfileTeamsSchema.optional(),
+  /** Optional agent feedback channel; absent means disabled. */
+  issue: IssueConfigSchema.optional(),
 });
 
 export type Profile = z.infer<typeof ProfileSchema>;

@@ -1,7 +1,7 @@
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 export type MenuAction = 'activate' | 'init' | 'inspect' | 'doctor' | 'pause' | 'resume'
-  | 'reconcile' | 'rebind' | 'release' | 'profile' | 'quit';
+  | 'reconcile' | 'rebind' | 'release' | 'profile' | 'report' | 'quit';
 export type MenuItem = { action: MenuAction; label: string; hint: string };
 export type MenuView = { title: string; lines: string[]; items: MenuItem[] };
 

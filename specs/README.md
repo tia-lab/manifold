@@ -19,6 +19,7 @@ most permissive text. Project adoption cannot override its existing safety rules
 | [structure.md](structure.md) | Full repository layout, including staged additions |
 | [communication.md](communication.md) | Frozen first-slice schemas, limits and recovery |
 | [agent-ergonomics.md](agent-ergonomics.md) | Agent-facing help/now/diagnose/org.list/close, evidence objects, projection and notice triage |
+| [issue-reporting.md](issue-reporting.md) | Optional file-backed agent issue reports: config, templates, dedupe, caps, no git |
 
 ## Agreed product requirements
 

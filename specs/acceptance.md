@@ -485,15 +485,17 @@ launch/working status is not accepted as communication evidence.
   wake from actual custom inbox attention, fetch via native tool, send PONG and
   ACK PING. Alpha must automatically wake, fetch PONG and ACK it. No parent relay,
 
-[Showing lines 1-486 of 701 (50.0KB limit). Use offset=487 to continue.]
-- 2026-10-28 agent ergonomics slice: implemented `help`, `now`, `diagnose`,
-  `org.list` (six list kinds), `assignment.close`, object `evidence`, list
-  `fields` projection, triage-rich wake notices, and the `/manifold init` pointer
-  in the missing-config error. Non-breaking: all previous ops remain.
-  `npm run check` passed (TypeScript, 700-line and Markdown gates);
-  `npm test` passed 417 tests with 1 opt-in NATS skip and 0 failures.
-  New coverage: `tests/agent-ergonomics.test.ts` (9 tests), wake-notice assertion
-  in `tests/boundaries.test.ts`, op documentation in `tests/docs-coverage.test.ts`.
-  Limitation: no live NATS/agent run exercised `help`/`now`/`diagnose`; those are
-  store/tool deterministic probes only. `dispatch` and `assign` remain separate by
-  design (different authority); no namespace rename was attempted.
+
+[Showing lines 1-487 of 500 (50.0KB limit). Use offset=488 to continue.]
+- 2026-10-28 issue reporting v1 (feature-gated, file-backed): implemented optional
+  `issue {active,path,categories}`, `issue.template`, `issue.open`, strict
+  category templates, exact-fingerprint extend, near-match CONFLICT with explicit
+  extend/forceNew, per-agent caps, placeholder/secret rejection, writer lock and
+  atomic JSON+Markdown files. No git, push, close or reopen. The block participates
+  in the policy digest; selected profiles must agree on it. `npm run check` passed
+  (TypeScript, 700-line and Markdown gates); `npm test` passed 429 tests with
+  1 opt-in NATS skip and 0 failures. New coverage: `tests/issue-reporting.test.ts`
+  (12 tests: config fail-closed, digest, template, create, extend, near match,
+  replay, validation, caps, RequestSchema, composition, no git subprocess).
+  Limitation: no live agent run filed a report; no real git clone/push path exists
+  by design; close/reopen is explicitly out of scope.

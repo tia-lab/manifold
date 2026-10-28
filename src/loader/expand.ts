@@ -63,7 +63,8 @@ function expandManifest(profile: Profile, projectId: string): Manifest {
 			roles: profile.roles,
 			teamIds: profile.teamIds,
 			agents: profile.agents,
-			connection: profile.connection
+			connection: profile.connection,
+			...(profile.issue ? { issue: profile.issue } : {})
 		})
 	} catch (error) {
 		if (error instanceof ManifoldError) throw error

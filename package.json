@@ -23,7 +23,8 @@
     ],
     "skills": [
       "./skills/manifold",
-      "./skills/manifold-organizer"
+      "./skills/manifold-organizer",
+      "./skills/manifold-issue"
     ]
   },
   "scripts": {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentSchema, Id } from './policy.ts';
+import { ISSUE_CATEGORIES } from './issue.ts';
 import { BindingSchema } from './storage.ts';
 import {
   AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
@@ -114,6 +115,33 @@ export const OrgListSchema = z.strictObject({
   assignment: Id.optional().describe('Required when kind is "phases".'),
   ...projection,
 });
+// Agent feedback loop. Fields are permissive at the request boundary; IssueService enforces
+// the category-specific required set, placeholders and byte limits.
+export const IssueTemplateSchema = z.strictObject({
+  op: z.literal('issue.template'),
+  category: z.enum(ISSUE_CATEGORIES),
+});
+export const IssueOpenSchema = z.strictObject({
+  op: z.literal('issue.open'), requestId: Id, category: z.enum(ISSUE_CATEGORIES),
+  templateVersion: z.string().min(1).max(64),
+  title: z.string().min(1).max(120), summary: z.string().min(1).max(2000),
+  severity: z.enum(['blocker', 'major', 'minor']),
+  affected: z.string().min(1).max(512), evidence: z.string().min(1).max(32768),
+  steps: z.string().min(1).max(4096).optional(), expected: z.string().min(1).max(2048).optional(),
+  actual: z.string().min(1).max(2048).optional(),
+  reproducibility: z.enum(['always', 'sometimes', 'once']).optional(),
+  attempted: z.string().min(1).max(2048).optional(), friction: z.string().min(1).max(2048).optional(),
+  wouldHaveHelped: z.string().min(1).max(2048).optional(),
+  frequency: z.enum(['always', 'often', 'once']).optional(),
+  location: z.string().min(1).max(512).optional(), currentText: z.string().min(1).max(4096).optional(),
+  whyMisleading: z.string().min(1).max(2048).optional(), proposedText: z.string().min(1).max(4096).optional(),
+  currentFlow: z.string().min(1).max(4096).optional(), breakingPoint: z.string().min(1).max(2048).optional(),
+  proposedChange: z.string().min(1).max(4096).optional(), risk: z.string().min(1).max(2048).optional(),
+  problem: z.string().min(1).max(2048).optional(), proposal: z.string().min(1).max(4096).optional(),
+  alternatives: z.string().min(1).max(2048).optional(), impact: z.string().min(1).max(2048).optional(),
+  acceptanceIdea: z.string().min(1).max(2048).optional(),
+  extend: Id.optional(), forceNew: z.boolean().optional(), newReason: z.string().min(1).max(2048).optional(),
+});
 // Terminal assignment transition: completed maps to complete, failed maps to fail.
 export const AssignmentCloseSchema = z.strictObject({
   op: z.literal('assignment.close'), requestId: Id, assignment: Id,
@@ -127,6 +155,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('inbox'), ...page, ...projection }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional(), ...projection }), SendSchema, AckSchema,
   HelpSchema, NowSchema, DiagnoseSchema, OrgListSchema, AssignmentCloseSchema,
+  IssueTemplateSchema, IssueOpenSchema,
   z.strictObject({ op: z.literal('whoami') }),
   z.strictObject({ op: z.literal('org.status') }),
   z.strictObject({ op: z.literal('org.teams.config') }),
