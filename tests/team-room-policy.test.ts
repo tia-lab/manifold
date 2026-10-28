@@ -162,6 +162,10 @@ test('a non-member can request access and receives a pending confirmation', t =>
   assert.equal((store.execute(obs, { op: 'inbox' }) as any).items.length, 1, 'replay is idempotent');
   assert.equal((store.execute(obs, { op: 'whoami' }) as any).roomAccess
     .find((entry: any) => entry.id === room).access, 'requested');
+  const idempotent = store.execute(obs, { op: 'room.request', requestId: 'request-room-again',
+    room, reason: 'already requested' }) as any;
+  assert.equal(idempotent.result.accepted, true);
+  assert.equal(idempotent.result.access, 'requested');
   store.close();
 });
 

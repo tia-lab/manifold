@@ -486,8 +486,10 @@ Template policy: room is forbidden, optional or required (absent means optional)
   room message and one delivery per other active team member; the sender is not a
   delivery. The post is refused atomically if any recipient is at the pending cap.
 - `room.read` `{room, after?, limit?}` — room history for active members, explicit
-  read-only readers, or owner oversight. Reading never ACKs. Unknown ids return
-  `ROOM_NOT_FOUND`; known rooms without access return `ROOM_NOT_GRANTED`.
+  read-only readers, or owner oversight. Reading never ACKs. Every item carries
+  `sequence`; pass the last returned sequence as `after` to paginate, and use `next`
+  when present. Unknown ids return `ROOM_NOT_FOUND`; known rooms without access return
+  `ROOM_NOT_GRANTED`.
 - `ack` `{requestId, messageId}` — acknowledges the caller's delivery of a room
   message, exactly like a DM; unread room deliveries are never pruned.
 

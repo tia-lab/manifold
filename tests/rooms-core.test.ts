@@ -165,3 +165,18 @@ test('inbox, status, now and observe include unread room deliveries', t => {
   assert.equal((store.execute(eng, { op: 'now' }) as any).pendingRooms.length, 0);
   store.close();
 });
+
+test('room reads expose sequence cursors and paginate without gaps', t => {
+  const { store, lead, room } = roomFixture(t);
+  for (const [i, body] of ['one', 'two', 'three'].entries())
+    store.execute(lead, { op: 'room.post', requestId: 'page-' + i, room, conversationId: 'c', body });
+  const page = store.execute(lead, { op: 'room.read', room, limit: 2 }) as any;
+  assert.equal(page.items.length, 2);
+  assert.ok(page.items.every((item: any) => Number.isInteger(item.sequence)));
+  assert.equal(page.next, page.items[1].sequence);
+  const rest = store.execute(lead, { op: 'room.read', room, after: page.next, limit: 2 }) as any;
+  assert.equal(rest.items.length, 1);
+  assert.equal(rest.items[0].body, 'three');
+  assert.equal(rest.next, null);
+  store.close();
+});

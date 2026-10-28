@@ -13,9 +13,9 @@ export type RoomPostResult = import('zod').infer<typeof RoomPostResultSchema>;
 export type RoomGrant = import('zod').infer<typeof RoomGrantSchema>;
 export type RoomRevoke = import('zod').infer<typeof RoomRevokeSchema>;
 export type RoomRequest = import('zod').infer<typeof RoomRequestSchema>;
-export type RoomDelivery = { id: string; room: string; sender: string; conversationId: string;
+export type RoomDelivery = { id: string; sequence: number; room: string; sender: string; conversationId: string;
   correlationId: string | null; body: string; createdAt: number };
-export type RoomReadItem = { id: string; sender: string; conversationId: string; correlationId: string | null;
+export type RoomReadItem = { id: string; sequence: number; sender: string; conversationId: string; correlationId: string | null;
   body: string; createdAt: number };
 export type RoomReadResult = { ok: true; items: RoomReadItem[]; next: number | null };
 type RoomRow = { id: string; team: string; closed_at: number | null; team_state: string };
@@ -76,13 +76,15 @@ export class RoomService {
   /** Ask the team principal for read access; no access is granted automatically. */
   request(actor: string, request: RoomRequest) {
     const room = this.room(request.room);
-    requireThat(!this.member(room.team, actor) && !this.isOwner(actor) && !this.reader(room.id, actor),
-      'CONFLICT', 'This identity already has room access.');
-    const prior = this.adminReplay(actor, request);
-    if (prior) return prior;
     const principal = (this.database.get('SELECT created_by FROM teams WHERE id=?', room.team) as
       { created_by?: string } | undefined)?.created_by;
     requireThat(principal, 'STORAGE_UNAVAILABLE', 'Room team has no principal; preserve history.');
+    const access = this.isOwner(actor) ? 'owner' : this.member(room.team, actor) ? 'member' :
+      this.reader(room.id, actor) ? 'granted' : this.hasRequested(actor, room.id) ? 'requested' : null;
+    if (access) return { accepted: true as const, op: 'room.request' as const, room: room.id,
+      agent: actor, principal, access };
+    const prior = this.adminReplay(actor, request);
+    if (prior) return prior;
     const result = { accepted: true as const, op: 'room.request' as const, room: room.id, agent: actor, principal };
     this.database.transaction(() => {
       this.notifyControl(String(principal), 'control-room-request-' + room.id, room.id,
@@ -174,10 +176,11 @@ export class RoomService {
       ' FROM room_messages WHERE room=? AND seq>? ORDER BY seq LIMIT ?',
       room.id, request.after, request.limit + 1) as Row[];
     const window = rows.slice(0, request.limit);
-    return { ok: true, items: window.map(row => ({ id: String(row.id), sender: String(row.sender),
-      conversationId: String(row.conversation), correlationId: row.correlation == null ? null : String(row.correlation),
+    return { ok: true, items: window.map(row => ({ id: String(row.id), sequence: Number(row.seq),
+      sender: String(row.sender), conversationId: String(row.conversation),
+      correlationId: row.correlation == null ? null : String(row.correlation),
       body: String(row.body), createdAt: Number(row.created_at) })),
-    next: rows.length > request.limit ? Number(rows[request.limit - 1]?.seq ?? 0) : null };
+    next: rows.length > request.limit ? Number(window.at(-1)?.seq ?? 0) : null };
   }
 
   /** Room ACK uses the same exact message id; receipts live in room_operations, not operations. */
@@ -202,13 +205,13 @@ export class RoomService {
 
   /** Unread room deliveries for inbox; bounded. */
   pending(actor: string, limit: number): RoomDelivery[] {
-    type PendingRow = { id?: string; room?: string; sender?: string; conversation?: string;
+    type PendingRow = { id?: string; sequence?: number; room?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
-    const rows = this.database.all('SELECT d.message AS id, m.room, m.sender, m.conversation,' +
+    const rows = this.database.all('SELECT d.message AS id, m.seq AS sequence, m.room, m.sender, m.conversation,' +
       ' m.correlation, m.body, m.created_at FROM room_deliveries d' +
       ' JOIN room_messages m ON m.id=d.message' +
       ' WHERE d.recipient=? AND d.processed_at IS NULL ORDER BY d.rowid LIMIT ?', actor, limit) as PendingRow[];
-    return rows.map(row => ({ id: String(row.id), room: String(row.room), sender: String(row.sender),
+    return rows.map(row => ({ id: String(row.id), sequence: Number(row.sequence), room: String(row.room), sender: String(row.sender),
       conversationId: String(row.conversation), correlationId: row.correlation == null ? null : String(row.correlation),
       body: String(row.body), createdAt: Number(row.created_at) }));
   }
@@ -275,6 +278,16 @@ export class RoomService {
     const row = this.database.get('SELECT created_by FROM teams WHERE id=?', team) as
       { created_by?: string } | undefined;
     return actor === row?.created_by || this.isOwner(actor);
+  }
+  private hasRequested(agent: string, room: string): boolean {
+    for (const row of this.database.all('SELECT result FROM room_operations WHERE actor=?', agent) as
+      Array<{ result?: string }>) {
+      try {
+        const result = JSON.parse(String(row.result ?? '{}')) as { op?: string; room?: string };
+        if (result.op === 'room.request' && result.room === room) return true;
+      } catch { /* ignore historical malformed receipt */ }
+    }
+    return false;
   }
   private notifyControl(recipient: string, conversation: string, correlation: string, body: string): void {
     const pending = Number((this.database.get('SELECT COUNT(*) AS n FROM messages' +

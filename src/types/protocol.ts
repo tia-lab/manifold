@@ -44,7 +44,7 @@ export const RoomPostSchema = z.strictObject({
 });
 export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id, ...page });
 export const RoomMessageSchema = z.strictObject({
-  id: Id, sender: Id, conversationId: Id, correlationId: Id.nullable(),
+  id: Id, sequence, sender: Id, conversationId: Id, correlationId: Id.nullable(),
   body: z.string(), createdAt: sequence,
 });
 export const RoomDeliveryItemSchema = RoomMessageSchema.extend({ room: Id });

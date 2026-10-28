@@ -247,3 +247,11 @@ and historical probes.
   granted; room.read after cursor undocumented; room.read missing the cursor it
   requires; and ROOM_NOT_GRANTED naming an absent grant notice. Full suite/check
   passed; the new reports remain open.
+
+- 2026-10-28 real-bug-only pass (implemented, deterministic): room reads now return
+  per-item `sequence` cursors and `next` uses the last returned sequence, so
+  pagination cannot skip/duplicate; `room.request` is idempotent for already
+  granted/requested access (returns the current access state instead of CONFLICT).
+  Tests cover 3-message pagination and request replay. Design-gap reports (claim
+  release, scale batching, task create binding, room.read throw style) were not
+  changed. Full suite/check passed (460 tests, 459 pass, 1 opt-in NATS skip).
