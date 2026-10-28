@@ -12,6 +12,9 @@ export interface FixtureOptions {
   agents?: string[];
   observer?: boolean;
   reservedAttempts?: number;
+  crew?: boolean;
+  maxAttempts?: number;
+  perOwnerQuota?: number;
   teams?: boolean;
 }
 
@@ -36,6 +39,12 @@ export function writeProject(root: string, options: FixtureOptions): string {
   ];
   const delivery = options.teams === false ? undefined : {
     templates: {
+      ...(options.crew ? { crew: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, maxCount: 3, profile: 'p' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 3 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
+      } } : {}),
       pipeline: {
         memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 1, profile: 'p' }],
         topology: { mode: 'sequential' },
@@ -44,11 +53,11 @@ export function writeProject(root: string, options: FixtureOptions): string {
       },
     },
     taskKinds: { implement: { template: 'pipeline' } },
-    caps: { maxTeams: 8, maxMembersPerTeam: 8, maxActiveAssignments: 16, maxTeamsPerOwner: 4,
+    caps: { maxTeams: 8, maxMembersPerTeam: 3, maxActiveAssignments: 16, maxTeamsPerOwner: options.perOwnerQuota ?? 4,
       maxClaimsPerAssignment: 4, meshMaxRounds: 3 },
     permissions: {
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] },
-        scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'] },
+        scale: { templates: options.crew ? ['pipeline', 'crew'] : ['pipeline'], scope: 'all' }, retireOwn: 'all' },
       worker: {},
     },
     launchProfiles: {
@@ -71,7 +80,7 @@ export function writeProject(root: string, options: FixtureOptions): string {
       ...agents.map((id, index) => ({ id, role: index === 0 ? 'lead' : 'worker', team: 'core' })),
       ...observer,
     ],
-    limits: { maxActiveAttempts: 20, reservedAttempts: options.reservedAttempts ?? 1 },
+    limits: { maxActiveAttempts: options.maxAttempts ?? 20, reservedAttempts: options.reservedAttempts ?? 1 },
     connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
     ...(delivery ? { teams: delivery } : {}),
   };

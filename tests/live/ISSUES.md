@@ -39,3 +39,36 @@ killed); the release/recovery path is.
   come from the runner and the agents' session logs.
 - Real model-vs-model coordination beyond T2 (one message + ACK); multi-assignment workflows are
   covered by the unit suite, not by these live tests.
+
+## L4 — P1: scale-remove of a launched member races its own session shutdown
+
+**Observed in test 09 (real workflow).** The lead composed two crews, scaled B up with
+`launch:true` (w4 launched), tried an over-cap add (refused), then removed w4. The removal
+returned `CONFLICT: Member release is in progress; wait for its lease.` and never completed:
+
+- `provisioned_panes`: w4 `release_state='planned'`, `release_lease_until` in the future,
+  `closed_at` null;
+- `attempts`: w4 ended at `…4922148` — **before** the record, because closing the pane fires the
+  member's own `session_shutdown` → `Store.release`;
+- `teams_history`: `created` ×2, `scale_add` ×1, **no `scale_remove`**;
+- `team_members`: w4 `left_at` null, so B still has 3 members.
+
+**Cause.** The record transaction re-plans the member's candidate set and compares it with the
+decision plan *including the attempt id*. When the closed session releases its own attempt first,
+the re-planned plan has no attempt → `CONFLICT`, the planned intent and its 60 s lease stay
+behind, and every retry inside the lease gets the "wait for its lease" message.
+
+**Impact.** A normal elastic scale-down can wedge for a minute and confuse the agent; the agent
+cannot tell whether the member was removed. This is the workflow the product is for.
+
+**Fix options (for review).**
+A. Record an attempt that ended *during* the close as expected: if the plan's attempt is now
+   ended and no *new* attempt exists for the agent, proceed and audit it as ended-by-session;
+   a rebound attempt (different id) still refuses.
+B. On a record refusal, clear the planned intent and lease (compensating), so a retry is not
+   blocked by a dead intent.
+C. State the lease expiry in the message (`retry after <time> or the lease is adopted`).
+
+**Retest.** Test 09 must complete the remove: `scale_remove` history, `left_at` set, pane closed,
+B size 2.
+
