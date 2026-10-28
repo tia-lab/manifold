@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "projectId": "live_activation_21f94751",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": {
+      "sendTo": [
+        {
+          "role": "worker",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "worker": {
+      "sendTo": [
+        {
+          "role": "lead",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "observer": {
+      "sendTo": []
+    }
+  },
+  "teamIds": [
+    "core"
+  ],
+  "agents": [
+    {
+      "id": "lead",
+      "role": "lead",
+      "team": "core"
+    },
+    {
+      "id": "worker1",
+      "role": "worker",
+      "team": "core"
+    }
+  ],
+  "limits": {
+    "maxActiveAttempts": 20,
+    "reservedAttempts": 1
+  },
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": {
+      "mode": "none"
+    }
+  }
+}

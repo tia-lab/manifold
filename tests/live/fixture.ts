@@ -1,0 +1,84 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+
+// Shared fixture for the live tests: a current-format project root (project.json inline),
+// the project-local extension shim (so a pane whose cwd is the test root loads Manifold),
+// session dirs and a logs dir. No Store open, no writes outside the test root.
+export const REPO = dirname(dirname(dirname(new URL(import.meta.url).pathname)));
+
+export interface FixtureOptions {
+  projectId: string;
+  agents?: string[];
+  observer?: boolean;
+  reservedAttempts?: number;
+  teams?: boolean;
+}
+
+const role = (sendTo: Array<{ role: string; scope: 'same-team' | 'project' }>) => ({ sendTo });
+
+export function writeProject(root: string, options: FixtureOptions): string {
+  const agents = options.agents ?? ['lead', 'worker1'];
+  const observer = options.observer ? [{ id: 'observer', role: 'observer', team: 'core' }] : [];
+  mkdirSync(join(root, '.pi/manifold/sessions'), { recursive: true });
+  mkdirSync(join(root, '.pi/manifold/state'), { recursive: true });
+  mkdirSync(join(root, 'logs'), { recursive: true });
+  mkdirSync(join(root, '.pi/extensions'), { recursive: true });
+  for (const agent of [...agents, ...observer.map(entry => entry.id)])
+    mkdirSync(join(root, '.pi/manifold/sessions', agent), { recursive: true });
+  // The extension entry point is the repo's shim, addressed relatively from this root.
+  const shim = join(root, '.pi/extensions/manifold.ts');
+  writeFileSync(shim, 'export { default } from ' +
+    JSON.stringify(relative(dirname(shim), join(REPO, 'src/extension.ts'))) + ';\n');
+  const workerRoutes = [
+    { role: 'lead', scope: 'same-team' as const },
+    ...(options.observer ? [{ role: 'observer', scope: 'project' as const }] : []),
+  ];
+  const delivery = options.teams === false ? undefined : {
+    templates: {
+      pipeline: {
+        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 1, profile: 'p' }],
+        topology: { mode: 'sequential' },
+        bounds: { minMembers: 2, maxMembers: 2, maxConcurrentAssignments: 2 },
+        acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'idle' },
+      },
+    },
+    taskKinds: { implement: { template: 'pipeline' } },
+    caps: { maxTeams: 8, maxMembersPerTeam: 8, maxActiveAssignments: 16, maxTeamsPerOwner: 4,
+      maxClaimsPerAssignment: 4, meshMaxRounds: 3 },
+    permissions: {
+      lead: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline'] },
+        scale: { templates: ['pipeline'], scope: 'all' }, retireOwn: 'all' },
+      worker: {},
+    },
+    launchProfiles: {
+      p: { kind: 'pi', executable: 'pi', model: 'deepseek/deepseek-flash', cwd: '.',
+        arguments: ['--thinking', 'low'], timeoutMs: 120_000 },
+    },
+  };
+  const project = {
+    format: 1,
+    projectId: options.projectId,
+    humanFacingRole: 'lead',
+    roles: {
+      lead: role([{ role: 'worker', scope: 'same-team' }, ...(options.observer
+        ? [{ role: 'observer', scope: 'project' as const }] : [])]),
+      worker: role(workerRoutes),
+      observer: role([]),
+    },
+    teamIds: ['core'],
+    agents: [
+      ...agents.map((id, index) => ({ id, role: index === 0 ? 'lead' : 'worker', team: 'core' })),
+      ...observer,
+    ],
+    limits: { maxActiveAttempts: 20, reservedAttempts: options.reservedAttempts ?? 1 },
+    connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
+    ...(delivery ? { teams: delivery } : {}),
+  };
+  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(project, null, 2) + '\n');
+  return options.projectId;
+}
+
+export function assertFresh(root: string): void {
+  if (existsSync(join(root, '.pi/manifold/state/manifold.sqlite')))
+    throw new Error('Refusing a reused root: ' + root + ' already has a state database.');
+}

@@ -15,3 +15,8 @@ coverage/
 *.tsbuildinfo
 .dev
 .env
+
+# live test runtime
+tests/live/**/root/
+tests/live/**/verified.json
+tests/live/**/observations.jsonl
