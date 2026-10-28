@@ -117,7 +117,7 @@ W=""
 for i in $(seq 1 120); do
   sleep 1
   W=$(herdr agent list 2>&1 | python3 -c "import json,sys; a=[x['pane_id'] for x in json.load(sys.stdin)['result']['agents'] if x['workspace_id']=='$WS' and 'worker1' in str(x.get('name'))]; print(a[0] if a else '')")
-  if [ -n "$W" ] && herdr agent read "$W" 2>/dev/null | grep -q '"accepted":true,"op":"ack"'; then break; fi
+  if [ -n "$W" ] && herdr agent read "$W" 2>/dev/null | grep -q 'Fabric ACK'; then break; fi
 done
 sleep 8
 [ -n "$W" ] && herdr agent read "$W" > "$R3/logs/worker-teams.txt" 2>&1
