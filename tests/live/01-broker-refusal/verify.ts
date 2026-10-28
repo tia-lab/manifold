@@ -12,7 +12,8 @@ const record = (criterion: string, pass: boolean, evidence: string) => results.p
 record('state database exists (activation created it)', existsSync(state), state);
 let attempts = -1, teams = -1;
 if (existsSync(state)) {
-  const db = new DatabaseSync(state, {});  // SELECT-only; read-only handles miss live WAL frames
+  const db = new DatabaseSync(state, {});
+  db.exec('PRAGMA query_only=ON');
   try {
     attempts = Number((db.prepare('SELECT COUNT(*) AS n FROM attempts').get() as { n: number }).n);
     teams = Number((db.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n);

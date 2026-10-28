@@ -7,7 +7,8 @@ const results: Array<{ criterion: string; pass: boolean; evidence: string }> = [
 const record = (criterion: string, pass: boolean, evidence: string) => results.push({ criterion, pass, evidence });
 const read = (path: string) => existsSync(path) ? readFileSync(path, 'utf8') : '';
 const attemptsOf = (root: string, agent: string): number => {
-  const db = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), {});  // SELECT-only; read-only handles miss live WAL frames
+  const db = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), {});
+  db.exec('PRAGMA query_only=ON');
   try {
     return Number((db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE agent=? AND ended_at IS NULL')
       .get(agent) as { n: number }).n);

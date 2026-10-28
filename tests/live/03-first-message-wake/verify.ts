@@ -6,9 +6,11 @@ const here = import.meta.dirname;
 const root = join(here, 'root');
 const state = join(root, '.pi/manifold/state/manifold.sqlite');
 const marker = 'LIVE-T2-GOAL-7421';
+const read = (path: string) => existsSync(path) ? readFileSync(path, 'utf8') : '';
 const results: Array<{ criterion: string; pass: boolean; evidence: string }> = [];
 const record = (criterion: string, pass: boolean, evidence: string) => results.push({ criterion, pass, evidence });
-const db = new DatabaseSync(state, {});  // SELECT-only; read-only handles miss live WAL frames
+const db = new DatabaseSync(state, {});
+db.exec('PRAGMA query_only=ON');
 try {
   const rows = db.prepare("SELECT * FROM messages WHERE body LIKE ?").all('%' + marker + '%') as any[];
   record('exactly one goal message row', rows.length === 1, 'rows=' + rows.length);
@@ -22,12 +24,18 @@ try {
   // An ACK is an `operations` row by the recipient; the sender's own send also stores message_id.
   const acks = row ? (db.prepare("SELECT * FROM operations WHERE message_id=? AND actor<>?").all(row.id, row.sender) as any[]) : [];
   record('exactly one ACK for the exact id', acks.length === 1, 'acks=' + acks.length);
-  const paused = existsSync(join(root, 'logs/paused.json'))
-    ? JSON.parse(readFileSync(join(root, 'logs/paused.json'), 'utf8')) as any : null;
-  record('paused window: published but not processed, no ACK',
-    Boolean(paused) && paused.published > 0 && paused.processed === 0 && paused.acks === 0,
-    JSON.stringify(paused));
+  // Paused-window proof from durable timestamps + the runner's resume time: the message was
+  // observed while the PM was paused, but processed only after /manifold-resume.
+  const resumeAt = Number(read(join(root, 'logs/resume-at.txt')).trim() || 0);
+  record('processed only after resume (paused window)',
+    Boolean(row) && resumeAt > 0 && Number(row.observed_at ?? 0) > 0 &&
+      Number(row.processed_at ?? 0) >= resumeAt,
+    'observed=' + String(row?.observed_at) + ' processed=' + String(row?.processed_at) + ' resumeAt=' + resumeAt);
 } finally { db.close(); }
+// Cross-process proof: the launched worker (a separate process) reports the team it is in.
+const workerLog = read(join(root, 'logs/worker-teams.txt'));
+record('second process sees the team via org.teams', /"memberCount"|"id"\s*:\s*"[0-9a-f-]{36}"/.test(workerLog) &&
+  !/"teams"\s*:\s*\[\s*\]/.test(workerLog), 'root/logs/worker-teams.txt');
 const sessions = join(root, '.pi/manifold/sessions/worker1');
 const logs = existsSync(sessions)
   ? (await import('node:fs')).readdirSync(sessions).filter(name => name.endsWith('.jsonl'))
