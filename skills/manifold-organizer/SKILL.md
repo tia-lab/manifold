@@ -52,6 +52,24 @@ mesh only with a converger and bounded rounds, hub when one aggregator is the on
 decision owner, and relay when correlation chaining is required. Mixed phases exist
 for genuinely different phases, not for decoration.
 
+## Elasticity playbook (compose vs scale)
+
+- Grow from the declared pool, never by minting identities. Compose when the work needs a
+  different team shape or a separate accountable unit; scale when the same team must carry more
+  of the same work.
+- Read capacity before growing: `whoami.capacity` (seats committed/max, per-owner teams,
+  unreconciled launches) and the blueprint caps. A `LIMIT` is capacity, not a transient error:
+  shrink, retire or ask the team's accountable member; never retry it unchanged.
+- `launch:true` seats only unbound members. A member with a live session is not reused by a
+  launch; for a second launched team use a different slot identity or `launch:false`.
+- When a template's slots are full, compose another team instead of forcing an `add`; an
+  over-cap add is refused, not queued.
+- Shrink only when the work is terminal: fail or cancel open assignments first, then
+  `team.scale remove`; the pane closes and the attempt is released. Drain before retire; retire
+  needs zero active assignments; archive frees the name.
+- Verify each step from durable state (`org.teams`, `org.assignments`, history), not from a
+  launch notice or a timeout.
+
 ## Safe lifecycle
 
 Drain before retire. Retire only with zero active assignments. Release claims at a
