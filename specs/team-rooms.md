@@ -143,6 +143,29 @@ or lead responsible for an elastic team can choose what that team needs.
   team member. Peer messages never grant owner access.
 - No peer-created rooms; a room is a property of its team.
 
+### Multiple memberships
+
+Rooms are many-to-many with agents through **two distinct relations**:
+
+- **Active member** — derived from `team_members`. An agent may be active in
+  several teams, therefore in several rooms (PMs, lead, cross-cutting roles).
+  There is no separate `room_members` table, so membership cannot drift from the
+  team lifecycle.
+- **Reader** — `room_readers` is explicit, read-only, and may cover several rooms.
+
+Rules:
+
+- one room per team (`rooms.team UNIQUE`); an agent cannot have two rooms for the
+  same team;
+- `room.post` is allowed only where the caller is an **active member**;
+- read/ACK is checked per room; there is no implicit broadcast or "current room";
+- direct memberships are bounded by the existing team caps (`maxTeams`,
+  `maxMembersPerTeam`, `maxTeamsPerOwner`), not a separate room cap;
+- reader grants are explicit and capped; add `caps.maxReadRoomsPerAgent`
+  (recommended default 8) in slice 3;
+- `whoami` lists all room memberships and read grants; attention aggregates across
+  rooms but still emits one notice per member.
+
 ### Protocol
 
 New operations (one tool, namespaced):
@@ -289,3 +312,5 @@ The future Messages tab gains a room list:
    only teams where the owner is a member.
 5. **Enable later**: allow `team.room` on optional teams in slice 3 or defer.
 6. **Retention**: separate `maxStoredRoomMessages` (recommended) vs share the DM cap.
+7. **Reader cap**: `caps.maxReadRoomsPerAgent` (recommended 8) for explicit
+   read-only grants; direct memberships remain bounded by team caps.
