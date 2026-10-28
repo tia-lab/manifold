@@ -72,7 +72,10 @@ export default function manifold(pi: ExtensionAPI,
       'Use stable request IDs for manifold mutations. ACK only after processing; do not poll model turns.',
       'Before phase mutations read org.assignments: copy the exact id and follow nextAction. wait means await the counterparty; none means finished, do nothing. Never guess IDs or finalize as assignee.',
       'Organization mutations require the owner blueprint, team membership and the exact assignment phase; reads never mutate.',
-      'Use feature.plan/dispatch for planning and team.launch for proposed intents; only owner-approved blueprint launch profiles may start a Herdr agent, and uncertain launches require owner reconciliation.'],
+      'Use feature.plan/dispatch for planning and team.launch for proposed intents; only owner-approved blueprint launch profiles may start a Herdr agent, and uncertain launches require owner reconciliation.',
+      'Call the manifold tool directly with one op per call; never read source or grep the repository to learn its schema. The skill is the contract.',
+      'Copy IDs (team/task/assignment/intent/messageId) from results; choose a stable conversationId for a new thread; never pass a placeholder like <task id>.',
+      'On INVALID_REQUEST fix the named field and retry the SAME requestId; never retry DENIED, LIMIT, STALE_POLICY or STALE_ATTEMPT — report instead.'],
     parameters: toolParameters as TSchema,
     async execute(_id, input, _signal, _onUpdate, ctx) {
       try {

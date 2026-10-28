@@ -30,6 +30,13 @@ export function writeProject(root: string, options: FixtureOptions): string {
   mkdirSync(join(root, '.pi/manifold/state'), { recursive: true });
   mkdirSync(join(root, 'logs'), { recursive: true });
   mkdirSync(join(root, '.pi/extensions'), { recursive: true });
+  // The panes must actually have the skill: Pi discovers project skills from <cwd>/.pi/skills.
+  mkdirSync(join(root, '.pi/skills'), { recursive: true });
+  for (const skill of ['manifold', 'manifold-organizer']) {
+    const link = join(root, '.pi/skills', skill);
+    rmSync(link, { recursive: true, force: true });
+    symlinkSync(join(REPO, 'skills', skill), link, 'dir');
+  }
   for (const agent of [...agents, ...observer.map(entry => entry.id)])
     mkdirSync(join(root, '.pi/manifold/sessions', agent), { recursive: true });
   // The extension entry point is the repo's shim, addressed relatively from this root.
