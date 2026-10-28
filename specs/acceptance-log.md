@@ -201,3 +201,12 @@ and historical probes.
   `assign` cap errors name blocking assignment ids; `org.phases` without
   `assignment` fails with a clear read-contract error before send-schema fallback.
   Regression tests updated. Full suite/check passed. Live rerun pending.
+
+- 2026-10-28 final post-fix full-power rerun (executed, PASS 40/40, 427s): both
+  six-member teams, completed reviews, room design/review traffic, 8 grant notices
+  and seed tests/build passed. The agents still filed six new friction issues:
+  `org.teams[].room` is an object rather than a room id; project-assignment docs
+  overstate the permission gate; feature id lifecycle is undocumented; `task.create`
+  and PM project reads need clarity; observer room access has no request/pending path;
+  unknown-field validation text is generic. These are separate open reports, not
+  failures of the three fixed root causes.
