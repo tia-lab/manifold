@@ -15,8 +15,11 @@ Run: 2026-10-28 · HEAD 9d4fac1 · workspace w9 · broker 127.0.0.1:4222
 | 07 actionable-denials | **PASS 3/3** | compose/assign/retire name the governing field |
 | 08 crash-release-recovery | **PASS 2/2** | release ends liveness; fail + relaunch + reassign works |
 | 09 elastic-workflow | **PASS 7/7** | two crews from one pool, launch on scale-add, cap `LIMIT`, remove succeeds (after the L4 fix) |
-| 10 quota-pool | **PASS 5/5** | delegate quota `2/2`, seat ceiling `LIMIT`, no team on refusal |
-| 11 topology | **PASS 2/2** | converger finalizes; a non-converger member is denied |
+| 10 quota-pool | **PASS 5/5 (live)** | PM pane: quota `2/2`; lead pane: ceiling `3 seats`; no team on refusal |
+| 11 topology | PASS 2/2 **scripted** — live run pending | converger finalizes; a non-converger member is denied |
+
+Labels: 01–03, 09, 10 are **live** (real panes). 04–08 are **scripted** (real Store, no panes);
+11 is scripted until its live run lands.
 
 04–08 run as scripted agents on real Stores (`tests/live/semantics.ts`, seconds). 01–03 use real
 panes. The pane-level kill variant of 08 is not re-run (it needs a live session deliberately
@@ -74,4 +77,23 @@ C. State the lease expiry in the message (`retry after <time> or the lease is ad
 
 **Retest.** Test 09 must complete the remove: `scale_remove` history, `left_at` set, pane closed,
 B size 2.
+
+
+## L5 — a delegate cannot launch a second crew whose lead slot is the owner role
+
+**Observed (live 10a).** A PM composing a second launched crew got
+`LIMIT: No available agent fills template role lead.` The only `lead`-role agent was already a
+live launched member of the first crew, so it was excluded from allocation. Declaring a second
+`lead`-role agent is (correctly) refused by the one-owner-channel rule:
+`INVALID_REQUEST: More than one human-facing agent.`
+
+**Assessment.** The limitation is real but the *fixture* was wrong: the shipped profile gives
+team leads their own role (`pm`, `architect`, …), never the human-facing `lead`. The live test
+now mirrors that (`delegateLead`) and passes. The **usability gap** remains: the LIMIT message
+does not say the candidate is live/owner-channel, and does not suggest reusing the team or
+another lead role. An agent will retry the same compose.
+
+**Improvement.** Enrich that LIMIT with the reason ("<agent> is a live member of <team>; reuse the
+team or add a role that can fill <role>") and keep the fixture/profile rule explicit in the
+skills.
 

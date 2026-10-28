@@ -17,6 +17,7 @@ export interface FixtureOptions {
   perOwnerQuota?: number;
   pm?: boolean;
   hub?: boolean;
+  delegateLead?: boolean;
   teams?: boolean;
 }
 
@@ -48,7 +49,10 @@ export function writeProject(root: string, options: FixtureOptions): string {
         acceptedTaskKinds: ['hub'], retirePolicy: { mode: 'idle' },
       } } : {}),
       ...(options.crew ? { crew: {
-        memberSlots: [{ role: 'lead', count: 1, profile: 'p' }, { role: 'worker', count: 2, maxCount: 3, profile: 'p' }],
+        // A delegate-led crew uses its own team-lead role (like the shipped pm profile), never
+        // the human-facing 'lead' role: there is exactly one owner-channel agent per project.
+        memberSlots: [{ role: options.delegateLead ? 'pm' : 'lead', count: 1, profile: 'p' },
+          { role: 'worker', count: 2, maxCount: 3, profile: 'p' }],
         topology: { mode: 'sequential' },
         bounds: { minMembers: 2, maxMembers: 3, maxConcurrentAssignments: 3 },
         acceptedTaskKinds: ['crew'], retirePolicy: { mode: 'idle' },
@@ -90,7 +94,9 @@ export function writeProject(root: string, options: FixtureOptions): string {
     },
     teamIds: ['core'],
     agents: [
-      ...agents.map((id, index) => ({ id, role: index === 0 ? 'lead' : 'worker', team: 'core' })),
+      // Any id starting with 'lead' gets the lead role, so a delegate can staff more than one
+      // crew with a distinct converger each.
+      ...agents.map(id => ({ id, role: id.startsWith('lead') ? 'lead' : 'worker', team: 'core' })),
       ...observer,
       ...(options.pm ? [{ id: 'pm', role: 'pm', team: 'core' }] : []),
     ],
