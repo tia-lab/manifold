@@ -1,10 +1,26 @@
 .pi/fabric
+.pi/npm/
 node_modules/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
 .pi/manifold/state/
 .pi/manifold/experiments/
+.pi/manifold/sessions/
+.pi/manifold/cache/
+.pi/manifold/journal.json
+.pi/manifold/operator.lock
+.pi/manifold/operator.lock.stale.*
 coverage/
 *.tsbuildinfo
 .dev
+.env
+
+# live test runtime
+tests/live/**/root/
+tests/live/**/verified.json
+tests/live/**/observations.jsonl
+
+tests/live/**/root
+tests/live/**/root-unreachable
+tests/live/**/unreachable

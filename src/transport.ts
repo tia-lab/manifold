@@ -8,7 +8,8 @@ import { ManifoldError, requireThat } from './errors.ts';
 
 export function connectionOptions(profile: ConnectionProfile, serverOverride?: string): NodeConnectionOptions {
   const value = serverOverride ?? process.env[profile.serversEnv];
-  requireThat(value && value.length <= 32768, 'TRANSPORT_DEGRADED', 'Host server reference is missing/invalid.');
+  requireThat(value && value.length <= 32768, 'TRANSPORT_DEGRADED',
+    'Host server reference ' + profile.serversEnv + ' is missing/invalid.');
   const servers = value.split(',').map(s => s.trim());
   requireThat(servers.length <= 8 && servers.every(s => {
     try {
@@ -30,6 +31,29 @@ export function connectionOptions(profile: ConnectionProfile, serverOverride?: s
   return options;
 }
 
+// Connect before any binding is written, so a missing or unreachable broker cannot leave
+// an attempt behind. Subscription waits for the binding (the inbox topic names the agent).
+export async function openTransport(profile: ConnectionProfile, serverOverride: string | undefined,
+  timeoutMs = 2000): Promise<NatsConnection> {
+  const options = connectionOptions(profile, serverOverride);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      connect(options),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ManifoldError('TRANSPORT_DEGRADED',
+          'NATS broker unreachable at the configured endpoints within ' + timeoutMs + ' ms.')), timeoutMs);
+      }),
+    ]);
+  } catch (error) {
+    // A refused connection is the same operator problem as a timeout; never surface a raw
+    // driver error from activation, and never echo endpoint credentials into the message.
+    if (error instanceof ManifoldError) throw error;
+    throw new ManifoldError('TRANSPORT_DEGRADED',
+      'NATS broker unreachable at the configured endpoints: ' + String((error as Error)?.message ?? error));
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 export class NotificationPump {
   state: TransportState = 'pending';
   private connection?: NatsConnection;
@@ -44,9 +68,51 @@ export class NotificationPump {
   private onInbox: (revision: number) => void;
   private servers?: string;
   private onStatus: () => void;
-  constructor(store: Store, binding: Binding, onInbox: (revision: number) => void = () => {}, servers?: string, onStatus: () => void = () => {}) {
+  private subscribed = false;
+  constructor(store: Store, binding: Binding, onInbox: (revision: number) => void = () => {}, servers?: string,
+    onStatus: () => void = () => {}, existing?: NatsConnection) {
     this.store = store; this.binding = binding; this.onInbox = onInbox; this.servers = servers;
     this.onStatus = onStatus;
+    if (existing && !existing.isClosed()) this.connection = existing;
+  }
+  // Idempotent: connects if needed, then subscribes once. A subscribe failure must not leave
+  // a connection that later looks healthy while the inbox is dead.
+  private async ensureConnection(): Promise<void> {
+    if (!this.connection || this.connection.isClosed()) {
+      const options = connectionOptions(this.store.policy.connection, this.servers);
+      options.reconnectDelayHandler = () => Math.min(30000, 1000 * 2 ** Math.min(this.failures++, 5) + Math.random() * 250);
+      const connection = await connect(options);
+      if (this.stopping) { await connection.close(); throw new ManifoldError('TRANSPORT_DEGRADED', 'Pump stopped during connect.'); }
+      this.connection = connection;
+    }
+    if (this.subscribed) return;
+    const connection = this.connection;
+    try {
+      connection.subscribe(`manifold.v1.${this.store.policy.projectId}.${this.binding.agentId}.inbox`, {
+        callback: () => {
+          // Payloads are untrusted hints only. Coalesce at most one early pump per second.
+          if (!this.hintQueued) { this.hintQueued = true; this.tick(); }
+        },
+      });
+      this.subscribed = true; this.failures = 0;
+    } catch (error) {
+      this.subscribed = false; this.connection = undefined;
+      await connection.close();
+      throw new ManifoldError('TRANSPORT_DEGRADED',
+        'Inbox subscription failed: ' + String((error as Error)?.message ?? error));
+    }
+  }
+  // Activation awaits this: at least one successful connect (and subscription) before the
+  // project is considered active. A later drop may still degrade a running project.
+  async connectOnce(timeoutMs = 2000): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([this.ensureConnection(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ManifoldError('TRANSPORT_DEGRADED',
+          'Initial connect timed out after ' + timeoutMs + ' ms.')), timeoutMs);
+      })]);
+      this.state = 'connected'; this.reportStatus();
+    } finally { if (timer) clearTimeout(timer); }
   }
   start(): void {
     requireThat(!this.timer && !this.stopping, 'CONFLICT', 'Pump cannot be started twice or after shutdown.');
@@ -63,20 +129,10 @@ export class NotificationPump {
   }
   private async run(): Promise<void> {
     this.onInbox(this.store.observe(this.binding));
-    if (!this.connection || this.connection.isClosed()) {
+    if (!this.connection || this.connection.isClosed() || !this.subscribed) {
       if (Date.now() < this.nextConnect) return;
       try {
-        const options = connectionOptions(this.store.policy.connection, this.servers);
-        options.reconnectDelayHandler = () => Math.min(30000, 1000 * 2 ** Math.min(this.failures++, 5) + Math.random() * 250);
-        const connection = await connect(options);
-        if (this.stopping) { await connection.close(); return; }
-        this.connection = connection; this.failures = 0;
-        connection.subscribe(`manifold.v1.${this.store.policy.projectId}.${this.binding.agentId}.inbox`, {
-          callback: () => {
-            // Payloads are untrusted hints only. Coalesce at most one early pump per second.
-            if (!this.hintQueued) { this.hintQueued = true; this.tick(); }
-          },
-        });
+        await this.ensureConnection();
       } catch {
         this.state = 'degraded';
         this.nextConnect = Date.now() + Math.min(30000, 1000 * 2 ** Math.min(this.failures++, 5) + Math.random() * 250);
@@ -85,6 +141,7 @@ export class NotificationPump {
     }
     if (this.stopping) return;
     const connection = this.connection;
+    if (!connection) return;
     const pending = this.store.outbox(this.binding);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -107,6 +164,7 @@ export class NotificationPump {
     this.stopping = true;
     if (this.timer) { clearInterval(this.timer); this.timer = undefined; }
     await this.connection?.close();
+    this.connection = undefined; this.subscribed = false;
     await this.flight;
     this.state = 'stopped';
     this.reportStatus();

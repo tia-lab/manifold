@@ -32,11 +32,15 @@ All visible sessions remain inspectable by the owner; this is not a confidential
 
 ## P3. Project organization and hierarchy
 
-The tracked `.pi/manifold/manifest.json` defines a versioned project organization:
+The tracked `.pi/manifold/config.json` defines the project organization. It is
+either an inline compact profile with `projectId`, or a catalog of named profiles
+(clone storage in `.pi/manifold/profiles/`) with the project ID at the top level:
 
 - Stable project ID and canonical-root/document locations.
 - Role names and responsibility descriptions; one designated human-facing role.
-- Team definitions and allowed role composition.
+- Optional top-level `teams`: omitting it keeps team management off and denies
+  organization mutations; including it enables templates, topologies, task kinds,
+  caps, permissions, launch profiles and deadlines.
 - Reporting-parent rules and which roles may create logical agents/teams.
 - Directed `sendTo` and `assignTo` role permissions, with allowed team scope.
 - Skill/document references and role-level resource boundaries.

@@ -13,21 +13,29 @@ Pi 0.86.1/Node 24.9.0/SQLite 3.50.4: isolated bundled-jiti transaction/constrain
 probe passed, experimental warning retained. This is not live Pi/NATS acceptance.
 
 Import/factory registration opens no state/network. `--manifold-agent <Id>` enables
-a trusted project's `.pi/manifold/manifest.json` on session_start. No flag means
+a trusted project's `.pi/manifold/config.json` on session_start. No flag means
 inactive. Idempotent shutdown closes only owned timer/client/binding. No models,
 panes or brokers are launched. Crash bindings stay blocked until a trusted operator
 reconciles the exact old attempt; no timeout/heartbeat grants takeover.
-An optional host-only `--manifold-root <path>` selects the canonical manifest owner
+An optional host-only `--manifold-root <path>` selects the canonical project owner
 without changing Pi's cwd. Peer/tool input cannot select or change it. Operator
 approval covers that selected project, not arbitrary peer-suggested directories.
 
-Strict version-1 manifest (communication subset, not the full future manifest):
-- `version:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).
+`.pi/manifold/config.json` is the only runtime configuration entry. It is either
+an inline compact profile with `projectId`, or a strict catalog
+`{format:1,projectId,active,profiles}` whose active profile supplies the compact
+fields. Absent config.json fails closed; no other file is read as a fallback. See [USAGE.md](../USAGE.md) for examples.
+
+Inline compact fields (catalog profiles use the same fields without `projectId`):
+- `format:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).
 - `roles`: 1..64 Id keys, values `{sendTo:[]}` (default deny, <=64 routes); each
   route is `{role:Id,scope:"same-team"|"project"}`.
-- `teams`: 1..64 distinct Ids. `agents`: 1..256 distinct
-  `{id:Id,role:Id,team:Id,parentId?:Id}`; references resolve, cycles reject.
-- `maxActiveAttempts`: integer 1..64, default 8. No logical creation operation.
+- `teamIds`: 1..64 distinct Ids (the declared team catalog). `agents`: 1..256
+  distinct `{id:Id,role:Id,team:Id,parentId?:Id}`; references resolve, cycles reject.
+- `teams`: optional compact team object (`templates`, optional `taskKinds`, `caps`,
+  `permissions`, `launchProfiles`, `deadlines`). Omitting it means communication
+  only and denies every organization mutation; presence enables team management.
+- `maxActiveAttempts`: integer 1..256, default 8. No logical creation operation.
 - `connection`: `{serversEnv:EnvName,auth:...}` with exactly
   `{mode:"none"}`, `{mode:"token",tokenEnv:EnvName}` or
   `{mode:"creds",fileEnv:EnvName}`. Only environment names are tracked.
@@ -115,12 +123,14 @@ errors, shutdown prevents resurrection.
 The background pump passes only SQLite's pending-inbox revision to the Pi adapter.
 Idle sessions receive one trusted metadata-only custom follow-up with triggerTurn.
 Peer bodies are fetched through the tool, never injected as owner input. Busy
-sessions defer the follow-up until agent_settled, allowing cancellation to suppress
-it before another turn starts. Repeats/reconnects at the same revision cause no
-new turns; unacknowledged old mail cannot create a polling inference loop.
-Escape/Ctrl-C, aborted runs and `/manifold-pause` suppress attention until explicit
-`/manifold-resume` or fresh activation. Failed attention pauses instead of spinning.
-Shutdown/switch stops old callbacks before resource cleanup/rebind.
+sessions defer the follow-up until agent_settled. An aborted turn does not mark an
+undelivered revision announced: pending mail may notify at settle, and a failed
+notice is retried. Repeats/reconnects at the same revision cause no new turns;
+unacknowledged old mail cannot create a polling inference loop. Only the explicit
+`/manifold pause` command sets operator pause; `/manifold resume` explicitly resumes
+and replays. A notice-failure retry is a distinct bounded state, not operator pause.
+Shutdown/switch stops old
+callbacks before resource cleanup/rebind.
 
 SQLite: WAL, foreign keys, FULL sync, 5-second busy timeout, cached statements and
 database ordering. Synchronous contention may block the event loop up to 5 seconds;

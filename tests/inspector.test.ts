@@ -11,7 +11,7 @@ import { fixture, send } from './helpers.ts';
 
 test('peer views derive directed permissions and registration, not remote connectivity', t => {
   const f = fixture(t);
-  f.manifest.teams.push('other');
+  f.manifest.teamIds.push('other');
   f.manifest.roles.owner.sendTo = [{ role: 'worker', scope: 'same-team' }];
   f.manifest.roles.worker.sendTo = [];
   f.manifest.agents.push({ id: 'foreign', role: 'worker', team: 'other' }); f.save();

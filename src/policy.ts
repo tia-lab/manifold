@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { ManifestSchema } from './types/policy.ts';
 import type { Agent, Manifest } from './types/policy.ts';
-import { ManifoldError, requireThat } from './errors.ts';
+import { requireThat } from './errors.ts';
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -15,6 +15,9 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 export const digest = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
+// Reserved non-agent sender used for system control traffic. Policies may not
+// declare it as an agent or role id.
+export const CONTROL_SENDER = 'control';
 
 export function safePath(root: string, path: string): string {
   const target = resolve(root, path);
@@ -36,15 +39,24 @@ export function safePath(root: string, path: string): string {
 }
 export function validatePolicy(input: unknown): Manifest {
   const policy = ManifestSchema.parse(input);
+  requireThat(!Object.hasOwn(policy.roles, CONTROL_SENDER), 'INVALID_REQUEST',
+    'Reserved control identity cannot be declared as a role.');
+  for (const agent of policy.agents)
+    requireThat(agent.id !== CONTROL_SENDER, 'INVALID_REQUEST',
+      'Reserved control identity cannot be declared as an agent.');
   const agents = new Map(policy.agents.map(a => [a.id, a]));
-  requireThat(agents.size === policy.agents.length && new Set(policy.teams).size === policy.teams.length,
+  requireThat(agents.size === policy.agents.length && new Set(policy.teamIds).size === policy.teamIds.length,
     'INVALID_REQUEST', 'Duplicate agent or team IDs.');
   requireThat(Object.hasOwn(policy.roles, policy.humanFacingRole), 'INVALID_REQUEST', 'Unknown human-facing role.');
+  // One owner channel. The role is configurable; the number of agents holding it is not,
+  // otherwise two identities could both pass isOwner() and act as the owner.
+  requireThat(policy.agents.filter(agent => agent.role === policy.humanFacingRole).length <= 1,
+    'INVALID_REQUEST', 'More than one human-facing agent.');
   for (const role of Object.values(policy.roles)) for (const route of role.sendTo) {
     requireThat(Object.hasOwn(policy.roles, route.role), 'INVALID_REQUEST', 'Unresolved route role.');
   }
   for (const agent of policy.agents) {
-    requireThat(Object.hasOwn(policy.roles, agent.role) && policy.teams.includes(agent.team),
+    requireThat(Object.hasOwn(policy.roles, agent.role) && policy.teamIds.includes(agent.team),
       'INVALID_REQUEST', 'Unresolved agent role/team.');
     const seen = new Set<string>([agent.id]);
     let parent = agent.parentId;
@@ -55,15 +67,6 @@ export function validatePolicy(input: unknown): Manifest {
     }
   }
   return policy;
-}
-export function loadPolicy(root: string): Manifest {
-  const file = safePath(root, '.pi/manifold/manifest.json');
-  requireThat(lstatSync(file).isFile() && lstatSync(file).size <= 131072, 'INVALID_REQUEST', 'Manifest must be a regular file of at most 128 KiB.');
-  try { return validatePolicy(JSON.parse(readFileSync(file, 'utf8'))); }
-  catch (error) {
-    if (error instanceof ManifoldError) throw error;
-    throw new ManifoldError('INVALID_REQUEST', 'Invalid project manifest.');
-  }
 }
 export function projectRoot(path: string): string { return realpathSync(path); }
 export function findAgent(policy: Manifest, id: string): Agent {

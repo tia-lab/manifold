@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "projectId": "comm-only",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": { "sendTo": [{ "role": "worker", "scope": "project" }] },
+    "worker": { "sendTo": [{ "role": "lead", "scope": "project" }] }
+  },
+  "teamIds": ["main"],
+  "agents": [
+    { "id": "lead", "role": "lead", "team": "main" },
+    { "id": "worker-a", "role": "worker", "team": "main", "parentId": "lead" },
+    { "id": "worker-b", "role": "worker", "team": "main", "parentId": "lead" }
+  ],
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
+  "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } }
+}

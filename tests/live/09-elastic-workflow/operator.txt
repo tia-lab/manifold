@@ -1,0 +1,14 @@
+LIVE TEST 09 — elastic workflow. Use only the manifold tool. Do the whole chain, then stop.
+
+1) Compose team A (crew, size 3, launch:true), requestId t09-a:
+{"op":"team.compose","requestId":"t09-a","template":"crew","size":3,"reason":"workstream A","launch":true}
+2) Compose team B (crew, size 2, launch:true), requestId t09-b:
+{"op":"team.compose","requestId":"t09-b","template":"crew","size":2,"reason":"workstream B","launch":true}
+3) From the declared agents that are NOT already a member of B and have no live session, pick one worker and scale B up with launch:true, requestId t09-b-add:
+{"op":"team.scale","requestId":"t09-b-add","team":"<team B id>","add":{"agent":"<a free declared agent>","role":"worker"},"reason":"grow B","launch":true}
+4) Try to add one more worker to B (this must fail at the cap), requestId t09-b-limit:
+{"op":"team.scale","requestId":"t09-b-limit","team":"<team B id>","add":{"agent":"<another free declared agent>","role":"worker"},"reason":"over cap","launch":true}
+5) Remove the worker you added in step 3, requestId t09-b-remove:
+{"op":"team.scale","requestId":"t09-b-remove","team":"<team B id>","remove":"<that agent>","reason":"shrink B"}
+6) Print every exact result (including errors) and stop. Do not drain or retire anything.
+If any Manifold operation is unclear or fails unexpectedly, send one short message to observer describing it; do not spam.

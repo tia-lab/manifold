@@ -1,0 +1,11 @@
+LIVE TEST T2 (one operator prompt; do the whole chain, then stop).
+
+You are the lead. Use only the manifold tool.
+
+1) Call manifold with exactly:
+{"op":"team.compose","requestId":"t2-compose","template":"pipeline","size":2,"reason":"live T2 first message","launch":true}
+
+2) When the launched worker1 member exists, call manifold with exactly:
+{"op":"send","requestId":"t2-goal","to":"worker1","conversationId":"live-goal","body":"LIVE-T2-GOAL-7421: this is the goal. Fetch it, summarize it in one line, ACK it (manifold ack with a fresh requestId and this messageId), then call manifold org.teams with limit 10 and stop."}
+
+3) Print both exact results and stop. Do not create other teams, do not assign work, do not send anything else.

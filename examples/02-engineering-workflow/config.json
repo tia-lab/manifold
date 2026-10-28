@@ -1,0 +1,189 @@
+{
+  "format": 1,
+  "projectId": "eng-workflow",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": {
+      "sendTo": [
+        {
+          "role": "engineer",
+          "scope": "same-team"
+        },
+        {
+          "role": "reviewer",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "engineer": {
+      "sendTo": [
+        {
+          "role": "lead",
+          "scope": "same-team"
+        },
+        {
+          "role": "engineer",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "reviewer": {
+      "sendTo": [
+        {
+          "role": "lead",
+          "scope": "same-team"
+        },
+        {
+          "role": "engineer",
+          "scope": "same-team"
+        }
+      ]
+    }
+  },
+  "teamIds": [
+    "squad"
+  ],
+  "agents": [
+    {
+      "id": "lead",
+      "role": "lead",
+      "team": "squad"
+    },
+    {
+      "id": "eng-1",
+      "role": "engineer",
+      "team": "squad",
+      "parentId": "lead"
+    },
+    {
+      "id": "eng-2",
+      "role": "engineer",
+      "team": "squad",
+      "parentId": "lead"
+    },
+    {
+      "id": "rev-1",
+      "role": "reviewer",
+      "team": "squad",
+      "parentId": "lead"
+    }
+  ],
+  "limits": {
+    "maxActiveAttempts": 8,
+    "reservedAttempts": 1
+  },
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": {
+      "mode": "none"
+    }
+  },
+  "teams": {
+    "templates": {
+      "squad": {
+        "memberSlots": [
+          {
+            "role": "lead",
+            "count": 1
+          },
+          {
+            "role": "engineer",
+            "count": 2
+          },
+          {
+            "role": "reviewer",
+            "count": 1
+          }
+        ],
+        "topology": {
+          "mode": "hub",
+          "convergerRole": "lead"
+        },
+        "bounds": {
+          "minMembers": 4,
+          "maxMembers": 8,
+          "maxConcurrentAssignments": 3
+        },
+        "acceptedTaskKinds": [
+          "feature",
+          "fix",
+          "review"
+        ],
+        "retirePolicy": {
+          "mode": "owner"
+        }
+      }
+    },
+    "taskKinds": {
+      "feature": {
+        "template": "squad",
+        "plannerHint": "Break the feature into implementable tasks and dispatch them to the squad."
+      },
+      "fix": {
+        "template": "squad"
+      },
+      "review": {
+        "template": "squad"
+      }
+    },
+    "caps": {
+      "maxTeams": 8,
+      "maxMembersPerTeam": 8,
+      "maxActiveAssignments": 8,
+      "maxClaimsPerAssignment": 4,
+      "meshMaxRounds": 3
+    },
+    "permissions": {
+      "lead": {
+        "mayAssign": true,
+        "mayDispatch": true,
+        "compose": {
+          "templates": [
+            "squad"
+          ]
+        },
+        "scale": {
+          "templates": [
+            "squad"
+          ],
+          "scope": "all"
+        },
+        "retireOwn": "all"
+      },
+      "engineer": {
+        "mayAssign": false,
+        "mayDispatch": false,
+        "retireOwn": "none"
+      },
+      "reviewer": {
+        "mayAssign": false,
+        "mayDispatch": false,
+        "retireOwn": "none"
+      }
+    },
+    "launchProfiles": {
+      "engineer": {
+        "kind": "pi",
+        "executable": "pi",
+        "model": "deepseek-flash",
+        "cwd": ".",
+        "newTab": true,
+        "timeoutMs": 30000
+      },
+      "reviewer": {
+        "kind": "pi",
+        "executable": "pi",
+        "model": "deepseek-flash",
+        "cwd": ".",
+        "tab": "review",
+        "timeoutMs": 30000
+      }
+    },
+    "deadlines": {
+      "reportedMs": 600000,
+      "finalizedMs": 600000,
+      "completionSentMs": 600000,
+      "maxDeadlineMs": 86400000
+    }
+  }
+}

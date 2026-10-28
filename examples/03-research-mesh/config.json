@@ -1,0 +1,136 @@
+{
+  "format": 1,
+  "projectId": "research-mesh",
+  "humanFacingRole": "lead",
+  "roles": {
+    "lead": {
+      "sendTo": [
+        {
+          "role": "researcher",
+          "scope": "same-team"
+        }
+      ]
+    },
+    "researcher": {
+      "sendTo": [
+        {
+          "role": "lead",
+          "scope": "same-team"
+        },
+        {
+          "role": "researcher",
+          "scope": "same-team"
+        }
+      ]
+    }
+  },
+  "teamIds": [
+    "lab"
+  ],
+  "agents": [
+    {
+      "id": "lead",
+      "role": "lead",
+      "team": "lab"
+    },
+    {
+      "id": "res-1",
+      "role": "researcher",
+      "team": "lab",
+      "parentId": "lead"
+    },
+    {
+      "id": "res-2",
+      "role": "researcher",
+      "team": "lab",
+      "parentId": "lead"
+    },
+    {
+      "id": "res-3",
+      "role": "researcher",
+      "team": "lab",
+      "parentId": "lead"
+    }
+  ],
+  "limits": {
+    "maxActiveAttempts": 8,
+    "reservedAttempts": 1
+  },
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": {
+      "mode": "none"
+    }
+  },
+  "teams": {
+    "templates": {
+      "lab": {
+        "memberSlots": [
+          {
+            "role": "lead",
+            "count": 1
+          },
+          {
+            "role": "researcher",
+            "count": 3
+          }
+        ],
+        "topology": {
+          "mode": "mesh",
+          "rounds": 2,
+          "convergerRole": "lead"
+        },
+        "bounds": {
+          "minMembers": 4,
+          "maxMembers": 6,
+          "maxConcurrentAssignments": 3
+        },
+        "acceptedTaskKinds": [
+          "analysis"
+        ],
+        "retirePolicy": {
+          "mode": "owner"
+        }
+      }
+    },
+    "taskKinds": {
+      "analysis": {
+        "template": "lab",
+        "plannerHint": "Split the investigation into independent questions; mesh rounds converge on the lead."
+      }
+    },
+    "permissions": {
+      "lead": {
+        "mayAssign": true,
+        "mayDispatch": true,
+        "compose": {
+          "templates": [
+            "lab"
+          ]
+        },
+        "scale": {
+          "templates": [
+            "lab"
+          ],
+          "scope": "all"
+        },
+        "retireOwn": "all"
+      },
+      "researcher": {
+        "mayAssign": false,
+        "mayDispatch": false,
+        "retireOwn": "none"
+      }
+    },
+    "launchProfiles": {
+      "researcher": {
+        "kind": "pi",
+        "executable": "pi",
+        "model": "deepseek-flash",
+        "cwd": ".",
+        "newTab": true,
+        "timeoutMs": 30000
+      }
+    }
+  }
+}

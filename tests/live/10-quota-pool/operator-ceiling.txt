@@ -1,0 +1,6 @@
+LIVE TEST 10b — attempt ceiling. Use only the manifold tool. Do the whole chain, then stop.
+You are the lead. Compose exactly three crews, each size 2, launch:true:
+1) {"op":"team.compose","requestId":"t10-c1","template":"crew","size":2,"reason":"ceiling 1","launch":true}
+2) {"op":"team.compose","requestId":"t10-c2","template":"crew","size":2,"reason":"ceiling 2","launch":true}
+3) {"op":"team.compose","requestId":"t10-c3","template":"crew","size":2,"reason":"ceiling 3","launch":true}
+Print every exact result (including errors) and stop. Do not drain or retire.

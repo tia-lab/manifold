@@ -31,7 +31,7 @@ test('offline acceptance, stable/conflicting retry, observation, explicit ACK an
 test('strict schemas, serialized UTF-8 limit, directed and foreign-team denial before effects', t => {
   const f = fixture(t);
   f.manifest.roles.owner.sendTo[0].scope = 'same-team';
-  f.manifest.teams.push('other');
+  f.manifest.teamIds.push('other');
   f.manifest.agents.push({ id: 'outsider', role: 'worker', team: 'other' }); f.save();
   const s = f.open(), a = s.bind('human', 'a');
   for (const input of [ { ...send('forged'), sender: 'worker' }, send('missing', 'foreign'),
@@ -78,7 +78,7 @@ test('reopen retains intent/receipt; exact old binding must be reconciled, never
   assert.equal(s.outbox(next)[0].id, sent.messageId);
   assert.deepEqual(MutationEnvelopeSchema.parse(s.execute(next, send('recover'))).result, sent);
   assert.throws(() => s.execute(a, { op: 'status' }), { code: 'STALE_ATTEMPT' });
-  f.manifest.maxActiveAttempts = 7; f.save();
+  f.limits.maxActiveAttempts = 7; f.save();
   assert.throws(() => s.execute(next, send('stale')), { code: 'STALE_POLICY' });
 });
 

@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "projectId": "example-teams",
+  "humanFacingRole": "owner",
+  "roles": {
+    "owner": { "sendTo": [{ "role": "worker", "scope": "same-team" }] },
+    "worker": { "sendTo": [{ "role": "owner", "scope": "same-team" }] }
+  },
+  "teamIds": ["main"],
+  "agents": [
+    { "id": "owner", "role": "owner", "team": "main" },
+    { "id": "worker-1", "role": "worker", "team": "main" },
+    { "id": "worker-2", "role": "worker", "team": "main" }
+  ],
+  "connection": { "serversEnv": "MANIFOLD_NATS_SERVERS", "auth": { "mode": "none" } },
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 },
+  "teams": {
+    "templates": {
+      "squad": {
+        "memberSlots": [
+          { "role": "owner", "count": 1, "profile": "p" },
+          { "role": "worker", "count": 1, "maxCount": 2, "profile": "p" }
+        ],
+        "topology": { "mode": "sequential" },
+        "bounds": { "minMembers": 2, "maxMembers": 3, "maxConcurrentAssignments": 2 },
+        "acceptedTaskKinds": ["implement"],
+        "retirePolicy": { "mode": "idle" }
+      }
+    },
+    "taskKinds": { "implement": { "template": "squad" } },
+    "caps": {
+      "maxTeams": 4, "maxMembersPerTeam": 3, "maxActiveAssignments": 4,
+      "maxTeamsPerOwner": 4, "maxClaimsPerAssignment": 2, "meshMaxRounds": 1
+    },
+    "permissions": {
+      "owner": {
+        "mayAssign": true, "mayDispatch": true,
+        "compose": { "templates": ["squad"] },
+        "scale": { "templates": ["squad"], "scope": "all" },
+        "retireOwn": "all"
+      },
+      "worker": {}
+    },
+    "launchProfiles": {
+      "p": {
+        "kind": "pi", "executable": "pi", "model": "deepseek/deepseek-flash",
+        "cwd": ".", "arguments": ["--thinking", "low"], "timeoutMs": 120000
+      }
+    }
+  }
+}

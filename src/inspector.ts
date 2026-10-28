@@ -1,10 +1,11 @@
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { Text } from '@earendil-works/pi-tui';
 import { stripVTControlCharacters } from 'node:util';
-import { MessagePageSchema, PeerPageSchema, StatusSchema } from './types/protocol.ts';
+import { LaunchPageSchema, MessagePageSchema, PeerPageSchema, ReadyTaskPageSchema, StatusSchema, TaskPageSchema, TeamPageSchema } from './types/protocol.ts';
 import type { Message, Status } from './types/protocol.ts';
 import type { Binding, TransportState } from './types/storage.ts';
 import type { AttentionStatus } from './types/sessions.ts';
+import type { WatchdogState } from './watchdog.ts';
 import { Id } from './types/policy.ts';
 import { Store } from './storage/store.ts';
 
@@ -13,9 +14,15 @@ export const plainText = (text: string) => stripVTControlCharacters(text)
   .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '\ufffd').replace(/\t/g, '    ');
 
 export function footerStatus(status: Status, transport: TransportState, attention?: AttentionStatus,
-  theme?: Pick<ExtensionContext['ui']['theme'], 'fg'>): string {
+  theme?: Pick<ExtensionContext['ui']['theme'], 'fg'>, watchdog?: WatchdogState): string {
   const connected = transport === 'connected', dot = connected ? '●' : '○';
-  return `${theme?.fg(connected ? 'success' : 'error', dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${attention?.paused ? ' · paused' : ''}`;
+  const read = watchdog?.readError ? ' · watchdog read error' : '';
+  const retry = watchdog && (watchdog.lastError || watchdog.retryAttempt > 0 || watchdog.pendingAcks > 0)
+    ? ' · watchdog retry' : '';
+  const paused = attention?.paused
+    ? attention.pausedReason === 'notice-failure' ? ' · notice retry' : ' · paused'
+    : '';
+  return `${theme?.fg(connected ? 'success' : 'error', dot) ?? dot} Manifold · ${status.binding.agentId} · ${status.pending} pending${paused}${read}${retry}`;
 }
 
 const progress = (m: Message) => `accepted | published:${m.publishedAt !== null ? 'yes' : 'no'} | observed:${m.observedAt !== null ? 'yes' : 'no'} | ACKed:${m.processedAt !== null ? 'yes' : 'no'}`;
@@ -57,6 +64,63 @@ export async function showMessage(ctx: ExtensionContext, message: Message, signa
   });
 }
 
+
+async function teamsView(ctx: ExtensionContext, store: Store, binding: Binding, signal?: AbortSignal): Promise<void> {
+  const cursors: Array<string | undefined> = [undefined];
+  while (!signal?.aborted) {
+    const page = TeamPageSchema.parse(store.execute(binding, { op: 'org.teams', after: cursors.at(-1), limit: 20 }));
+    const rows = page.items.map(team => `${team.name} · ${team.template} · ${team.state} · ${team.memberCount} active members`);
+    const options = [...(rows.length ? rows : ['No teams in this window']), ...(page.next === null ? [] : ['Next page']),
+      ...(cursors.length > 1 ? ['Previous page'] : []), 'Back'];
+    const choice = await ctx.ui.select('Manifold teams · read-only · state, template and active members', options, { signal });
+    if (!choice || choice === 'Back') return;
+    if (choice === 'Next page') { cursors.push(page.next!); continue; }
+    if (choice === 'Previous page') { cursors.pop(); continue; }
+  }
+}
+
+async function tasksView(ctx: ExtensionContext, store: Store, binding: Binding, signal?: AbortSignal): Promise<void> {
+  const cursors: Array<string | undefined> = [undefined];
+  while (!signal?.aborted) {
+    const page = TaskPageSchema.parse(store.execute(binding, { op: 'org.tasks', after: cursors.at(-1), limit: 20 }));
+    const rows = page.items.map(task => `${task.kind} · ${task.state} · feature ${task.feature} · ${task.deps.length} deps`);
+    const options = [...(rows.length ? rows : ['No tasks in this window']), ...(page.next === null ? [] : ['Next page']),
+      ...(cursors.length > 1 ? ['Previous page'] : []), 'Back'];
+    const choice = await ctx.ui.select('Manifold task queue · read-only · planner output and dependency state', options, { signal });
+    if (!choice || choice === 'Back') return;
+    if (choice === 'Next page') { cursors.push(page.next!); continue; }
+    if (choice === 'Previous page') { cursors.pop(); continue; }
+  }
+}
+
+async function readyView(ctx: ExtensionContext, store: Store, binding: Binding, signal?: AbortSignal): Promise<void> {
+  const cursors: Array<string | undefined> = [undefined];
+  while (!signal?.aborted) {
+    const page = ReadyTaskPageSchema.parse(store.execute(binding, { op: 'org.ready', after: cursors.at(-1), limit: 20 }));
+    const rows = page.items.map(task => `${task.kind} -> ${task.template} · feature ${task.feature} · ${task.deps.length} dependencies done`);
+    const options = [...(rows.length ? rows : ['No ready tasks in this window']), ...(page.next === null ? [] : ['Next page']),
+      ...(cursors.length > 1 ? ['Previous page'] : []), 'Back'];
+    const choice = await ctx.ui.select('Manifold ready queue · read-only · tasks whose dependencies are done', options, { signal });
+    if (!choice || choice === 'Back') return;
+    if (choice === 'Next page') { cursors.push(page.next!); continue; }
+    if (choice === 'Previous page') { cursors.pop(); continue; }
+  }
+}
+
+async function launchesView(ctx: ExtensionContext, store: Store, binding: Binding, signal?: AbortSignal): Promise<void> {
+  const cursors: Array<string | undefined> = [undefined];
+  while (!signal?.aborted) {
+    const page = LaunchPageSchema.parse(store.execute(binding, { op: 'org.launches', after: cursors.at(-1), limit: 20 }));
+    const rows = page.items.map(launch => `${launch.state} · ${launch.agent} · ${launch.name} @ ${launch.pane} · intent ${launch.intent}`);
+    const options = [...(rows.length ? rows : ['No launches in this window']), ...(page.next === null ? [] : ['Next page']),
+      ...(cursors.length > 1 ? ['Previous page'] : []), 'Back'];
+    const choice = await ctx.ui.select('Manifold launches · read-only · requested/launching/launched/uncertain/failed', options, { signal });
+    if (!choice || choice === 'Back') return;
+    if (choice === 'Next page') { cursors.push(page.next!); continue; }
+    if (choice === 'Previous page') { cursors.pop(); continue; }
+  }
+}
+
 async function history(ctx: ExtensionContext, store: Store, binding: Binding, peer?: string, signal?: AbortSignal): Promise<void> {
   const cursors = [0];
   while (!signal?.aborted) {
@@ -78,9 +142,13 @@ export async function inspect(ctx: ExtensionContext, store: Store, binding: Bind
   while (!signal?.aborted) {
     const status = StatusSchema.parse(store.execute(binding, { op: 'status' }));
     const state = transport();
-    const choice = await ctx.ui.select(`${footerStatus(status, state, attention(), ctx.ui.theme)}\nBroker: ${state}\nProject: ${status.projectId}\nConnection is this session's broker only. Peer liveness is unknown.\nEsc back · Ctrl-C chat`, ['Peers and routes', 'Sent/received history', 'Close'], { signal });
+    const choice = await ctx.ui.select(`${footerStatus(status, state, attention(), ctx.ui.theme)}\nBroker: ${state}\nProject: ${status.projectId}\nConnection is this session's broker only. Peer liveness is unknown.\nEsc back · Ctrl-C chat`, ['Peers and routes', 'Sent/received history', 'Teams', 'Task queue', 'Ready queue', 'Launches', 'Close'], { signal });
     if (!choice || choice === 'Close') return;
     if (choice === 'Sent/received history') { await history(ctx, store, binding, undefined, signal); continue; }
+    if (choice === 'Teams') { await teamsView(ctx, store, binding, signal); continue; }
+    if (choice === 'Task queue') { await tasksView(ctx, store, binding, signal); continue; }
+    if (choice === 'Ready queue') { await readyView(ctx, store, binding, signal); continue; }
+    if (choice === 'Launches') { await launchesView(ctx, store, binding, signal); continue; }
     const cursors: Array<string | undefined> = [undefined];
     while (!signal?.aborted) {
       const page = PeerPageSchema.parse(store.execute(binding, { op: 'peers', after: cursors.at(-1), limit: 20 }));

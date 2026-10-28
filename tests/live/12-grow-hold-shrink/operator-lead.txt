@@ -1,0 +1,5 @@
+LIVE TEST 12 — grow under load. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t12-compose","template":"crew","size":3,"reason":"growth under load","launch":true}
+2) {"op":"task.create","requestId":"t12-task1","feature":"t12","kind":"crew","body":"review the proposal"}
+3) assign that task to w1: {"op":"assign","requestId":"t12-a1","task":"<task id>","team":"<team id>","assignee":"w1","goal":"review","acceptance":"evidence"}
+Print every exact result and stop.

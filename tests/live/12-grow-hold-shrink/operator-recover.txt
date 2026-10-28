@@ -1,0 +1,10 @@
+LIVE TEST 12 — recover and shrink. Use only the manifold tool. Do this, then stop.
+The worker w1 session was killed by the operator. Recover, then shrink and close the team:
+1) Find w1's unfinished assignment (org.assignments) and fail it: {"op":"fail","requestId":"t12-fail","assignment":"<w1 assignment id>","outcome":"cancelled","reason":"worker session ended"}
+2) Create a new crew task: {"op":"task.create","requestId":"t12-task2","feature":"t12","kind":"crew","body":"recover the review"}
+3) Assign it to w2: {"op":"assign","requestId":"t12-a2","task":"<new task id>","team":"<team id>","assignee":"w2","goal":"recover","acceptance":"evidence"}
+4) Remove w1 from the team: {"op":"team.scale","requestId":"t12-remove","team":"<team id>","remove":"w1","reason":"session ended"}
+5) Fail the new assignment too: {"op":"fail","requestId":"t12-fail2","assignment":"<new assignment id>","outcome":"cancelled","reason":"test cleanup"}
+6) Drain the team: {"op":"team.drain","requestId":"t12-drain","team":"<team id>"}
+7) Retire it: {"op":"team.retire","requestId":"t12-retire","team":"<team id>"}
+Print every exact result (including errors) and stop.

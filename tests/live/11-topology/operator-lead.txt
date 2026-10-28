@@ -1,0 +1,5 @@
+LIVE TEST 11 — hub converger. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t11-compose","template":"hub","size":3,"reason":"hub authority","launch":true}
+2) {"op":"task.create","requestId":"t11-task1","feature":"t11","kind":"hub","body":"review the proposal"}
+3) assign that task to w1: {"op":"assign","requestId":"t11-a1","task":"<task id>","team":"<team id>","assignee":"w1","goal":"review","acceptance":"evidence"}
+Print every exact result and stop.
