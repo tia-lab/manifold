@@ -307,7 +307,17 @@ as a second runtime configuration source.
 npm run check   # strict TypeScript + 700-line limit, host SDK linked locally
 npm test        # deterministic checks (live NATS test skips without its endpoint)
 npm run bench   # local WAL/FULL acceptance timing
+
+# local release: tests, version bump, changelog, commit, annotated tag
+bun run release patch
+# explicit push of the current branch and tag
+bun run release patch --push
 ```
+
+The release command requires a clean tree, runs `npm run check` and `npm test`,
+bumps `patch`, `minor` or `major`, creates a `chore(release): vX.Y.Z` commit and
+an annotated tag locally. Nothing is pushed unless `--push` is present. The
+package is `private`, so this does not publish to a registry.
 
 Opt into the live transport test with
 `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` on an authorized broker.

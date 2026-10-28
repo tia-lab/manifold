@@ -261,3 +261,9 @@ and historical probes.
   state accept omits rationale and the two-phase finalize/complete/finalize contract;
   assignment conflict errors name the blocking assignment id, state and team.
   Regression tests added. Full suite/check passed (461 tests, 460 pass, 1 opt-in NATS skip).
+
+- 2026-10-28 release tooling (implemented, deterministic): `bun run release
+  patch|minor|major [--push]` preflights a clean tree, runs check/tests, updates
+  package and lock versions, prepends a conventional-commit changelog, commits
+  `chore(release): vX.Y.Z`, and creates an annotated tag. Push is opt-in only.
+  Version/changelog unit tests added.
