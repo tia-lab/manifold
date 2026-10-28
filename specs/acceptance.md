@@ -489,12 +489,13 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-490 of 501 (50.0KB limit). Use offset=491 to continue.]
-- 2026-10-28 overlay TUI shell (slice 1): `/manifold` now opens a custom overlay
-  when the host supports `ctx.ui.custom`; the select prompt remains the fallback
-  for RPC/test hosts. Status header, action list, selected detail and key legend
-  render width-clamped; the action → run → reopen loop is unchanged. New
-  `tests/tui-overlay.test.ts` (4 tests) covers widths 32/64/100, selection,
-  Enter/Esc, single-shot close, empty view and fallback. `npm run check` passed;
-  `npm test` passed 430 tests with 1 opt-in NATS skip and 0 failures. Limitation:
-  Inspect/Activity/Settings tabs are deferred; no live visual/keyboard run yet.
+
+[Showing lines 1-491 of 501 (50.0KB limit). Use offset=492 to continue.]
+- 2026-10-28 overlay opacity fix: the first shell returned variable-width lines, so
+  background content showed through in a real side-agent pane. `renderOverlay` now
+  draws a full box and pads every line to exactly the overlay width
+  (`visibleWidth`), keeping the closing border when the terminal is short. The
+  overlay test now asserts exact width at 32/64/100 columns plus the box edges.
+  `npm test` 430 tests, 429 pass, 1 opt-in NATS skip, 0 fail; `npm run check`
+  passed. Limitation: verified by deterministic render tests, not a second live
+  visual capture.

@@ -97,7 +97,8 @@ and the shell stays under the 700-line rule.
 
 - `src/tui/overlay.ts` — `showManifoldOverlay`, `ManifoldOverlay` and the pure
   `renderOverlay`. Uses `ctx.ui.custom({ overlay: true })`, falls back to the
-  select menu when the host has no `custom`.
+  select menu when the host has no `custom`. Every line is a bordered row padded to
+  the exact overlay width, so the underlying UI cannot show through.
 - `src/extension.ts` — `openTui` builds the view from a factory and keeps the
   existing action → run → reopen loop; all `/manifold <verb>` paths unchanged.
 - `tests/tui-overlay.test.ts` — width safety, selection, Enter/Esc, single-shot

@@ -1,7 +1,7 @@
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import type { Component, Focusable, TUI } from '@earendil-works/pi-tui';
-import { matchesKey, truncateToWidth } from '@earendil-works/pi-tui';
+import { matchesKey, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { showManifoldMenu } from './menu.ts';
 import type { MenuAction, MenuView } from './menu.ts';
 
@@ -61,8 +61,11 @@ export class ManifoldOverlay implements Component, Focusable {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
     const rows = this.tui.terminal?.rows ?? 40;
     const rendered = renderOverlay(this.view, width, this.selected, this.theme);
+    const limit = Math.max(8, rows - 2);
     this.cachedWidth = width;
-    this.cachedLines = rendered.slice(0, Math.max(4, Math.min(rendered.length, rows - 2)));
+    // Keep the closing border even when the terminal is shorter than the content.
+    this.cachedLines = rendered.length <= limit ? rendered
+      : [...rendered.slice(0, limit - 1), rendered[rendered.length - 1]!];
     return this.cachedLines;
   }
 
@@ -105,18 +108,36 @@ export class ManifoldOverlay implements Component, Focusable {
   }
 }
 
-/** Pure render: every line is width-clamped and the selected action gets a detail block. */
+/**
+ * Pure render: a fully opaque box. Every line is padded to exactly `width` visible
+ * columns so the underlying UI can never show through, which is what an overlay needs.
+ */
 export function renderOverlay(view: MenuView, width: number, selected: number,
   theme: OverlayTheme): string[] {
-  const lines: string[] = [theme.fg('accent', view.title)];
-  for (const line of view.lines) lines.push(theme.fg('dim', line));
-  if (view.lines.length) lines.push(theme.fg('dim', '─'.repeat(Math.max(1, width))));
+  const w = Math.max(8, width);
+  const inner = w - 2;
+  const border = (text: string) => theme.fg('dim', text);
+  const pad = (text: string, length: number) => text + ' '.repeat(Math.max(0, length - visibleWidth(text)));
+  const row = (text = '') => {
+    const available = Math.max(1, inner - 2);
+    const safe = truncateToWidth(text, available);
+    return border('│') + ' ' + pad(safe, available) + ' ' + border('│');
+  };
+  const lines: string[] = [border('╭' + '─'.repeat(inner) + '╮'), row(theme.fg('accent', view.title))];
+  for (const line of view.lines) lines.push(row(theme.fg('dim', line)));
+  lines.push(border('├' + '─'.repeat(inner) + '┤'));
   view.items.forEach((item, index) => {
     const marker = index === selected ? theme.fg('accent', '› ') : '  ';
-    lines.push(marker + item.label + '  ' + theme.fg('dim', item.hint));
+    lines.push(row(marker + item.label + '  ' + theme.fg('dim', item.hint)));
   });
   const active = view.items[selected];
-  if (active) lines.push('', theme.fg('dim', 'Selected: ') + active.label, theme.fg('dim', active.hint));
-  lines.push('', theme.fg('dim', '↑↓ or j/k move · enter select · esc close · r refresh'));
-  return lines.map(line => truncateToWidth(line, width));
+  if (active) {
+    lines.push(row(''));
+    lines.push(row(theme.fg('dim', 'Selected: ') + active.label));
+    lines.push(row(theme.fg('dim', active.hint)));
+  }
+  lines.push(border('├' + '─'.repeat(inner) + '┤'));
+  lines.push(row(theme.fg('dim', '↑↓ or j/k move · enter select · esc close · r refresh')));
+  lines.push(border('╰' + '─'.repeat(inner) + '╯'));
+  return lines;
 }

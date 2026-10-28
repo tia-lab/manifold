@@ -20,7 +20,9 @@ test('the overlay renders within narrow and wide widths', () => {
     const lines = renderOverlay(view, width, 0, theme);
     assert.ok(lines.some(line => line.includes('Inspect')));
     assert.ok(lines.some(line => line.includes('Selected:')));
-    for (const line of lines) assert.ok(visibleWidth(line) <= width, line);
+    assert.ok(lines[0]!.includes('╭'));
+    assert.ok(lines.at(-1)!.includes('╰'));
+    for (const line of lines) assert.equal(visibleWidth(line), width, line);
   }
 });
 
