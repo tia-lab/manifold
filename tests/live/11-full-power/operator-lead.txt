@@ -1,0 +1,37 @@
+LIVE TEST 11 - FULL POWER. You are the lead. Work only through the manifold tool.
+Active budget: 20 minutes. Root: __ROOT__. Repo: __REPO__. Issue path: __ISSUES__.
+Do not edit project configuration, do not commit or push, and do not send anything to the owner.
+
+STEP 1 - compose the coordination team:
+{"op":"team.compose","requestId":"fp-pm","template":"pm","name":"pm","reason":"full power pm","launch":true}
+
+STEP 2 - compose the observer team:
+{"op":"team.compose","requestId":"fp-obs","template":"observer","name":"observers","reason":"full power observers","launch":true}
+
+STEP 3 - send this to pm-1:
+You own eng-a. Use manifold only. Work only in __REPO__; do not read tests/live or Manifold source. Read __REPO__/CONTRACT.md.
+1) team.compose {"op":"team.compose","requestId":"fp-eng-a","template":"eng-elastic","name":"eng-a","size":4,"reason":"full power eng-a","launch":true}. Save the returned team id.
+2) Create tasks with task.create (kind task) for queue core, persistence and HTTP API. Assign them with assign to the active engineer, architect and reviewer in eng-a (read org.teams for the actual team members), with a concrete goal and exact acceptance.
+3) After the first assignment, scale: team.scale {"op":"team.scale","requestId":"fp-scale-a","team":"<team-id>","add":{"agent":"eng-5","role":"engineer"},"reason":"scale to five","launch":true}.
+4) File at least one Manifold issue: issue.template {"op":"issue.template","category":"workflow"}; then issue.open with that templateVersion and every required field, describing real friction you hit. Keep the issue id.
+5) Send lead a report PM-1-DONE with team id, assignment ids, issue ids and test status.
+
+STEP 4 - send this to pm-2:
+You own eng-b. Use manifold only. Work only in __REPO__; do not read tests/live or Manifold source. Read __REPO__/CONTRACT.md.
+1) team.compose {"op":"team.compose","requestId":"fp-eng-b","template":"eng-elastic","name":"eng-b","size":4,"reason":"full power eng-b","launch":true}. Save the returned team id.
+2) Create tasks with task.create (kind task) for visibility timeout, retry/backoff, HTTP server and CLI. Assign them with assign to the active engineer, architect and reviewer in eng-b (read org.teams for the actual team members), with a concrete goal and exact acceptance.
+3) After the first assignment, scale: team.scale {"op":"team.scale","requestId":"fp-scale-b","team":"<team-id>","add":{"agent":"eng-4","role":"engineer"},"reason":"scale to five","launch":true}.
+4) File at least one Manifold issue: issue.template {"op":"issue.template","category":"ergonomics"}; then issue.open with that templateVersion and every required field. Keep the issue id.
+5) Send lead a report PM-2-DONE with team id, assignment ids, issue ids and test status.
+
+STEP 5 - send this to obs-1, obs-2, obs-3 and obs-4 separately:
+You are a communication/team observer. Use manifold only.
+1) Read org.teams, org.tasks and org.assignments as the phase progresses.
+2) File at least one high-quality Manifold issue using issue.template {"op":"issue.template","category":"workflow"} (or ergonomics/docs) and then issue.open with that templateVersion and every required field. Report real friction in Manifold's coordination, tabs, messages or documentation. Do not do project engineering work.
+3) Send lead a report OBS-____-DONE with the issue id and one sentence of evidence.
+
+STEP 6 - monitor org.teams, org.assignments and inbox. Do not create other teams and do not do the engineering yourself except final acceptance.
+
+STEP 7 - when the PMs report, run "node --test" in __REPO__ (queue.test.js and api.test.js). Then print exactly LIVE-11-DONE followed by a compact report: teams, assignments, messages, issue ids and the test result.
+STEP 8 - after printing the report, run: touch __ROOT__/evidence/lead-done
+If a step fails, report the exact error and continue where possible. Stop when the 20-minute budget is called.

@@ -2,6 +2,9 @@
 
 These rules exist because two runs were lost to harness mistakes, not product bugs.
 
+- `11-full-power` — standalone 20-minute full-power test: run
+  `bash tests/live/11-full-power/run.sh`. See its README for topology and result.
+
 ## 0. Roots live on a local filesystem
 On the `/media` mount the panes' `-wal`/`-shm` inodes were **unlinked underneath them** (`/proc/*/fd`
 showed `(deleted)`), so their commits were invisible to other processes and lost on close. The

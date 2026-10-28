@@ -490,12 +490,14 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-491 of 501 (50.0KB limit). Use offset=492 to continue.]
-- 2026-10-28 overlay opacity fix: the first shell returned variable-width lines, so
-  background content showed through in a real side-agent pane. `renderOverlay` now
-  draws a full box and pads every line to exactly the overlay width
-  (`visibleWidth`), keeping the closing border when the terminal is short. The
-  overlay test now asserts exact width at 32/64/100 columns plus the box edges.
-  `npm test` 430 tests, 429 pass, 1 opt-in NATS skip, 0 fail; `npm run check`
-  passed. Limitation: verified by deterministic render tests, not a second live
-  visual capture.
+
+[Showing lines 1-492 of 502 (50.0KB limit). Use offset=493 to continue.]
+- 2026-10-28 full-power live test (owner-directed, executed **PASS**): 2 PMs + lead,
+  two engineering teams and four observers on 15 identities; 6 tabs with max 4 panes
+  (2x2); both engineering teams scaled 4→5; 7 assignments, 21 messages and 7 issues
+  across workflow/bug/ergonomics/docs from both PMs and all observers. Verifier
+  passed 29/29, including seed-repo `node --test` and `npm run build`. Evidence:
+  `tests/live/11-full-power/verified.json` and `root/evidence/`. Harness note: the
+  runner was edited while executing, so the stop prompt aborted the shell; panes and
+  evidence were intact and the verifier was run after closing tabs. No live project
+  configuration, commit, push or deployment was touched.
