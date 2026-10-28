@@ -267,3 +267,9 @@ and historical probes.
   package and lock versions, prepends a conventional-commit changelog, commits
   `chore(release): vX.Y.Z`, and creates an annotated tag. Push is opt-in only.
   Version/changelog unit tests added.
+
+- 2026-10-28 system map UX (implemented, deterministic): replaced the static select
+  with a live overlay defaulting to Active teams, with All/Retired filters, scrolling
+  team list, selected-team detail, room membership and `[`/`]` detail scroll.
+  Retired/archived teams no longer dominate the default view. Tests cover filtering,
+  selection and close behavior.

@@ -202,9 +202,10 @@ from `ROOM_NOT_GRANTED`.
 
 The TUI Messages screen is a live filtered feed, not a room picker: All, Unread,
 DMs and each room; select a message, ACK its exact delivery, or post when a room
-filter is active. The System map shows every team's topology/active members and every room's state
-and members. Room membership is active team membership; read-only observers are
-separate grants.
+filter is active. The System map is a scrollable overlay with **Active**, **All** and **Retired**
+filters (Active is the default), a selectable team list and a detail pane with the
+topology, active members and room membership. Room membership is active team
+membership; read-only observers are separate grants.
 
 ## Human TUI
 
