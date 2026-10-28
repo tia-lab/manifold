@@ -37,6 +37,9 @@ blocks it and there is no migration path here. Do not reset history to force it.
 
 ## Minimal communication-only configuration
 
+The smallest valid project is `examples/project.example.json` (eight keys, one agent, no teams):
+copy it to `.pi/manifold/project.json` and activate.
+
 Create `.pi/manifold/project.json` at the project root:
 
 ```json
@@ -374,6 +377,16 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 
 ## Commands
 
+Create a configuration explicitly (activation never scaffolds one):
+
+```text
+/manifold-init <agent-id> <role>
+```
+
+It writes a minimal, schema-validated `.pi/manifold/project.json` (same shape as
+`examples/project.example.json`) and refuses when a configuration already exists. Then
+`/manifold-activate`.
+
 | Command                                                  | Purpose                                                                                   |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `pi --manifold-agent ID [--manifold-root PATH]`          | Activate a session with the declared agent identity.                                      |
@@ -397,6 +410,49 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 operation is `migrate` is recover-only, but `recover` requires the catalog form:
 restore the reference `project.json`, run `/manifold-profile recover`, then adopt
 the inline form. The inline form does not accept a pending journal.
+
+## Operations (agent reference)
+
+Every call is one JSON object with `op` and only the listed fields (`Id` = 1–64 of
+`[A-Za-z0-9_-]`). What *you* may do is not in this file: read `whoami.permissions` and the active
+teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `org.teams`,
+`org.tasks`), never from prose. A minimal valid project is `examples/project.example.json`.
+
+### Session and reads
+- `status` — binding, project, pending count.
+- `whoami` — identity, permissions, your teams and open assignments, capacity.
+- `peers` `{after?, limit?}`; `inbox` `{after?, limit?}`; `history` `{after?, limit?, peer?}`.
+- `org.status`; `org.teams.config`; `org.teams` / `org.tasks` / `org.ready` `{after?, limit?}`;
+  `org.assignments` `{after?, limit?}` (your work; the owner sees all; each item has `nextAction`);
+  `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
+  `org.launches` `{after?, limit?, intent?}`.
+
+### Messaging
+- `send` `{requestId, to, conversationId, body, correlationId?}` — `conversationId` is yours to
+  choose for a new thread; reuse it for replies.
+- `ack` `{requestId, messageId}` — the exact id; reading does not ack.
+
+### Planning and assignment
+- `task.create` `{requestId, feature, kind, deps?, body}`.
+- `task.deps` `{requestId, task, deps}`.
+- `feature.plan` `{requestId, feature, tasks: [{ref, kind, deps?, body}]}`.
+- `assign` `{requestId, task, team, assignee?, parent?, goal, exclusions?, acceptance, claims?}`.
+- `dispatch` `{requestId, task, goal, acceptance, exclusions?, claims?, assignee?, parent?}` —
+  the coordinator selects the team; it never takes a `team` field.
+- `report` `{requestId, assignment, evidence}`.
+- `finalize` `{requestId, assignment, decision: "accept"|"rework", rationale?}` — assigner only.
+- `complete` `{requestId, assignment, evidence}` — assignee only.
+- `fail` `{requestId, assignment, reason, outcome?: "failed"|"cancelled"}`.
+
+### Teams (permission-checked)
+- `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?}`.
+- `team.scale` `{requestId, team, add?: {agent, role, profile?}, remove?, reason, launch?}`.
+- `team.launch` `{requestId, intent}`.
+- `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
+- `team.drain` / `team.retire` / `team.archive` `{requestId, team}`.
+
+Role, template and slot names are project data: never assume `lead`, `pm` or `worker`. Error codes
+and their exact recovery are in `skills/manifold/SKILL.md`.
 
 ## Safe change, reload and rebind boundary
 

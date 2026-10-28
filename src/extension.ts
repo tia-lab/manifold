@@ -14,6 +14,7 @@ import { withOperatorLock } from './loader/lock.ts';
 import { rebindPolicyTo } from './storage/database.ts';
 import { NotificationPump, openTransport } from './transport.ts';
 import { doctorReport } from './doctor.ts';
+import { initProject } from './init.ts';
 import { Attention } from './sessions.ts';
 import { WatchdogPump, watchdogContent } from './watchdog.ts';
 import type { Expectation } from './types/org.ts';
@@ -156,6 +157,15 @@ export default function manifold(pi: ExtensionAPI,
     const agent = pi.getFlag('manifold-agent'), root = pi.getFlag('manifold-root');
     if (typeof agent === 'string') await activate(agent, typeof root === 'string' ? root : undefined, ctx);
     else { activation = undefined; await stop(); }
+  });
+  pi.registerCommand('manifold-init', {
+    description: 'Operator-only: create a minimal .pi/manifold/project.json for this root; refuses an existing configuration',
+    handler: async (args, ctx) => {
+      const [agentId, role] = args.trim().split(/\s+/).filter(Boolean);
+      requireThat(agentId && role, 'INVALID_REQUEST', 'Usage: /manifold-init <agent-id> <role>');
+      const created = initProject(store?.root ?? ctx.cwd, { agentId, role });
+      ctx.ui.notify('Created ' + created.path + ' (project ' + created.projectId + '). Next: /manifold-activate.');
+    },
   });
   pi.registerCommand('manifold-activate', {
     description: 'Operator-only activation: JSON with agentId and canonical root',

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "projectId": "example-project",
+  "humanFacingRole": "owner",
+  "roles": {
+    "owner": { "sendTo": [] }
+  },
+  "teamIds": ["main"],
+  "agents": [
+    { "id": "owner", "role": "owner", "team": "main" }
+  ],
+  "connection": {
+    "serversEnv": "MANIFOLD_NATS_SERVERS",
+    "auth": { "mode": "none" }
+  },
+  "limits": { "maxActiveAttempts": 8, "reservedAttempts": 1 }
+}

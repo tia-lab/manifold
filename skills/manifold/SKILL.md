@@ -38,6 +38,26 @@ activates. Never type an identifier from prose: copy it from a result.
 - Finalize (assigner only): `{"op":"finalize","requestId":"f1","assignment":"<id>","decision":"accept"}`
 - Complete (assignee): `{"op":"complete","requestId":"c1","assignment":"<id>","evidence":"…"}`
 
+## All operations
+
+Reads: `status`; `whoami`; `peers {after?,limit?}`; `inbox {after?,limit?}`;
+`history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;
+`org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?}` (your work;
+the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
+`org.launches {after?,limit?,intent?}`.
+Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.
+Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {requestId,task,deps}`;
+`feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`;
+`assign {requestId,task,team,assignee?,parent?,goal,exclusions?,acceptance,claims?}`;
+`dispatch {requestId,task,goal,acceptance,exclusions?,claims?,assignee?,parent?}` (no `team`);
+`report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}`;
+`complete {requestId,assignment,evidence}`; `fail {requestId,assignment,reason,outcome?}`.
+Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?}`;
+`team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;
+`team.launch {requestId,intent}`;
+`team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;
+`team.drain | team.retire | team.archive {requestId,team}`.
+
 ## Organization — only if your permissions allow it
 
 Role, template and slot names are **project data**, not Manifold terms. Never assume a role
