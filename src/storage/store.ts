@@ -298,8 +298,14 @@ export class Store {
       const page = this.org.execute(binding.agentId, { op: 'org.assignments', limit: 20 }) as
         { ok: true; items: unknown[]; next: string | null };
       const { ok: _ok, ...identity } = who;
+      const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n);
+      const pendingMessages = this.database.all(
+        'SELECT id, sender, conversation, created_at FROM messages INDEXED BY inbox_pending' +
+        ' WHERE recipient=? AND processed_at IS NULL ORDER BY seq LIMIT 5', binding.agentId)
+        .map(row => ({ id: row.id, sender: row.sender, conversationId: row.conversation,
+          kind: 'note', createdAt: row.created_at }));
       return { ok: true, whoami: identity, assignments: page.items, next: page.next,
-        pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
+        pending, pendingMessages };
     }
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
       pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
@@ -307,10 +313,12 @@ export class Store {
       const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
         .sort((a, b) => a.id < b.id ? -1 : 1).slice(0, request.limit + 1);
-      return this.project({ ok: true, items: ordered.slice(0, request.limit).map(a => ({ ...a,
-        canSend: canSend(this.policy, binding.agentId, a.id), canReceive: canSend(this.policy, a.id, binding.agentId),
-        bindingRegistered: registered.has(a.id),
-      })), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null }, request.fields);
+      return this.project({ ok: true, items: ordered.slice(0, request.limit).map(a => {
+        const canSendTo = canSend(this.policy, binding.agentId, a.id);
+        const canReceiveFrom = canSend(this.policy, a.id, binding.agentId);
+        return { ...a, canSend: canSendTo, canReceive: canReceiveFrom,
+          canSendTo, canReceiveFrom, bindingRegistered: registered.has(a.id) };
+      }), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null }, request.fields);
     }
     const { after, limit } = request;
     const peer = request.op === 'history' ? request.peer : undefined;

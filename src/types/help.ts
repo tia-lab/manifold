@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ManifoldError } from '../errors.ts';
 import { RequestSchema } from './protocol.ts';
+import { ISSUE_CATEGORIES, ISSUE_CATEGORY_FIELDS, ISSUE_COMMON_FIELDS } from './issue.ts';
 
 type JsonSchema = {
   type?: string; const?: unknown; enum?: unknown[]; default?: unknown; minimum?: number;
@@ -56,6 +57,8 @@ export type HelpEntry = {
   required: string[];
   fields: Record<string, JsonSchema>;
   example: Record<string, JsonValue>;
+  requiredByCategory?: Record<string, string[]>;
+  note?: string;
 };
 
 /** The authoritative, generated contract for one operation (or every operation name). */
@@ -70,5 +73,14 @@ export function helpFor(name?: string): { ops: string[] } | HelpEntry {
     const child = schema.properties?.[key];
     if (child) example[key] = valueFor(key, child);
   }
-  return { op: name, required: schema.required ?? [], fields: schema.properties ?? {}, example };
+  const entry: HelpEntry = { op: name, required: schema.required ?? [], fields: schema.properties ?? {}, example };
+  if (name === 'issue.open') {
+    entry.requiredByCategory = Object.fromEntries(ISSUE_CATEGORIES.map(category => [category, [
+      'op', 'requestId', 'category', 'templateVersion',
+      ...ISSUE_COMMON_FIELDS, ...ISSUE_CATEGORY_FIELDS[category],
+    ]]));
+    entry.note = 'Category-specific fields are required in addition to the common required fields; ' +
+      'call issue.template for the chosen category.';
+  }
+  return entry;
 }

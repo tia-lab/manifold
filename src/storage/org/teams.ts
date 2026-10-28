@@ -45,31 +45,37 @@ function addMember(host: OrgCore, actor: string, request: ScaleTeam) {
         ' AND release_lease_until > ? LIMIT 1', team.id, Date.now()),
         'CONFLICT', 'A member release is in progress; finish or adopt it before scaling.')
       const template = resolveTemplate(host.teamsBlueprint!, team.template)
-      validateScale(team, template, { kind: 'add', member: request.add! }, host.policy,
+      const slot = template.memberSlots.find(candidate => candidate.role === request.add!.role)
+      const profile = request.add!.profile ?? slot?.profile
+      requireThat(!request.launch || Boolean(profile), 'INVALID_REQUEST',
+        'Launching member ' + request.add!.agent + ' requires a profile; add profile or declare one for role ' +
+        request.add!.role + ' in template ' + team.template + '.')
+      const add = request.launch && profile ? { ...request.add!, profile } : request.add!
+      validateScale(team, template, { kind: 'add', member: add }, host.policy,
         host.teamsBlueprint!.caps.maxMembersPerTeam)
       const now = Date.now()
       // A live session cannot be scaled into a team: the seat is already occupied.
-      requireThat(!host.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', request.add!.agent),
+      requireThat(!host.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', add.agent),
         'CONFLICT', 'Agent has a live attempt and cannot be scaled in.')
       // Growing with a launch spends a seat: preflight it, exactly like compose does.
       if (request.launch) {
         const seats = seatAgents(host.database)
-        const newSeats = seats.has(request.add!.agent) ? 0 : 1
+        const newSeats = seats.has(add.agent) ? 0 : 1
         const reserve = host.agentRole(actor) === host.policy.humanFacingRole ? host.limits.reservedAttempts : 0
         requireThat(seats.size + newSeats <= host.limits.maxActiveAttempts + reserve, 'LIMIT',
           'Active-attempt limit reached; ' + seats.size + ' seat(s) already committed.')
       }
-      const existing = host.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, request.add!.agent
+      const existing = host.database.get('SELECT role,profile FROM team_members WHERE team=? AND agent=?', team.id, add.agent
       ) as { role: string; profile: string | null } | undefined
       if (existing) {
-        requireThat(existing.role === request.add!.role && existing.profile === (request.add!.profile ?? null), 'CONFLICT',
+        requireThat(existing.role === add.role && existing.profile === (add.profile ?? null), 'CONFLICT',
           'A removed member cannot rejoin with a different role or profile.')
-        host.database.run('UPDATE team_members SET left_at=NULL WHERE team=? AND agent=?', team.id, request.add!.agent)
+        host.database.run('UPDATE team_members SET left_at=NULL WHERE team=? AND agent=?', team.id, add.agent)
       } else host.database.run('INSERT INTO team_members(team,agent,role,profile,joined_at) VALUES(?,?,?,?,?)', team.id,
-        request.add!.agent, request.add!.role, request.add!.profile ?? null, now)
+        add.agent, add.role, add.profile ?? null, now)
       const updated = host.team(team.id)
       const recorded = request.launch
-        ? host.launchService.recordScale(actor, updated, team.template, request.add!, true)
+        ? host.launchService.recordScale(actor, updated, team.template, add, true)
         : undefined
       host.history(team.id, 'scale_add', request.reason, actor, request)
       return {

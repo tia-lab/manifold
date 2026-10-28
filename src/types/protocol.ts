@@ -201,7 +201,10 @@ export const MessageSchema = z.strictObject({
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
 export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable() });
 export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
-export const PeerSchema = AgentSchema.extend({ canSend: z.boolean(), canReceive: z.boolean(), bindingRegistered: z.boolean() });
+export const PeerSchema = AgentSchema.extend({
+  canSend: z.boolean(), canReceive: z.boolean(),
+  canSendTo: z.boolean(), canReceiveFrom: z.boolean(), bindingRegistered: z.boolean(),
+});
 export const PeerPageSchema = z.object({ ok: z.literal(true), items: z.array(PeerSchema), next: Id.nullable() });
 export const OrgStatusSchema = z.strictObject({
   ok: z.literal(true), projectId: Id, blueprintDigest: z.string().nullable(),

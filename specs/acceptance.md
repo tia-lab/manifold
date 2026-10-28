@@ -491,13 +491,12 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-492 of 502 (50.0KB limit). Use offset=493 to continue.]
-- 2026-10-28 full-power live test (owner-directed, executed **PASS**): 2 PMs + lead,
-  two engineering teams and four observers on 15 identities; 6 tabs with max 4 panes
-  (2x2); both engineering teams scaled 4→5; 7 assignments, 21 messages and 7 issues
-  across workflow/bug/ergonomics/docs from both PMs and all observers. Verifier
-  passed 29/29, including seed-repo `node --test` and `npm run build`. Evidence:
-  `tests/live/11-full-power/verified.json` and `root/evidence/`. Harness note: the
-  runner was edited while executing, so the stop prompt aborted the shell; panes and
-  evidence were intact and the verifier was run after closing tabs. No live project
-  configuration, commit, push or deployment was touched.
+
+[Showing lines 1-493 of 504 (50.0KB limit). Use offset=494 to continue.]
+- 2026-10-28 full-power findings (slice A): `team.scale launch` now defaults a missing
+  profile from the template slot for the requested role (and refuses with the field named
+  when none exists); `help issue.open` returns `requiredByCategory`; `peers` adds
+  `canSendTo`/`canReceiveFrom` with the old fields as aliases; `now` returns up to five
+  `pendingMessages` (id, sender, conversationId, kind, createdAt). New regression:
+  `tests/team-scale-profile.test.ts`; extended `tests/agent-ergonomics.test.ts`.
+  `npm run check` and the full suite passed.

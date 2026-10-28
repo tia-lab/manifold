@@ -431,14 +431,18 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 - `status` — binding, project, pending count.
 - `whoami` — identity, permissions, your teams and open assignments, capacity.
 - `now` — the same identity view plus assignments with `nextAction`, the nearest
-  deadlines, and the pending count in one call.
+  deadlines, and the pending count in one call. When mail is pending it also returns
+  `pendingMessages` (id, sender, conversationId, kind, createdAt; max 5).
 - `help` `{for?}` — the authoritative field list and a scaffolded example for one
   operation (or every operation name). Generated from the same schema, so it cannot drift.
-  It does not require an activation.
+  For `issue.open` it also returns `requiredByCategory`; category-specific fields are
+  required in addition to the common set. It does not require an activation.
 - `diagnose` — read-only: configuration digests, database version/matching, broker
   reference. Works without an activation, so an agent can report a precise blocker.
 - `peers` `{after?, limit?, fields?}`; `inbox` `{after?, limit?, fields?}`;
-  `history` `{after?, limit?, peer?, fields?}`. `fields` projects list items to the named
+  `history` `{after?, limit?, peer?, fields?}`. Each peer reports `canSendTo` and
+  `canReceiveFrom` (direction is from you); `canSend`/`canReceive` remain as aliases.
+  `fields` projects list items to the named
   keys (presentation only; storage and acceptance are unchanged).
 - `org.status`; `org.teams.config`;
   `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, fields?}`
@@ -499,13 +503,16 @@ rebind boundary.
   Returns `{created}` or `{extended, reportCount}`. An exact fingerprint extends;
   a near match is `CONFLICT` with candidates; `forceNew` requires `newReason`.
   Same `requestId` with identical input replays the receipt; different input is
-  `CONFLICT`.
+  `CONFLICT`. `help` for `issue.open` reports the category-specific required fields under
+  `requiredByCategory`; the shared `required` list is only the common part.
 - No close, reopen, status or resolution. Issues are append-only reports; humans
   review and commit them in the configured directory.
 
 ### Teams (permission-checked)
 - `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?}`.
-- `team.scale` `{requestId, team, add?: {agent, role, profile?}, remove?, reason, launch?}`.
+- `team.scale` `{requestId, team, add?: {agent, role, profile?}, remove?, reason, launch?}` —
+  when `launch` is true and `profile` is omitted, the template slot's profile for that
+  role is used; if the slot has none, the request is refused with the field named.
 - `team.launch` `{requestId, intent}`.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
 - `team.drain` / `team.retire` / `team.archive` `{requestId, team}`.

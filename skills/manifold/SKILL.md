@@ -40,10 +40,10 @@ activates. Never type an identifier from prose: copy it from a result.
 
 ## All operations
 
-Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadlines + pending in one call);
+Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadlines + pending + up to five pendingMessages);
 `issue.template {category}` / `issue.open {...}` (structured reports about Manifold itself when enabled);
 `help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
-`peers {after?,limit?,fields?}`; `inbox {after?,limit?,fields?}`;
+`peers {after?,limit?,fields?}` (`canSendTo`/`canReceiveFrom`; `canSend`/`canReceive` are aliases); `inbox {after?,limit?,fields?}`;
 `history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;
 `org.list {kind, after?, limit?, assignment?, fields?}` (the paged read for teams, tasks, assignments,
 phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?}` (your work;

@@ -71,6 +71,9 @@ test('help returns a generated contract for every op and one op on demand', t =>
   const all = store.execute(owner, { op: 'help' }) as any;
   assert.ok(all.ops.includes('team.compose') && all.ops.includes('assignment.close'));
   assert.ok(all.ops.length >= 30);
+  const issueHelp = store.execute(owner, { op: 'help', for: 'issue.open' }) as any;
+  assert.ok(issueHelp.requiredByCategory.workflow.includes('currentFlow'));
+  assert.match(issueHelp.note, /category/i);
   const entry = store.execute(owner, { op: 'help', for: 'team.compose' }) as any;
   assert.deepEqual(entry.required, ['op', 'requestId', 'template', 'reason']);
   assert.equal(entry.fields.template.type, 'string');
@@ -139,6 +142,8 @@ test('now combines identity, assignments, deadlines and pending mail', t => {
   const now = store.execute(lead, { op: 'now' }) as any;
   assert.equal(now.whoami.agent, 'lead1');
   assert.ok(now.pending >= 1, 'the assignment notice and the direct message are pending');
+  assert.ok(Array.isArray(now.pendingMessages));
+  assert.ok(now.pendingMessages.some((message: any) => message.sender === 'owner1' && message.conversationId === 'c'));
   assert.equal(now.assignments[0].id, assignment.id);
   assert.equal(now.assignments[0].nextAction, 'report');
   store.close();
@@ -202,4 +207,14 @@ test('the single manifold command runs init without a registration for it', asyn
   assert.ok(readFileSync(join(root, '.pi/manifold/README.md'), 'utf8').includes('/manifold activate'));
   assert.match(notices.at(-1)!, /Created/);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('peers exposes directional send/receive aliases', t => {
+  const f = org(t), store = f.open(), owner = store.bind('owner1', 'owner-session');
+  const peers = store.execute(owner, { op: 'peers', limit: 20 }) as any;
+  const worker = peers.items.find((peer: any) => peer.id === 'worker1');
+  assert.equal(worker.canSendTo, worker.canSend);
+  assert.equal(worker.canReceiveFrom, worker.canReceive);
+  assert.equal(typeof worker.canSendTo, 'boolean');
+  store.close();
 });
