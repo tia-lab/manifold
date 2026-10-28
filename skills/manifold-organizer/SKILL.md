@@ -23,8 +23,9 @@ an explicit capability gap. Teams are load-bearing, not speculative infrastructu
 
 ## Explicit ownership
 
-Every team has one accountable lead. Every assignment has one owner. Before forming
-a team, name who will drain it and who may retire it. Do not create an empty role or
+Every team has one accountable member. Every assignment has one owner. Who that is comes from
+the blueprint and the team record: `lead`, `pm` and `worker` are project names, never Manifold
+terms. Before forming a team, name who will drain it and who may retire it. Do not create an empty role or
 reserve capacity for hypothetical futures.
 
 ## Evidence-backed staffing
@@ -74,7 +75,7 @@ per worker; control mail is independent. Report only as the current topology hol
 Finalize only as the assigner. Complete only as the assignee. A completed handshake
 proves the phase record, not correct code or owner acceptance.
 
-## Own the wait (a lead is responsible, never passive)
+## Own the wait (the accountable member is responsible, never passive)
 
 When you dispatch work, write down the exact thing you are waiting for: assignment
 id, expected phase, from whom, and the required output. Do not go idle without that

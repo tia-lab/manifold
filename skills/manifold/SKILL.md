@@ -38,14 +38,20 @@ activates. Never type an identifier from prose: copy it from a result.
 - Finalize (assigner only): `{"op":"finalize","requestId":"f1","assignment":"<id>","decision":"accept"}`
 - Complete (assignee): `{"op":"complete","requestId":"c1","assignment":"<id>","evidence":"…"}`
 
-## Organization (lead / PM)
-- `{"op":"team.compose","requestId":"c1","template":"crew","size":3,"reason":"…","launch":true}`
-- `{"op":"team.scale","requestId":"g1","team":"<id>","add":{"agent":"w1","role":"worker"},"reason":"grow","launch":true}`
-- `{"op":"team.scale","requestId":"r1","team":"<id>","remove":"w1","reason":"shrink"}`
-- `{"op":"team.drain"|"team.retire"|"team.archive","requestId":"…","team":"<id>"}`
-- `{"op":"assign","requestId":"a1","task":"<id>","team":"<id>","assignee":"w1","goal":"…","acceptance":"…"}`
-- `{"op":"feature.plan","requestId":"p1","feature":"f1","tasks":[{"ref":"t1","kind":"implement","body":"…"}]}`
-- Check `whoami` before staffing: `composeTemplates`, `scaleScope`, `retireOwn`.
+## Organization — only if your permissions allow it
+
+Role, template and slot names are **project data**, not Manifold terms. Never assume a role
+called `lead`, `pm` or `worker`: read what you may do from `whoami.permissions`
+(`composeTemplates`, `scaleTemplates`, `scaleScope`, `retireOwn`, `humanFacing`) and the
+declared names from `org.teams.config`. Shapes below; replace `<…>` with values from results
+and the blueprint.
+
+- compose: `{"op":"team.compose","requestId":"c1","template":"<declared-template>","size":3,"reason":"…","launch":true}`
+- grow: `{"op":"team.scale","requestId":"g1","team":"<team-id>","add":{"agent":"<agent-id>","role":"<slot-role>"},"reason":"grow","launch":true}`
+- shrink: `{"op":"team.scale","requestId":"r1","team":"<team-id>","remove":"<agent-id>","reason":"shrink"}`
+- lifecycle: `{"op":"team.drain"|"team.retire"|"team.archive","requestId":"…","team":"<team-id>"}`
+- assign: `{"op":"assign","requestId":"a1","task":"<task-id>","team":"<team-id>","assignee":"<agent-id>","goal":"…","acceptance":"…"}`
+- plan: `{"op":"feature.plan","requestId":"p1","feature":"<feature>","tasks":[{"ref":"t1","kind":"<declared-kind>","body":"…"}]}`
 
 ## Errors → the exact move
 | code | meaning | do |
@@ -53,7 +59,7 @@ activates. Never type an identifier from prose: copy it from a result.
 | `INACTIVE` | not bound | stop; report to the operator; no retries |
 | `INVALID_REQUEST` | a field is wrong/missing | the message names it; fix **that** field, retry the same `requestId` |
 | `DENIED` | permission/phase/identity | read `whoami` + `org.assignments`; do not retry; report |
-| `LIMIT` | cap/quota/seat | shrink, retire or ask the lead; do not retry |
+| `LIMIT` | cap/quota/seat | shrink, retire or ask the team's accountable member; do not retry |
 | `CONFLICT` | state moved | re-read the current state; retry only with the corrected intent |
 | `STALE_POLICY` / `STALE_ATTEMPT` | configuration/binding changed | stop; the operator reconciles |
 | `TRANSPORT_DEGRADED` | broker unreachable | report; durable mail still exists |
