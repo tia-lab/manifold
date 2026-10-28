@@ -17,9 +17,10 @@ Run: 2026-10-28 · HEAD 9d4fac1 · workspace w9 · broker 127.0.0.1:4222
 | 09 elastic-workflow | **PASS 7/7** | two crews from one pool, launch on scale-add, cap `LIMIT`, remove succeeds (after the L4 fix) |
 | 10 quota-pool | **PASS 5/5 (live)** | PM pane: quota `2/2`; lead pane: ceiling `3 seats`; no team on refusal |
 | 11 topology | **PASS 4/4 (live)** | hub team in real panes; converger finalized; non-converger denied with the hub rule |
+| 12 grow-hold-shrink | **PASS 5/5 (live)** | crew of 3, w1 pane killed, assignment cancelled + reassigned to w2, w1 removed, team drained/retired |
 
-Labels: 01–03, 09, 10, 11 are **live** (real panes). 04–08 are **scripted** (real Store, no
-panes); 12 is live, in progress.
+Labels: 01–03 and 09–12 are **live** (real panes, real agents). 04–08 remain **scripted** (real
+Store, no panes) and are the next candidates for live conversion.
 
 04–08 run as scripted agents on real Stores (`tests/live/semantics.ts`, seconds). 01–03 use real
 panes. The pane-level kill variant of 08 is not re-run (it needs a live session deliberately

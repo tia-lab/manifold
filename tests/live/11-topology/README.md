@@ -1,14 +1,12 @@
-# 11-topology — hub converger authority
+# 11-topology — hub converger authority (live)
 
-## Live delta
-The finalize authority rule with a real Store and a hub team: only a current member holding the
-converger role may finalize. The unit suite covers the same guard in isolation.
+## Method (live)
+A hub team in real panes: the lead composes `hub` size 3 with `launch:true`, assigns a task to
+w1; w1 reports; the lead (converger) finalizes. Then w2 (a plain member) assigns a task to the
+lead, the lead reports, and w2's finalize is refused.
 
-## Method
-`node --experimental-strip-types tests/live/semantics-elastic.ts` (fresh /tmp root, real Store,
-`hub` template with `convergerRole: lead`). Writes `verified.json`.
-
-## Success criteria
-1. The converger assigner finalizes its own hub assignment (`state=finalized`).
-2. A non-converger member assigning its own task cannot finalize it:
-   `DENIED: Hub aggregation is exclusive to the hub role.`
+## Success criteria (verify.ts)
+1. A hub team is active.
+2. The converger assigner finalized its assignment (`finalized`/`completion_sent`).
+3. The non-converger finalize was denied and the assignment stayed `reported`.
+4. The denial names the hub rule in the non-converger's session log.
