@@ -15,7 +15,7 @@ import {
 	readRegularFile
 } from '../paths.ts'
 
-export const POINTER_PATH = '.pi/manifold/project.json'
+export const POINTER_PATH = '.pi/manifold/config.json'
 export const LOCK_PATH = '.pi/manifold/lock.json'
 export const PROFILES_DIR = '.pi/manifold/profiles'
 export const DB_PATH = '.pi/manifold/state/manifold.sqlite'
@@ -44,18 +44,18 @@ export function readProject(root: string): ProjectFile {
 	requireThat(
 		bytes,
 		'STORAGE_UNAVAILABLE',
-		'.pi/manifold/project.json is required; provide an inline profile or profile catalog, ' +
+		'.pi/manifold/config.json is required; provide an inline profile or profile catalog, ' +
 			'or run /manifold init to create a minimal project.'
 	)
 	let value: unknown
 	try {
 		value = JSON.parse(bytes.toString('utf8'))
 	} catch {
-		throw new ManifoldError('INVALID_REQUEST', 'project.json is not valid JSON.')
+		throw new ManifoldError('INVALID_REQUEST', 'config.json is not valid JSON.')
 	}
 	const parsed = ProjectFileSchema.safeParse(value)
 	if (!parsed.success)
-		throw new ManifoldError('INVALID_REQUEST', 'Invalid project.json.')
+		throw new ManifoldError('INVALID_REQUEST', 'Invalid config.json.')
 	return 'profiles' in parsed.data
 		? { kind: 'reference', pointer: parsed.data }
 		: { kind: 'inline', profile: parsed.data }
@@ -215,7 +215,7 @@ export function archivePointer(
 	pointer: ProfilePointer,
 	token: string
 ): string {
-	const relative = ROLLBACK_DIR + '/project.json.' + token
+	const relative = ROLLBACK_DIR + '/config.json.' + token
 	const path = safePath(root, relative)
 	ensurePrivateDirectory(dirname(path))
 	atomicWriteFile(path, Buffer.from(JSON.stringify(pointer), 'utf8'), {

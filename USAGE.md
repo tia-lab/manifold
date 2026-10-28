@@ -5,12 +5,12 @@ Practical configuration and operation guide. The normative contracts are in
 
 ## One entry point
 
-`.pi/manifold/project.json` is the only runtime configuration file. Manifold
-does not ship or read `.pi/manifold/config.json` or `.pi/manifold/teams.json`; they were
-removed and there is no fallback. If `project.json` is absent, activation fails closed:
+`.pi/manifold/config.json` is the only runtime configuration file. Manifold reads
+no other configuration file and has no fallback. If `config.json` is absent,
+activation fails closed:
 
 ```text
-STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.
+STORAGE_UNAVAILABLE: .pi/manifold/config.json is required; provide an inline profile or profile catalog.
 ```
 
 The file has exactly one of two strict shapes:
@@ -23,24 +23,23 @@ The file has exactly one of two strict shapes:
 Do not mix fields from the two shapes; unknown or mixed fields are refused with
 `INVALID_REQUEST`.
 
-### Upgrading from the old files
+### Existing databases
 
-`.pi/manifold/config.json` and `.pi/manifold/teams.json` were removed and are never read. For an
-existing **v2** database, stop live work, write `project.json`, and run
-`/manifold rebind {"reason":"project.json cutover"}` at a safe boundary. The
-manifest shape changed (there is no separate `teams` selector), so database
-metadata does not match until that rebind; activation and operations fail closed
-rather than silently reinitializing history.
+For an existing **v2** database, stop live work, write `config.json`, and run
+`/manifold rebind {"reason":"config.json cutover"}` at a safe boundary. The
+manifest shape has no separate `teams` selector, so database metadata does not
+match until that rebind; activation and operations fail closed rather than
+silently reinitializing history.
 
 This does not upgrade an old-policy **v1** database: the version/policy guard
 blocks it and there is no migration path here. Do not reset history to force it.
 
 ## Minimal communication-only configuration
 
-The smallest valid project is `examples/project.example.json` (eight keys, one agent, no teams):
-copy it to `.pi/manifold/project.json` and activate.
+The smallest valid project is `examples/config.example.json` (eight keys, one agent, no teams):
+copy it to `.pi/manifold/config.json` and activate.
 
-Create `.pi/manifold/project.json` at the project root:
+Create `.pi/manifold/config.json` at the project root:
 
 ```json
 {
@@ -74,7 +73,7 @@ Omitted fields use the schema defaults:
 | `roles`                 | 1..64 role entries. `sendTo` is default-deny; each route is `{ "role": "...", "scope": "same-team" }` or `"project"`.                                  |
 | `teamIds`               | 1..64 declared team names.                                                                                                                             |
 | `agents`                | 1..256 agents: `id`, `role`, `team`, optional `parentId`. Roles and teams must resolve.                                                                |
-| *(activation limits)*   | Not a profile field: `project.json` `limits` carry `maxActiveAttempts` (default `8`, range 1..256) and the reserved-attempt budget.                       |
+| *(activation limits)*   | Not a profile field: `config.json` `limits` carry `maxActiveAttempts` (default `8`, range 1..256) and the reserved-attempt budget.                       |
 | `connection.serversEnv` | Name of the environment variable holding NATS server URLs. Only the name is stored.                                                                    |
 | `connection.auth`       | `{"mode":"none"}`, `{"mode":"token","tokenEnv":"..."}` or `{"mode":"creds","fileEnv":"..."}`. Credentials stay in the environment/file, never in JSON. |
 | `teams`                 | Optional team-management object. Omit it for communication only.                                                                                       |
@@ -104,14 +103,14 @@ export MANIFOLD_NATS_SERVERS=nats://127.0.0.1:4222
 ```
 
 Without a broker, durable local operations still work; transport reports
-degradation. Never put tokens, passwords or credential paths in `project.json`.
+degradation. Never put tokens, passwords or credential paths in `config.json`.
 
 ## Optional teams
 
 Add a top-level `teams` object to the same inline file. It uses the compact
 profile team shape: `templates`, optional `taskKinds`, `caps`, `permissions`,
 `launchProfiles` and `deadlines`. A complete, validated example is
-[`examples/project.teams.example.json`](examples/project.teams.example.json): one `squad`
+[`examples/config.teams.example.json`](examples/config.teams.example.json): one `squad`
 template, task kind, caps, permissions and a launch profile.
 
 ```json
@@ -264,7 +263,7 @@ explicitly selected clone/use profiles into one effective manifest and one
 optional blueprint. The primary is `active`; `active_profiles[0]` must equal
 it. There is no implicit all-profiles mode.
 
-`.pi/manifold/project.json`:
+`.pi/manifold/config.json`:
 
 ```json
 {
@@ -332,7 +331,7 @@ of their project files:
 ```
 
 The effective policy has both teams and all three agents. Activation limits
-(`maxActiveAttempts`, `reservedAttempts`) are declared once in `project.json`;
+(`maxActiveAttempts`, `reservedAttempts`) are declared once in `config.json`;
 profiles never carry them and composition never sums them. If the selected
 profiles define `teams`, all of them must define it;
 template, task-kind, permission and launch-profile ids are unioned, and identical
@@ -349,7 +348,7 @@ authoritative.
 While composition is enabled, `status`, `recover`, `gc` and `add` work.
 `update`, `clone` and `remove` are refused for any name in `active_profiles`;
 `use` and `switch` are refused entirely. Change the selection by editing
-`project.json` and rebinding at a safe boundary. Selected inputs must remain
+`config.json` and rebinding at a safe boundary. Selected inputs must remain
 valid: a missing or mismatched lock/cache/clone fails closed, and any pending
 journal requires `/manifold profile recover`.
 
@@ -365,7 +364,7 @@ input reports `compositionError` and no healthy policy/blueprint digests.
 
 | Path                                                  | Owner       | Edit?                                                                |
 | ----------------------------------------------------- | ----------- | -------------------------------------------------------------------- |
-| `.pi/manifold/project.json`                           | project     | **Yes** — the only runtime configuration entry.                      |
+| `.pi/manifold/config.json`                           | project     | **Yes** — the only runtime configuration entry.                      |
 | `.pi/manifold/profiles/NAME.json`                     | project     | **Yes** for clone profiles; tracked and editable.                    |
 | `.pi/manifold/lock.json`                              | Manifold    | No — pins fetched `use` profiles. Regenerate with `update`.          |
 | `.pi/manifold/cache/`                                 | Manifold    | No — ignored content-addressed cache and rollback material.          |
@@ -374,7 +373,7 @@ input reports `compositionError` and no healthy policy/blueprint digests.
 | `.pi/manifold/state/`                                 | Manifold    | No — SQLite database, WAL and SHM; authoritative history.            |
 | `.pi/manifold/sessions/<agent>/`                      | Pi launcher | No — ignored session transcripts.                                    |
 
-`project.json`, clone files, `lock.json`, cache and runtime state have separate
+`config.json`, clone files, `lock.json`, cache and runtime state have separate
 jobs. Do not copy, rename or hand-edit generated files to change policy.
 
 ## Commands
@@ -391,8 +390,8 @@ Create a configuration explicitly (activation never scaffolds one):
 /manifold init <agent-id> <role>
 ```
 
-It writes a minimal, schema-validated `.pi/manifold/project.json` (same shape as
-`examples/project.example.json`) and refuses when a configuration already exists. Then
+It writes a minimal, schema-validated `.pi/manifold/config.json` (same shape as
+`examples/config.example.json`) and refuses when a configuration already exists. Then
 `/manifold activate`.
 
 | Command                                                  | Purpose                                                                                   |
@@ -418,7 +417,7 @@ It writes a minimal, schema-validated `.pi/manifold/project.json` (same shape as
 
 `/manifold profile migrate` no longer exists. A pre-existing journal whose
 operation is `migrate` is recover-only, but `recover` requires the catalog form:
-restore the reference `project.json`, run `/manifold profile recover`, then adopt
+restore the reference `config.json`, run `/manifold profile recover`, then adopt
 the inline form. The inline form does not accept a pending journal.
 
 ## Operations (agent reference)
@@ -426,7 +425,7 @@ the inline form. The inline form does not accept a pending journal.
 Every call is one JSON object with `op` and only the listed fields (`Id` = 1–64 of
 `[A-Za-z0-9_-]`). What *you* may do is not in this file: read `whoami.permissions` and the active
 teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `org.teams`,
-`org.tasks`), never from prose. A minimal valid project is `examples/project.example.json`.
+`org.tasks`), never from prose. A minimal valid project is `examples/config.example.json`.
 
 ### Session and reads
 - `status` — binding, project, pending count.
@@ -475,7 +474,7 @@ carry the pending count and up to three senders, never message bodies.
 
 ### Issue reporting (optional)
 
-Enabled only when `.pi/manifold/project.json` has an active block:
+Enabled only when `.pi/manifold/config.json` has an active block:
 
 ```json
 "issue": {
@@ -516,7 +515,7 @@ and their exact recovery are in `skills/manifold/SKILL.md`.
 
 ## Safe change, reload and rebind boundary
 
-Change `project.json` or an active clone only when no work is in flight:
+Change `config.json` or an active clone only when no work is in flight:
 
 - no live attempts;
 - no active assignments or unreleased claims;
@@ -528,7 +527,7 @@ Change `project.json` or an active clone only when no work is in flight:
 
 Then:
 
-1. Edit `project.json` (or the active clone file).
+1. Edit `config.json` (or the active clone file).
 2. Run `/manifold rebind {"reason":"describe the change"}` at that boundary.
 3. Start a new session or explicitly re-activate; existing sessions do not
    silently reload policy.
@@ -547,16 +546,16 @@ force a change.
 
 | Result                                                                                                      | Meaning and recovery                                                                                                          |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `STORAGE_UNAVAILABLE: .pi/manifold/project.json is required; provide an inline profile or profile catalog.` | Create the inline or catalog file. Legacy files do not substitute.                                                            |
+| `STORAGE_UNAVAILABLE: .pi/manifold/config.json is required; provide an inline profile or profile catalog.` | Create the inline or catalog file. Legacy files do not substitute.                                                            |
 | `INVALID_REQUEST` with a schema detail                                                                      | Fix the named field; mixed inline/catalog fields and unknown fields are refused.                                              |
 | `INVALID_REQUEST` on `allow_multi_profile` / `active_profiles`                                              | Composition is opt-in. Set `allow_multi_profile: true` and an explicit, unique, in-catalog `active_profiles` list whose first entry is `active`. Inline config cannot use either field. A selected profile owning a `__proto__` definition key is also refused; `constructor`/`toString` remain valid own ids. |
-| `CONFLICT` on a composition or a selected-profile command                                                   | Shared duplicate ids or connection/human-facing definitions differ, or a catalog command tried to mutate a selected profile. Make shared definitions identical; change selection in `project.json` at a safe boundary. |
+| `CONFLICT` on a composition or a selected-profile command                                                   | Shared duplicate ids or connection/human-facing definitions differ, or a catalog command tried to mutate a selected profile. Make shared definitions identical; change selection in `config.json` at a safe boundary. |
 | `STORAGE_UNAVAILABLE` on a selected composition input or journal                                            | A selected lock/cache/clone is missing or mismatched, or a journal is pending. Repair the named input or run `/manifold profile recover`; do not delete history. |
 | `STORAGE_UNAVAILABLE` naming `/manifold profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
 | `STORAGE_UNAVAILABLE` naming `/manifold profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
 | `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold rebind`, then restart/re-activate. |
 | `STALE_ATTEMPT` / `CONFLICT` from rebind                                                                    | Live work or a reference boundary blocks the change. Complete or stop that work; do not delete the database.                  |
-| `INVALID_REQUEST` on `add/update/use/switch/clone/remove`                                                   | The project uses inline configuration. Use `project.json` directly, or move to the catalog form first.                        |
+| `INVALID_REQUEST` on `add/update/use/switch/clone/remove`                                                   | The project uses inline configuration. Use `config.json` directly, or move to the catalog form first.                        |
 | `DENIED`                                                                                                    | The project is not trusted, or a path is a symlink/non-regular file outside the safe root.                                    |
 
 Never delete the SQLite database to recover from a configuration error: it owns
@@ -566,7 +565,7 @@ accepted messages, assignments and history. Configuration recovery is by command
 
 Both inline examples, the catalog clone example and the composed `core` +
 `research` example were loaded with `loadActiveConfiguration` against temporary
-project roots; mixed fields and a missing project.json were refused as shown.
+project roots; mixed fields and a missing config.json were refused as shown.
 The composition example produced both teams and all three agents, with limits
 staying project-level (`maxActiveAttempts: 8`). Direct command probes confirmed inline status, composed
 status and refusal of composition-changing catalog mutations before writes.

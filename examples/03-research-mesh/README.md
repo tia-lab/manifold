@@ -6,7 +6,7 @@ multi-source analysis, literature surveys, or competing hypotheses.
 
 ## File
 
-- project.json - one inline object with the embedded teams object.
+- config.json - one inline object with the embedded teams object.
 
 ## What the teams object declares
 

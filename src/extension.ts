@@ -43,8 +43,6 @@ export default function manifold(pi: ExtensionAPI,
     try {
       text = store && binding ? footerStatus(StatusSchema.parse(store.execute(binding, { op: 'status' })), pump?.state ?? 'pending',
         attention?.state, ui.theme, watchdog?.state) : undefined;
-      // Legacy config files are ignored; say so where the operator already looks.
-      if (text && store?.legacyFiles.length) text += ' · legacy ' + store.legacyFiles.join(',') + ' ignored';
     } catch (error) { errorCode = safeError(error).code; }
     try {
       if (errorCode) text = `${ui.theme?.fg('error', '○') ?? '○'} Manifold · ${errorCode}`;
@@ -205,7 +203,7 @@ export default function manifold(pi: ExtensionAPI,
     catch { return []; }
   };
   const menuView = (root: string): MenuView => {
-    let projectId = 'no project.json';
+    let projectId = 'no config.json';
     let agents: string[] = [];
     try {
       const configuration = loadActiveConfiguration(root);
@@ -236,8 +234,8 @@ export default function manifold(pi: ExtensionAPI,
     } else {
       if (agents.length)
         items.push({ action: 'activate', label: 'Activate', hint: 'bind this session as an agent' });
-      if (!existsSync(join(root, '.pi/manifold/project.json')))
-        items.push({ action: 'init', label: 'Create project', hint: 'minimal project.json and README' });
+      if (!existsSync(join(root, '.pi/manifold/config.json')))
+        items.push({ action: 'init', label: 'Create project', hint: 'minimal config.json and README' });
     }
     items.push({ action: 'doctor', label: 'Doctor', hint: 'configuration, digest and capacity report' });
     if (binding) {

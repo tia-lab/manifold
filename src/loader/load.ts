@@ -1,5 +1,4 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ZodType } from 'zod';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { digest, projectRoot } from '../policy.ts';
@@ -16,7 +15,7 @@ import type {
 import { readOptionalRegularFile } from './paths.ts';
 import { assertSelectedLockConsistency, assertUseEntry, readSelected } from './selected.ts';
 
-const POINTER_PATH = '.pi/manifold/project.json';
+const POINTER_PATH = '.pi/manifold/config.json';
 const LOCK_PATH = '.pi/manifold/lock.json';
 const JOURNAL_PATH = '.pi/manifold/journal.json';
 const POINTER_LIMIT = 64 * 1024;
@@ -42,8 +41,8 @@ function readProject(root: string, schemas: LoaderSchemas): { value: ProjectFile
   const bytes = readOptionalRegularFile(root, POINTER_PATH, POINTER_LIMIT);
   if (!bytes) return null;
   return {
-    value: parseSchema(schemas.ProjectSchema, parseJson(bytes, 'INVALID_REQUEST', 'project.json'),
-      'INVALID_REQUEST', 'Invalid project.json'),
+    value: parseSchema(schemas.ProjectSchema, parseJson(bytes, 'INVALID_REQUEST', 'config.json'),
+      'INVALID_REQUEST', 'Invalid config.json'),
     bytes,
   };
 }
@@ -118,10 +117,6 @@ function assertLockConsistency(pointer: ProfilePointer, lock: ProfileLock | null
   }
 }
 
-function legacyFiles(root: string): string[] {
-  return ['config.json', 'teams.json'].map(name => '.pi/manifold/' + name)
-    .filter(path => existsSync(join(root, path)))}
-
 function validateIssueConfig(config: ReturnType<typeof expandProfile>['manifest']['issue']): void {
 	if (!config?.active) return;
 	const path = config.path;
@@ -135,12 +130,11 @@ function validateIssueConfig(config: ReturnType<typeof expandProfile>['manifest'
 	}
 }
 
-function configuration(root: string, expanded: ReturnType<typeof expandProfile>, sourceDigest: string,
+function configuration(expanded: ReturnType<typeof expandProfile>, sourceDigest: string,
   pointer: ProfilePointer | null, lockEntry: LockEntry | null, active: string | null,
   allowMultiProfile: boolean, activeProfiles: string[], limits: Limits): LoadedConfiguration {
   validateIssueConfig(expanded.manifest.issue);
   return {
-    legacyFiles: legacyFiles(root),
     mode: pointer ? 'profile' : 'inline',
     manifest: expanded.manifest,
     teams: expanded.teams,
@@ -171,7 +165,7 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
   const inputs = names.map(name => readSelected(root, pointer, lock, name, selected !== null));
   if (selected === null) {
     const only = inputs[0];
-    return configuration(root, only.expanded, only.sourceDigest, pointer, only.lockEntry, active, false, names, pointer.limits);
+    return configuration(only.expanded, only.sourceDigest, pointer, only.lockEntry, active, false, names, pointer.limits);
   }
   const expanded = composeExpanded(inputs.map(input => ({
     name: input.name,
@@ -179,13 +173,13 @@ function loadProfile(root: string, pointer: ProfilePointer, schemas: LoaderSchem
     manifest: input.expanded.manifest,
     teams: input.expanded.teams,
   })), root);
-  return configuration(root, expanded, compositionSourceDigest(inputs), pointer,
+  return configuration(expanded, compositionSourceDigest(inputs), pointer,
     inputs[0].lockEntry, active, true, names, pointer.limits);
 }
 
 function loadInline(root: string, profile: InlineProject, bytes: Buffer): LoadedConfiguration {
   const expanded = expandProfile(profile, profile.projectId, root);
-  return configuration(root, expanded, sha256Hex(bytes), null, null, null, false, [], profile.limits);
+  return configuration(expanded, sha256Hex(bytes), null, null, null, false, [], profile.limits);
 }
 
 export function createLoader(schemas: LoaderSchemas): (rootInput: string) => LoadedConfiguration {
@@ -193,11 +187,9 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
     const root = projectRoot(rootInput);
     const journal = readJournalState(root);
     const project = readProject(root, schemas);
-    const stale = legacyFiles(root);
     requireThat(project, 'STORAGE_UNAVAILABLE',
-      '.pi/manifold/project.json is required; provide an inline profile or profile catalog, ' +
-      'or run /manifold init to create a minimal project.' +
-      (stale.length ? ' Legacy files present but not read: ' + stale.join(', ') + '.' : ''));
+      '.pi/manifold/config.json is required; provide an inline profile or profile catalog, ' +
+      'or run /manifold init to create a minimal project.');
     if ('profiles' in project.value) {
       if (journal.present && (journal.affectsActive || project.value.allow_multi_profile)) {
         throw new ManifoldError('STORAGE_UNAVAILABLE',
@@ -206,7 +198,7 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
       return loadProfile(root, project.value, schemas, journal.present);
     }
     requireThat(!journal.present, 'STORAGE_UNAVAILABLE',
-      'A profile journal exists; restore reference project.json and run /manifold profile recover.');
+      'A profile journal exists; restore reference config.json and run /manifold profile recover.');
     return loadInline(root, project.value, project.bytes);
   };
 }

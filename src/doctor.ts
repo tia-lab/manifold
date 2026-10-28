@@ -13,7 +13,6 @@ export interface DoctorReport {
     blueprintDigest: string;
     limitsDigest: string;
   } | { error: { code: string; message: string } };
-  legacyFiles: string[];
   database: {
     present: boolean;
     version?: number;
@@ -27,8 +26,6 @@ export interface DoctorReport {
 // Read-only diagnostics in two phases: phase 1 never opens a Store (so it works exactly on
 // the roots that refuse activation), phase 2 reports the active session the caller passes in.
 export function doctorReport(root: string, session?: unknown): DoctorReport {
-  const legacyFiles = ['.pi/manifold/config.json', '.pi/manifold/teams.json']
-    .filter(path => existsSync(join(root, path)));
   let config: DoctorReport['config'];
   let loaded: ReturnType<typeof loadActiveConfiguration> | undefined;
   try {
@@ -66,5 +63,5 @@ export function doctorReport(root: string, session?: unknown): DoctorReport {
       }
     } finally { db.close(); }
   }
-  return { root, config, legacyFiles, database, broker, session: session ?? null };
+  return { root, config, database, broker, session: session ?? null };
 }

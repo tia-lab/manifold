@@ -5,8 +5,6 @@ import { join, relative, resolve } from 'node:path';
 
 const repo = resolve(import.meta.dirname, '..');
 const LEGACY_FILES = [
-  '.pi/manifold/config.json',
-  '.pi/manifold/teams.json',
   '.pi/manifold/profiles/manifold.json',
   '.pi/manifold/profiles/research.json',
   '.pi/manifold/profiles/research/SKILL.md',
@@ -32,7 +30,7 @@ const matching = (pattern: RegExp) => scanned.filter(file => !file.endsWith('rep
 
 test('obsolete configuration, profiles and op names are gone', () => {
   for (const file of LEGACY_FILES) assert.equal(existsSync(join(repo, file)), false, file);
-  const catalog = JSON.parse(readFileSync(join(repo, '.pi/manifold/project.json'), 'utf8'));
+  const catalog = JSON.parse(readFileSync(join(repo, '.pi/manifold/config.json'), 'utf8'));
   assert.deepEqual(Object.keys(catalog.profiles), ['pm-managed']);
   assert.deepEqual(catalog.limits, { maxActiveAttempts: 20, reservedAttempts: 1, maxStoredMessages: 200000 });
   assert.deepEqual(matching(/org\.blueprint/), [], 'the legacy op name must not remain');

@@ -17,7 +17,7 @@ if (process.argv[2] === 'prepare') {
   const root = mkdtempSync(join(base, 'communication-'));
   const nonce = randomUUID();
   let input: any;
-  try { input = JSON.parse(readFileSync(join(repo, 'examples/communication.project.json'), 'utf8')); }
+  try { input = JSON.parse(readFileSync(join(repo, 'examples/communication.config.json'), 'utf8')); }
   catch { throw new ManifoldError('INVALID_REQUEST', 'Invalid communication example; refusing fixture activation.'); }
   const { projectId: _exampleProject, limits: _exampleLimits, ...profile } = input;
   const projectId = 'experiment_' + nonce;
@@ -38,7 +38,7 @@ if (process.argv[2] === 'prepare') {
   };
   InlineProjectSchema.parse(inline);
   mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(inline, null, 2));
+  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(inline, null, 2));
   writeFileSync(join(root, 'run.json'), JSON.stringify({ root, nonce, projectId }));
   const store = new Store(root); store.close(); // Initialize before concurrent Pi activation.
   console.log(JSON.stringify({ root, nonce, projectId }));

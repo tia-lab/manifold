@@ -91,7 +91,7 @@ function writeProfile(root: string, value: any): void {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   const digest = sha256(bytes);
   writeBytes(root, '.pi/manifold/cache/profiles/' + digest + '.json', bytes);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId: 'profile_project', active: 'main',
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { main: { mode: 'use', source: SOURCE, version: 'v1' } },
@@ -107,9 +107,9 @@ function writeProfile(root: string, value: any): void {
 }
 
 function addInactiveDrift(root: string): void {
-  const pointer = readJson(root, '.pi/manifold/project.json');
+  const pointer = readJson(root, '.pi/manifold/config.json');
   pointer.profiles.solo = { mode: 'use', source: SOURCE, version: 'v2' };
-  writeJson(root, '.pi/manifold/project.json', pointer);
+  writeJson(root, '.pi/manifold/config.json', pointer);
   const lock = readJson(root, '.pi/manifold/lock.json');
   lock.profiles.solo = { ...lock.profiles.main, version: 'v3' };
   writeJson(root, '.pi/manifold/lock.json', lock);
@@ -119,7 +119,7 @@ function addInactiveDrift(root: string): void {
 function writeClone(root: string, value: any): void {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   writeBytes(root, '.pi/manifold/profiles/local.json', bytes);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId: 'profile_project', active: 'local',
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { local: { mode: 'clone' } },

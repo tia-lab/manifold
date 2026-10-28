@@ -49,7 +49,7 @@ export type Profile = z.infer<typeof ProfileSchema>;
 export type ProfileTeams = z.infer<typeof ProfileTeamsSchema>;
 export type PortableLaunchProfile = z.infer<typeof PortableLaunchProfileSchema>;
 
-// Unified inline project.json: the compact profile plus the project identity the
+// Unified inline config.json: the compact profile plus the project identity the
 // pointer used to supply. The strict object rejects reference-only active/profiles.
 export const InlineProjectSchema = z.strictObject({
   ...ProfileSchema.shape,

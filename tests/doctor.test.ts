@@ -21,7 +21,6 @@ test('doctor phase 1 reports the config in use, digests and a healthy database',
     assert.equal(report.database.present, true);
     assert.equal(report.database.version, 3);
     assert.equal(report.broker, 'missing');
-    assert.deepEqual(report.legacyFiles, []);
     assert.equal(report.session, null);
   } finally { if (previous !== undefined) process.env.MANIFOLD_TEST_NATS = previous; }
 });
@@ -36,23 +35,21 @@ test('doctor reports a stale digest instead of claiming a match', t => {
   assert.match(JSON.stringify(report.config), /policyDigest/);
 });
 
-test('doctor lists legacy files and never writes to the database', t => {
+test('doctor ignores unrelated files and never writes to the database', t => {
   const f = fixture(t);
   f.open().close();
-  writeFileSync(join(f.root, '.pi/manifold/config.json'), '{"legacy":true}');
+  writeFileSync(join(f.root, '.pi/manifold/unrelated.json'), '{"ignored":true}');
   const before = readFileSync(state(f.root));
   const report = doctorReport(f.root);
-  assert.deepEqual(report.legacyFiles, ['.pi/manifold/config.json']);
+  assert.ok('mode' in report.config);
   assert.equal(readFileSync(state(f.root)).equals(before), true);
 });
 
 test('doctor still explains a root that cannot load', t => {
   const f = fixture(t);
   f.open().close();
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), '{"legacy":true}');
-  rmSync(join(f.root, '.pi/manifold/project.json'));
+  rmSync(join(f.root, '.pi/manifold/config.json'));
   const report = doctorReport(f.root);
-  assert.match(JSON.stringify(report.config), /project\.json is required/);
-  assert.match(JSON.stringify(report.config), /teams\.json/);
+  assert.match(JSON.stringify(report.config), /config\.json is required/);
   assert.equal(report.database.present, true);
 });

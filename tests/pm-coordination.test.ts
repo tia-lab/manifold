@@ -26,7 +26,7 @@ function pmFixture(t: { after(fn: () => void): void }) {
   profile.agents = profile.agents.filter((agent: { id: string }) => original.includes(agent.id));
   // The PM owns its work team, so the fixture grants pm-work composition to the pm role.
   writeFileSync(join(root, '.pi/manifold/profiles/pm-managed.json'), JSON.stringify(profile));
-  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
+  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify({
     format: 1,
     projectId: 'pm_test',
     active: 'pm-managed',

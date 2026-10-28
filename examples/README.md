@@ -1,7 +1,7 @@
 # Manifold examples
 
 Concrete, ready-to-adapt configurations for common Manifold uses. Each folder is
-self-contained: one `.pi/manifold/project.json` plus this README explaining what it
+self-contained: one `.pi/manifold/config.json` plus this README explaining what it
 sets up and how it is organized at runtime.
 
 | Folder                  | Use case                                      | Teams object | Topology   |
@@ -11,11 +11,10 @@ sets up and how it is organized at runtime.
 | 03-research-mesh        | Parallel research that converges on a lead    | present      | mesh       |
 | 04-sequential-pipeline  | Strict design -> implement -> review pipeline | present      | sequential |
 
-## project.json
+## config.json
 
-One strict JSON object: the compact profile plus `projectId`. There is no separate
-config.json or teams.json and no legacy fallback; a missing project.json refuses
-activation even if older files remain on disk.
+One strict JSON object: the compact profile plus `projectId`. There is no other
+configuration file and no fallback; a missing `config.json` refuses activation.
 
 - Omit `teams` for communication only. Every organization op (team._,
   feature.dispatch, org._) is denied.
@@ -26,7 +25,7 @@ activation even if older files remain on disk.
 
 ## Using an example
 
-1. Copy its `project.json` into your project as `.pi/manifold/project.json`.
+1. Copy its `config.json` into your project as `.pi/manifold/config.json`.
 2. Export the NATS servers env var named in `connection.serversEnv`.
 3. Launch-profile `cwd` values are relative to the project root (`.` means the
    root). Change them to the directory the agent should start in.
@@ -41,7 +40,7 @@ and are not checked until the profile is expanded against a real project root.
 
 ## Shared fixtures
 
-examples/communication.project.json is the canonical communication-only base read
+examples/communication.config.json is the canonical communication-only base read
 by tests/helpers.ts and scripts/experiment.ts. The teams example used by schema and
-blueprint tests is examples/02-engineering-workflow/project.json. Do not rename
+blueprint tests is examples/02-engineering-workflow/config.json. Do not rename
 them without updating those readers.

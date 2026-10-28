@@ -43,9 +43,9 @@ const create = (requestId: string) => ({
   op: 'team.compose' as const, requestId, template: 'pipeline', size: 2, reason: 'inline probe', launch: false,
 });
 
-test('inline communication-only ignores a legacy teams.json and denies organization mutations', (t) => {
+test('inline communication-only ignores an unrelated file and denies organization mutations', (t) => {
   const f = fixture(t);
-  writeFileSync(join(f.root, '.pi/manifold/teams.json'), JSON.stringify(teamsBlueprint()));
+  writeFileSync(join(f.root, '.pi/manifold/unrelated.json'), JSON.stringify(teamsBlueprint()));
   const store = f.open(), owner = store.bind('human', 'owner-session');
   assert.equal(store.teamsBlueprint, undefined);
   assert.equal(store.execute(owner, { op: 'org.status' }).ok, true);
@@ -62,7 +62,7 @@ test('inline teams object enables organization work', (t) => {
 
 test('malformed or mixed inline shapes are refused', (t) => {
   const f = orgFixture(t);
-  const path = join(f.root, '.pi/manifold/project.json');
+  const path = join(f.root, '.pi/manifold/config.json');
   const project = JSON.parse(readFileSync(path, 'utf8'));
 
   writeFileSync(path, JSON.stringify({ ...project, teams: true }));
@@ -76,7 +76,7 @@ test('malformed or mixed inline shapes are refused', (t) => {
 });
 
 test('the reserved control identity cannot be declared as an agent or role', () => {
-  const example = JSON.parse(readFileSync(join(repoRoot, 'examples/communication.project.json'), 'utf8'));
+  const example = JSON.parse(readFileSync(join(repoRoot, 'examples/communication.config.json'), 'utf8'));
   const { projectId, limits: _limits, ...compact } = example;
   const controlAgent = structuredClone(compact);
   controlAgent.agents[0].id = 'control';

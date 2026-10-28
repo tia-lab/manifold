@@ -8,7 +8,7 @@ the normative contract for the composition patch; default-off behavior is unchan
 ## Scope
 
 Composition is available only in the **reference/catalog** form of
-`.pi/manifold/project.json`. The inline form is unchanged: it has no catalog and
+`.pi/manifold/config.json`. The inline form is unchanged: it has no catalog and
 no selection fields. Composition is explicit; there is no implicit all-profiles
 mode, no automatic namespace/ref rewriting and no second scheduler or database.
 
@@ -16,7 +16,7 @@ Each selected profile must already be a valid compact profile on its own.
 Composition merges independently valid profiles; it does not repair missing
 roles, templates or references.
 
-## Public project.json selection
+## Public config.json selection
 
 ```json
 {
@@ -42,7 +42,7 @@ roles, templates or references.
   absent. That preserves today's single-active behavior exactly.
 - `active_profiles` with `allow_multi_profile: false` is `INVALID_REQUEST`,
   never ignored.
-- Inline `project.json` rejects both fields as unknown fields.
+- Inline `config.json` rejects both fields as unknown fields.
 - Selection failures (missing selection, empty list, duplicate name, unknown
   name, more than 32 names, or `active` not first) are `INVALID_REQUEST`.
   Definition conflicts are `CONFLICT`. Selected input corruption or a pending
@@ -166,11 +166,11 @@ Catalog commands keep their existing default-off behavior. When
 | `update NAME [VERSION]` | Allowed only when `NAME` is not selected. A selected name is rejected with `CONFLICT` before fetch, cache write, journal or rebind. |
 | `clone NAME` | Allowed only when `NAME` is not selected. A selected name is rejected with `CONFLICT` before effects. |
 | `remove NAME` | Allowed only when `NAME` is not selected. A selected name is rejected with `CONFLICT` before effects. |
-| `use NAME`, `switch NAME` | Rejected with `CONFLICT` while composition is enabled. Change the primary/selection by editing `project.json` and rebinding at a safe boundary. |
+| `use NAME`, `switch NAME` | Rejected with `CONFLICT` while composition is enabled. Change the primary/selection by editing `config.json` and rebinding at a safe boundary. |
 
 Unsupported mutations must fail before effects. A selected profile is not
 silently updated, cloned or removed while it is part of the effective
-composition; use `project.json` to change the selection. `add` never refetches
+composition; use `config.json` to change the selection. `add` never refetches
 or repins selected content: disable composition at the existing safe boundary,
 repair the profile with `update`, then re-enable composition. Recovery and the
 shared operator lock semantics are unchanged.
@@ -244,7 +244,7 @@ Precise limits:
   divergent versions of the same id;
 - one `humanFacingRole` and one `connection` across the selection;
 - one primary-global budget set and one effective blueprint/checkpoint;
-- the selection is changed by editing `project.json`, not by catalog commands;
+- the selection is changed by editing `config.json`, not by catalog commands;
 - no automatic rebind, namespacing, external research, UI or autonomous
   scheduler is added by this feature;
 - `__proto__` is reserved for composed definitions; `constructor`/`toString`

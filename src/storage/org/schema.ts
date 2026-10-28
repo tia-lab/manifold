@@ -110,7 +110,7 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     requireThat(count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL') === 0, 'STALE_ATTEMPT',
       'Schema v3 upgrade requires zero live attempts.')
     // A schema upgrade may legitimately coincide with a policy change (limits moved
-    // into project.json). That is only safe at the full release boundary; the caller
+    // into config.json). That is only safe at the full release boundary; the caller
     // must rebind immediately afterwards. Work in flight still refuses the upgrade.
     if (row.policy !== policy) {
       const pending = count("SELECT COUNT(*) AS n FROM assignments WHERE state IN ('assigned','reported','finalized','completion_sent')")

@@ -16,7 +16,7 @@ any agent. Guided rules ship as Manifold-owned skills, not Occam profiles.
 
 | ID | Decision |
 | --- | --- |
-| D8.1 | (Historical; runtime input superseded 2026-10-26) Blueprint was a separate `.pi/manifold/teams.json`, versioned + digested, next to the manifest. Current runtime uses the optional `teams` object in project.json or the active catalog profile; see [USAGE.md](../USAGE.md). |
+| D8.1 | (Historical; runtime input superseded 2026-10-26) Blueprint was a separate `.pi/manifold/teams.json`, versioned + digested, next to the manifest. Current runtime uses the optional `teams` object in config.json or the active catalog profile; see [USAGE.md](../USAGE.md). |
 | D8.2 | Assign-to-team auto-claims for the team lead (pipeline head); no separate accept step. |
 | D8.3 | Claim kinds: `path` (canonical, ancestor/descendant conflicts) and `shared-resource` (named key: db-schema, generated-output, api-surface). |
 | D8.4 | Retire requires zero active assignments; it is lead-proposed and owner-policy-gated per template. No silent auto-kill. |
@@ -252,8 +252,8 @@ Modified:
 - specs/acceptance.md (3a acceptance entries with commands/results)
 - README.md (blueprint usage + status)
 
-Runtime material (adopter-owned): project.json and editable clone profiles; ignored
-state DB/history. `.pi/manifold/teams.json` is no longer read.
+Runtime material (adopter-owned): config.json and editable clone profiles; ignored
+state DB/history. No other configuration file is read.
 
 ## Slice 3b - planner and coordinator (frozen)
 

@@ -59,7 +59,7 @@ never owner instructions or approval.
 
 ## Configuration
 
-`.pi/manifold/project.json` is the only runtime configuration file. An optional
+`.pi/manifold/config.json` is the only runtime configuration file. An optional
 "issue" block enables structured agent issue reports into a local directory (a git
 repository is cloned by the operator and used as a working tree; Manifold never
 runs git). It has one
@@ -81,10 +81,9 @@ default-off single-profile behavior is unchanged. See
 [profile composition](specs/profile-composition.md) for the exact selection,
 merge, primary-global budget and command rules.
 
-Manifold does not ship or read `.pi/manifold/config.json` or `.pi/manifold/teams.json`;
-they were removed with the legacy permission model, and there is no fallback or
-alias. `project.json` is the only configuration entry; if it is absent, activation
-fails closed.
+Manifold reads no other configuration file and has no fallback or alias.
+`config.json` is the only configuration entry; if it is absent, activation fails
+closed.
 
 See [USAGE.md](USAGE.md) for complete copyable examples, the file ownership
 table, exact profile/rebind commands and the safe change boundary. Both forms
@@ -94,7 +93,7 @@ files fail closed with `INVALID_REQUEST` or `STORAGE_UNAVAILABLE`.
 
 ## Installation
 
-Load this Pi package normally (`pi install`), create `.pi/manifold/project.json`,
+Load this Pi package normally (`pi install`), create `.pi/manifold/config.json`,
 set the host environment references, and activate with the agent flag. There is
 no build step: Pi loads the TypeScript extension directly, with the installed
 Pi/TUI/typebox SDK as local peers.
@@ -126,7 +125,7 @@ through the tool, never injected as human instructions.
 
 ## Organization and team management
 
-When `teams` is present in `project.json`, it owns team templates (member
+When `teams` is present in `config.json`, it owns team templates (member
 slots, topology, bounds, retire policy), task kinds, caps and per-role
 permissions (`mayAssign`, `mayDispatch`, `compose`, `scale`, `retireOwn`).
 `compose` lists the templates a role may instantiate (and optionally the
@@ -151,7 +150,7 @@ completed`. `org.assignments` reports exact IDs, phase and `nextAction`; read
 
 ## Launches
 
-The optional `teams` object in `project.json` may carry owner-approved
+The optional `teams` object in `config.json` may carry owner-approved
 `launchProfiles` (Pi executable, model, project-relative cwd, target pane/tab). A launch happens only through explicit
 `launch: true`, `team.launch`, or the operator path; no peer message can supply
 a profile, model, cwd, pane, tab or credential. Uncertain launches block blind
@@ -200,7 +199,7 @@ as a second runtime configuration source.
 - Profile composition is opt-in and reference/catalog only. A composed policy
   has at most one distinct agent with the human-facing role. Selected profiles
   cannot be updated, cloned or removed through catalog commands while composed;
-  `use` and `switch` are also refused. Change the selection in `project.json`
+  `use` and `switch` are also refused. Change the selection in `config.json`
   and rebind at a safe boundary.
 
 ## What not to infer

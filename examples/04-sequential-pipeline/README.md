@@ -6,7 +6,7 @@ The lead plans and dispatches but is not a pipeline stage.
 
 ## File
 
-- project.json - one inline object with the embedded teams object.
+- config.json - one inline object with the embedded teams object.
 
 ## What the teams object declares
 

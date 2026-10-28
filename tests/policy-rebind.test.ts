@@ -122,7 +122,7 @@ test('rebind succeeds, preserves history, audits once and then is already-curren
   assert.equal(auditRows(f.root).length, 1);
 });
 
-test('rebind loads and applies an inline project.json target', t => {
+test('rebind loads and applies an inline config.json target', t => {
   const f = fixture(t), store = f.open(), binding = store.bind('human', 'inline');
   store.release(binding); store.close();
   const old = policyOf(f.root);

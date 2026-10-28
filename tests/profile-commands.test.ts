@@ -57,7 +57,7 @@ const SOURCE = { kind: 'git' as const, url: 'file:///tmp/initial-profile-source'
 function writeInitial(root: string, name = 'base', value = profile(), active: string | null = null): void {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   const sha = writeCachedProfile(root, bytes);
-  writeJson(root, '.pi/manifold/project.json', { format: 1, projectId: 'profile_project', active,
+  writeJson(root, '.pi/manifold/config.json', { format: 1, projectId: 'profile_project', active,
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'use', source: SOURCE, version: 'v1' } } });
   writeJson(root, '.pi/manifold/lock.json', { format: 1, profiles: { [name]: {
@@ -105,7 +105,7 @@ test('profile handler lists clone and excludes fork/unfork', async t => {
   const pi = { getFlag: () => undefined };
   const runProfile = createProfileCommand(pi as any, () => { liveChecks += 1; return true; });
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
+  writeJson(root, '.pi/manifold/config.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
   const notices: string[] = [];
   const ctx = {
     isProjectTrusted: () => true, cwd: root,
@@ -115,10 +115,10 @@ test('profile handler lists clone and excludes fork/unfork', async t => {
   await runProfile('status', ctx as any);
   assert.equal(liveChecks, 1);
   assert.match(notices[0], /"command":"status"/);
-  const before = readFileSync(join(root, '.pi/manifold/project.json'));
+  const before = readFileSync(join(root, '.pi/manifold/config.json'));
   await assert.rejects(() => runProfile('migrate local', ctx as any), { code: 'INVALID_REQUEST' });
   assert.equal(liveChecks, 2);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before);
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/local.json')), false);
   assert.equal(existsSync(join(root, '.pi/manifold/cache')), false);
 });
@@ -129,7 +129,7 @@ test('add stages cache/pointer/lock without activating and is idempotent', async
   const repo = makeRepo(root);
   const result = await run(root, 'add eng git:' + repo.url + ' v1');
   assert.equal(result.changed, true);
-  const pointer = readJson(root, '.pi/manifold/project.json');
+  const pointer = readJson(root, '.pi/manifold/config.json');
   const lock = readJson(root, '.pi/manifold/lock.json');
   assert.equal(pointer.active, null);
   assert.equal(pointer.profiles.eng.mode, 'use');
@@ -163,12 +163,12 @@ test('mutating commands hold the operator lock before fetch and cache staging', 
   assert.equal((refused[0].reason as { code?: string }).code, 'CONFLICT');
   assert.ok(lockDuringFetch.length >= 1);
   assert.ok(lockDuringFetch.every(Boolean));
-  let pointer = readJson(root, '.pi/manifold/project.json');
+  let pointer = readJson(root, '.pi/manifold/config.json');
   if (!pointer.profiles.a) await runProfileCommand(root, 'add a url:https://profiles.example.test v1',
     { trusted: true, fetch: fetchImpl });
   if (!pointer.profiles.b) await runProfileCommand(root, 'add b url:https://profiles.example.test v1',
     { trusted: true, fetch: fetchImpl });
-  pointer = readJson(root, '.pi/manifold/project.json');
+  pointer = readJson(root, '.pi/manifold/config.json');
   assert.deepEqual(Object.keys(pointer.profiles).sort(), ['a', 'b', 'base']);
 
   const addC = runProfileCommand(root, 'add c url:https://profiles.example.test v1',
@@ -181,7 +181,7 @@ test('mutating commands hold the operator lock before fetch and cache staging', 
       { trusted: true, fetch: fetchImpl });
   }
   await runProfileCommand(root, 'gc', { trusted: true });
-  pointer = readJson(root, '.pi/manifold/project.json');
+  pointer = readJson(root, '.pi/manifold/config.json');
   const lock = readJson(root, '.pi/manifold/lock.json');
   assert.equal(pointer.profiles.c.mode, 'use');
   assert.ok(existsSync(join(root, '.pi/manifold/cache/profiles', lock.profiles.c.resolved.sha256 + '.json')));
@@ -208,21 +208,21 @@ test('a rebind failure rolls back and releases the operator lock', async t => {
   writeInitial(root, 'base', profile(), 'base');
   const otherBytes = Buffer.from(JSON.stringify(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT3', auth: { mode: 'none' } } })));
   const otherSha = writeCachedProfile(root, otherBytes);
-  const pointer = readJson(root, '.pi/manifold/project.json');
+  const pointer = readJson(root, '.pi/manifold/config.json');
   pointer.profiles.other = { mode: 'use', source: SOURCE, version: 'v1' };
-  writeJson(root, '.pi/manifold/project.json', pointer);
+  writeJson(root, '.pi/manifold/config.json', pointer);
   const lock = readJson(root, '.pi/manifold/lock.json');
   lock.profiles.other = { source: SOURCE, version: 'v1',
     resolved: { commit: 'a'.repeat(40), sha256: otherSha, bytes: otherBytes.length }, fetchedAt: 1 };
   writeJson(root, '.pi/manifold/lock.json', lock);
-  const beforePointer = readFileSync(join(root, '.pi/manifold/project.json'));
+  const beforePointer = readFileSync(join(root, '.pi/manifold/config.json'));
   const beforeLock = readFileSync(join(root, '.pi/manifold/lock.json'));
   const store = new Store(root);
   const binding = store.bind('lead', 'other-session');
   try {
     await assert.rejects(() => run(root, 'switch other'), { code: 'STALE_ATTEMPT' });
     assert.equal(existsSync(join(root, '.pi/manifold/operator.lock')), false);
-    assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), beforePointer);
+    assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), beforePointer);
     assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), beforeLock);
     assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
   } finally {
@@ -237,22 +237,22 @@ test('use, switch, clone, remove and status preserve catalog semantics', async t
   const repo = makeRepo(root);
   await run(root, 'add eng git:' + repo.url + ' v1');
   await run(root, 'use eng');
-  assert.equal(readJson(root, '.pi/manifold/project.json').active, 'eng');
+  assert.equal(readJson(root, '.pi/manifold/config.json').active, 'eng');
   await assert.rejects(() => run(root, 'use base'), { code: 'INVALID_REQUEST' });
   await run(root, 'switch base');
-  assert.equal(readJson(root, '.pi/manifold/project.json').active, 'base');
-  const pointerBefore = readFileSync(join(root, '.pi/manifold/project.json'));
+  assert.equal(readJson(root, '.pi/manifold/config.json').active, 'base');
+  const pointerBefore = readFileSync(join(root, '.pi/manifold/config.json'));
   const lockBefore = readFileSync(join(root, '.pi/manifold/lock.json'));
   await assert.rejects(() => run(root, 'fork base'), { code: 'INVALID_REQUEST' });
   await assert.rejects(() => run(root, 'unfork base'), { code: 'INVALID_REQUEST' });
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), pointerBefore);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), pointerBefore);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), lockBefore);
   const baseSha = JSON.parse(lockBefore.toString()).profiles.base.resolved.sha256;
   const baseBytes = readFileSync(join(root, '.pi/manifold/cache/profiles', baseSha + '.json'));
   const cloned = await run(root, 'clone base');
   assert.equal(cloned.command, 'clone');
   assert.equal(cloned.mode, 'clone');
-  let pointer = readJson(root, '.pi/manifold/project.json');
+  let pointer = readJson(root, '.pi/manifold/config.json');
   assert.equal(pointer.profiles.base.mode, 'clone');
   assert.equal(pointer.active, 'base');
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/base.json')), true);
@@ -269,7 +269,7 @@ test('use, switch, clone, remove and status preserve catalog semantics', async t
   assert.equal(removed.cloneArchived, true);
   const archived = readdirSync(join(root, '.pi/manifold/cache/rollback/profiles'));
   assert.equal(archived.filter(name => name.startsWith('base.json.')).length, 1);
-  pointer = readJson(root, '.pi/manifold/project.json');
+  pointer = readJson(root, '.pi/manifold/config.json');
   assert.equal(pointer.profiles.base, undefined);
   assert.equal(pointer.profiles.eng.mode, 'use');
   await assert.rejects(() => run(root, 'remove eng'), { code: 'CONFLICT' });
@@ -322,7 +322,7 @@ test('gc keeps lock and journal roots and removes unreferenced cache blobs', asy
 
 test('inline status works while catalog mutations refuse before side effects', async t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
+  writeJson(root, '.pi/manifold/config.json', { ...profile(), projectId: 'inline_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, });
   await assert.rejects(() => run(root, 'status', false), { code: 'DENIED' });
   const status = await run(root, 'status');
   assert.equal(status.mode, 'inline');
@@ -330,13 +330,13 @@ test('inline status works while catalog mutations refuse before side effects', a
   assert.equal(status.active, null);
   assert.deepEqual(status.profiles, {});
   assert.ok(status.policyDigest);
-  const before = readFileSync(join(root, '.pi/manifold/project.json'));
+  const before = readFileSync(join(root, '.pi/manifold/config.json'));
   for (const line of [
     'add eng git:file:///tmp/x v1', 'update base', 'use base', 'switch base',
     'clone base', 'remove base', 'recover', 'migrate local',
   ]) {
     await assert.rejects(() => run(root, line), { code: 'INVALID_REQUEST' });
-    assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before);
+    assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before);
     assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
     assert.equal(existsSync(join(root, '.pi/manifold/lock.json')), false);
   }

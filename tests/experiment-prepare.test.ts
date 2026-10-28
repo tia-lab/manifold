@@ -29,7 +29,7 @@ test('experiment prepare emits a loadable inline project and initializes an isol
   assert.notEqual(fixtureRoot, experimentsRoot);
   cleanupRoot = fixtureRoot;
 
-  const projectPath = join(fixtureRoot, '.pi/manifold/project.json');
+  const projectPath = join(fixtureRoot, '.pi/manifold/config.json');
   assert.equal(existsSync(projectPath), true);
   const project = JSON.parse(readFileSync(projectPath, 'utf8'));
   assert.equal(project.projectId, result.projectId);

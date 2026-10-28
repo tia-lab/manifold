@@ -68,7 +68,6 @@ export class Store {
   readonly teamsBlueprint: TeamsBlueprint | undefined;
   readonly teamsBlueprintHash: string;
   readonly limits: Limits;
-  readonly legacyFiles: string[];
   private ackedSincePrune = 0;
   readonly limitsHash: string;
   readonly database: Database;
@@ -88,7 +87,6 @@ export class Store {
     this.teamsBlueprint = configuration.teams;
     this.teamsBlueprintHash = configuration.blueprintDigest;
     this.limits = configuration.limits;
-    this.legacyFiles = configuration.legacyFiles;
     this.limitsHash = configuration.limitsDigest;
     prepareOrgSchema(this.root, this.policy.projectId, this.policyHash, this.teamsBlueprintHash, this.limitsHash);
     this.database = new Database(this.root, this.policy.projectId, this.policyHash, this.limitsHash);

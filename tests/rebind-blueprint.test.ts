@@ -95,7 +95,7 @@ function compactProfile(f: ReturnType<typeof fixture>, teams: any,
 function writeUseProfile(root: string, projectId: string, compact: unknown) {
   const bytes = Buffer.from(JSON.stringify(compact));
   const sha = writeCachedProfile(root, bytes);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId, active: 'eng',
     limits: { maxActiveAttempts: 6, reservedAttempts: 1 },
     profiles: { eng: { mode: 'use', source: SOURCE, version: 'v1' } },

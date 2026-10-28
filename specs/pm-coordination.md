@@ -121,7 +121,7 @@ neither accepts its own workstream.
 **Authority.** `OrgCore.isOwner` remains role-based and only `lead` has the
 human-facing role. Workers cannot assign, dispatch, finalize or complete another
 agent's assignment. PMs cannot create/scale/retire teams, cannot edit
-`project.json`, the lock, cache, journal or database, and cannot send owner
+`config.json`, the lock, cache, journal or database, and cannot send owner
 instructions. PMs may message each other same-team and workers/lead by project
 routes; workers cannot message the lead.
 
@@ -188,7 +188,7 @@ stopped normally. Do not use SQL, forced release, broker restart or a different
 project. Preserve live-binding and rebind guards.
 
 1. Create `pm-managed.json` and `pm-managed/SKILL.md`; add an inactive
-   `pm-managed: { "mode": "clone" }` catalog entry to `.pi/manifold/project.json`
+   `pm-managed: { "mode": "clone" }` catalog entry to `.pi/manifold/config.json`
    while `active` stays unchanged. Validate with read-only
    `/manifold profile status pm-managed`.
 2. From an unbound trusted operator session at the zero-live boundary, run
@@ -316,7 +316,7 @@ Actual commands and outcomes on that tree:
   the same failure.
 
 Source-witnessed cause: the unchanged termination fixture inherits
-`humanFacingRole: owner` from `examples/communication.project.json`, while its
+`humanFacingRole: owner` from `examples/communication.config.json`, while its
 shared-tab fake keys on the literal label `lead`. Before this change launch
 layout used role `lead`; it now uses the policy human-facing role, so those
 tabs are no longer named `lead`. `provision-3e.test.ts` was updated to set

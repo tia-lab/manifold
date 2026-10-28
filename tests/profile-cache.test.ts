@@ -237,9 +237,7 @@ test('.gitignore ignores runtime cache, journal and operator lock but keeps trac
   assert.equal(ignored('.pi/manifold/journal.json'), true);
   assert.equal(ignored('.pi/manifold/operator.lock'), true);
   assert.equal(ignored('.pi/manifold/operator.lock.stale.token.random'), true);
-  assert.equal(ignored('.pi/manifold/project.json'), false);
   assert.equal(ignored('.pi/manifold/lock.json'), false);
   assert.equal(ignored('.pi/manifold/profiles/local.json'), false);
   assert.equal(ignored('.pi/manifold/config.json'), false);
-  assert.equal(ignored('.pi/manifold/teams.json'), false);
 });

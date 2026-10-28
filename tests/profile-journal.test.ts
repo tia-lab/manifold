@@ -53,8 +53,8 @@ function useLock(sha: string, bytes: number, version = 'v1'): any {
 }
 
 function writeState(root: string, pointer: any, lock: any): void {
-  if (pointer === null) rmSync(join(root, '.pi/manifold/project.json'), { force: true });
-  else writeJson(root, '.pi/manifold/project.json', pointer);
+  if (pointer === null) rmSync(join(root, '.pi/manifold/config.json'), { force: true });
+  else writeJson(root, '.pi/manifold/config.json', pointer);
   if (lock === null) rmSync(join(root, '.pi/manifold/lock.json'), { force: true });
   else writeJson(root, '.pi/manifold/lock.json', lock);
 }
@@ -81,12 +81,12 @@ test('prepared journal rolls back interrupted files', async t => {
   const oldLock = useLock(sha, Buffer.byteLength(JSON.stringify(profile())));
   const newPointer = { ...oldPointer, active: null };
   writeState(root, oldPointer, oldLock);
-  writeJson(root, '.pi/manifold/project.json', newPointer); // simulate crash after pointer write
+  writeJson(root, '.pi/manifold/config.json', newPointer); // simulate crash after pointer write
   writeJournalExclusive(root, journal({ from: { pointer: oldPointer, lock: oldLock },
     to: { pointer: newPointer, lock: oldLock } }));
   const result = await recover(root);
   assert.equal(result.action, 'rollback');
-  assert.equal(readJson(root, '.pi/manifold/project.json').active, 'main');
+  assert.equal(readJson(root, '.pi/manifold/config.json').active, 'main');
   assert.equal(readJson(root, '.pi/manifold/lock.json').profiles.main.resolved.sha256, sha);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
 });
@@ -102,7 +102,7 @@ test('committed journal converges forward and missing journal is a no-op', async
     to: { pointer: newPointer, lock: oldLock } }));
   const result = await recover(root);
   assert.equal(result.action, 'forward');
-  assert.equal(readJson(root, '.pi/manifold/project.json').active, null);
+  assert.equal(readJson(root, '.pi/manifold/config.json').active, null);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
   const none = await recover(root);
   assert.equal(none.action, 'none');
@@ -126,14 +126,14 @@ test('migrate rollback archives an active-null pointer without restoring it', as
   const newPointer = { format: 1, projectId: 'journal_project', limits: { maxActiveAttempts: 8, reservedAttempts: 1 }, active: 'local',
     profiles: { local: { mode: 'clone' } } };
   writeState(root, oldPointer, null);
-  writeJson(root, '.pi/manifold/project.json', newPointer);
+  writeJson(root, '.pi/manifold/config.json', newPointer);
   const entry = journal({ operation: 'migrate', phase: 'prepared',
     from: { pointer: oldPointer, lock: null }, to: { pointer: newPointer, lock: null } });
   writeJournalExclusive(root, entry);
   const result = await recover(root);
   assert.equal(result.action, 'rollback');
-  assert.equal(existsSync(join(root, '.pi/manifold/project.json')), false);
-  const archived = join(root, '.pi/manifold/cache/rollback/project.json.' + entry.token);
+  assert.equal(existsSync(join(root, '.pi/manifold/config.json')), false);
+  const archived = join(root, '.pi/manifold/cache/rollback/config.json.' + entry.token);
   assert.equal(existsSync(archived), true);
   assert.deepEqual(JSON.parse(readFileSync(archived, 'utf8')), oldPointer);
 });

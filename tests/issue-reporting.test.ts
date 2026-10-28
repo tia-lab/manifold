@@ -26,7 +26,7 @@ function project(t: test.TestContext, issue: Config | null = { active: true }, f
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
   };
   if (issue !== null) value.issue = fillPath && issue.path === undefined && issue.active ? { ...issue, path: issues } : issue;
-  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(value));
+  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(value));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return { root, issues };
 }

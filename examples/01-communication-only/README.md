@@ -5,7 +5,7 @@ sessions. No teams, no tasks, no launches, no permission checks beyond routing.
 
 ## File
 
-- project.json - the only file. The teams object is omitted, so organization work
+- config.json - the only file. The teams object is omitted, so organization work
   is disabled.
 
 ## What it declares

@@ -100,7 +100,7 @@ function writeCatalog(root: string, options: {
   } else {
     betaSha = writeCachedProfile(root, betaBytes);
   }
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1,
     projectId: 'composition_project',
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
@@ -123,7 +123,7 @@ function writeCatalog(root: string, options: {
   }
   return {
     betaSha,
-    pointerBytes: readFileSync(join(root, '.pi/manifold/project.json')),
+    pointerBytes: readFileSync(join(root, '.pi/manifold/config.json')),
     lockBytes: existsSync(join(root, '.pi/manifold/lock.json'))
       ? readFileSync(join(root, '.pi/manifold/lock.json')) : null,
   };
@@ -157,7 +157,7 @@ test('status reads a composition without dropping it', async t => {
   assert.ok(status.policyDigest);
   assert.ok(status.profiles.alpha);
   assert.ok(status.profiles.beta);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), before.lockBytes);
 });
 
@@ -165,7 +165,7 @@ test('removing a selected secondary profile refuses before effects', async t => 
   const root = tempRoot(t);
   const before = writeCatalog(root, { betaMode: 'clone' });
   await assertRejected(() => run(root, 'remove beta'), ['CONFLICT'], 'remove selected beta');
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/beta.json')), true);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
 });
@@ -179,7 +179,7 @@ test('gc keeps every selected lock root and removes only unreferenced blobs', as
   assert.equal(result.ok, true);
   assert.equal(existsSync(join(root, '.pi/manifold/cache/profiles/' + before.betaSha + '.json')), true);
   assert.equal(existsSync(join(root, '.pi/manifold/cache/profiles/' + orphan + '.json')), false);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), before.lockBytes);
 });
 
@@ -194,7 +194,7 @@ test('update and clone on a selected profile refuse before fetch or effects', as
   await assertRejected(() => run(root, 'update beta v2', { fetch }), ['CONFLICT'], 'update selected');
   assert.equal(fetched, false);
   await assertRejected(() => run(root, 'clone beta'), ['CONFLICT'], 'clone selected');
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), before.lockBytes);
   assert.equal(existsSync(join(root, '.pi/manifold/profiles/beta.json')), false);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
@@ -205,7 +205,7 @@ test('use and switch refuse while composition is enabled', async t => {
   const before = writeCatalog(root);
   for (const line of ['use beta', 'switch beta']) {
     await assertRejected(() => run(root, line), ['CONFLICT'], line);
-    assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+    assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
     assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), before.lockBytes);
   }
 });
@@ -219,7 +219,7 @@ test('adding an unselected profile leaves the composition unchanged', async t =>
     headers: { 'content-length': String(gamma.length) } });
   const added = await run(root, 'add gamma url:https://profiles.example.test v1', { fetch });
   assert.equal(added.changed, true);
-  const pointer = JSON.parse(readFileSync(join(root, '.pi/manifold/project.json'), 'utf8'));
+  const pointer = JSON.parse(readFileSync(join(root, '.pi/manifold/config.json'), 'utf8'));
   assert.deepEqual(pointer.active_profiles, ['alpha', 'beta']);
   assert.equal(pointer.profiles.gamma.mode, 'use');
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
@@ -255,7 +255,7 @@ test('non-selected update, clone and remove do not change the composition', asyn
   assert.equal(status.blueprintDigest, before.blueprintDigest);
 
   await run(root, 'remove gamma');
-  const pointer = JSON.parse(readFileSync(join(root, '.pi/manifold/project.json'), 'utf8'));
+  const pointer = JSON.parse(readFileSync(join(root, '.pi/manifold/config.json'), 'utf8'));
   assert.equal(pointer.profiles.gamma, undefined);
   assert.deepEqual(pointer.active_profiles, ['alpha', 'beta']);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
@@ -264,7 +264,7 @@ test('non-selected update, clone and remove do not change the composition', asyn
 test('healthy selected add is an idempotent no-op without fetch', async t => {
   const root = tempRoot(t);
   const before = writeCatalog(root, { betaMode: 'use' });
-  const pointerBefore = readFileSync(join(root, '.pi/manifold/project.json'));
+  const pointerBefore = readFileSync(join(root, '.pi/manifold/config.json'));
   const lockBefore = readFileSync(join(root, '.pi/manifold/lock.json'));
   const cachedBefore = readFileSync(cachePath(root, before.betaSha!));
   let fetched = false;
@@ -276,7 +276,7 @@ test('healthy selected add is an idempotent no-op without fetch', async t => {
   const result = await run(root, 'add beta url:https://profiles.example.test v1', { fetch });
   assert.equal(result.changed, false);
   assert.equal(fetched, false);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), pointerBefore);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), pointerBefore);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), lockBefore);
   assert.deepEqual(readFileSync(cachePath(root, before.betaSha!)), cachedBefore);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
@@ -310,7 +310,7 @@ test('selected add refuses missing or mismatched lock/cache metadata before fetc
     const root = tempRoot(t);
     const before = writeCatalog(root, { betaMode: 'use' });
     mutate(root, before.betaSha!);
-    const pointerBefore = readFileSync(join(root, '.pi/manifold/project.json'));
+    const pointerBefore = readFileSync(join(root, '.pi/manifold/config.json'));
     const lockBefore = readFileSync(join(root, '.pi/manifold/lock.json'));
     const cacheBefore = existsSync(cachePath(root, before.betaSha!))
       ? readFileSync(cachePath(root, before.betaSha!)) : null;
@@ -322,7 +322,7 @@ test('selected add refuses missing or mismatched lock/cache metadata before fetc
     await assertRejected(() => run(root, 'add beta url:https://profiles.example.test v1', { fetch }),
       ['CONFLICT', 'STORAGE_UNAVAILABLE'], label);
     assert.equal(fetched, false, label + ': fetch must not run');
-    assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), pointerBefore, label);
+    assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), pointerBefore, label);
     assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), lockBefore, label);
     if (cacheBefore === null) assert.equal(existsSync(cachePath(root, before.betaSha!)), false, label);
     else assert.deepEqual(readFileSync(cachePath(root, before.betaSha!)), cacheBefore, label);
@@ -333,7 +333,7 @@ test('selected add refuses missing or mismatched lock/cache metadata before fetc
 test('add on a selected clone refuses before fetch or writes', async t => {
   const root = tempRoot(t);
   writeCatalog(root, { betaMode: 'clone' });
-  const pointerBefore = readFileSync(join(root, '.pi/manifold/project.json'));
+  const pointerBefore = readFileSync(join(root, '.pi/manifold/config.json'));
   const alphaBefore = readFileSync(join(root, '.pi/manifold/profiles/alpha.json'));
   let fetched = false;
   const fetch = async () => {
@@ -343,7 +343,7 @@ test('add on a selected clone refuses before fetch or writes', async t => {
   await assertRejected(() => run(root, 'add alpha url:https://profiles.example.test v1', { fetch }),
     ['CONFLICT'], 'add selected clone');
   assert.equal(fetched, false);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), pointerBefore);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), pointerBefore);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/profiles/alpha.json')), alphaBefore);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
 });
@@ -352,7 +352,7 @@ test('default-off and unselected add repair behavior still fetches and writes', 
   const defaultRoot = tempRoot(t);
   const alphaBytes = Buffer.from(JSON.stringify(profile('alpha')), 'utf8');
   const alphaSha = writeCachedProfile(defaultRoot, alphaBytes);
-  writeJson(defaultRoot, '.pi/manifold/project.json', {
+  writeJson(defaultRoot, '.pi/manifold/config.json', {
     format: 1, projectId: 'composition_project', active: 'alpha',
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { alpha: { mode: 'use', source: SOURCE, version: 'v1' } },
@@ -379,9 +379,9 @@ test('default-off and unselected add repair behavior still fetches and writes', 
   writeCatalog(unselectedRoot, { betaMode: 'use' });
   const gammaBytes = Buffer.from(JSON.stringify(profile('gamma')), 'utf8');
   const gammaSha = writeCachedProfile(unselectedRoot, gammaBytes);
-  const pointer = readJson(unselectedRoot, '.pi/manifold/project.json');
+  const pointer = readJson(unselectedRoot, '.pi/manifold/config.json');
   pointer.profiles.gamma = { mode: 'use', source: SOURCE, version: 'v1' };
-  writeJson(unselectedRoot, '.pi/manifold/project.json', pointer);
+  writeJson(unselectedRoot, '.pi/manifold/config.json', pointer);
   const lock = readJson(unselectedRoot, '.pi/manifold/lock.json');
   lock.profiles.gamma = { source: SOURCE, version: 'v1',
     resolved: { commit: null, sha256: gammaSha, bytes: gammaBytes.length }, fetchedAt: 1 };
@@ -398,7 +398,7 @@ test('default-off and unselected add repair behavior still fetches and writes', 
   assert.equal(repairedUnselected.changed, true);
   assert.equal(unselectedFetched, true);
   assert.equal(existsSync(cachePath(unselectedRoot, gammaSha)), true);
-  const pointerAfter = readJson(unselectedRoot, '.pi/manifold/project.json');
+  const pointerAfter = readJson(unselectedRoot, '.pi/manifold/config.json');
   assert.deepEqual(pointerAfter.active_profiles, ['alpha', 'beta']);
   const afterStatus = await run(unselectedRoot, 'status');
   assert.equal(afterStatus.policyDigest, beforeStatus.policyDigest);
@@ -433,14 +433,14 @@ test('status does not report healthy effective digests for selected inputs load 
     const root = tempRoot(t);
     setup(root);
     assert.throws(() => loadActiveConfiguration(root), (error: any) => error?.code === code, label);
-    const pointerBefore = readFileSync(join(root, '.pi/manifold/project.json'));
+    const pointerBefore = readFileSync(join(root, '.pi/manifold/config.json'));
     const lockPath = join(root, '.pi/manifold/lock.json');
     const lockBefore = existsSync(lockPath) ? readFileSync(lockPath) : null;
     const status = await run(root, 'status');
     assert.equal(status.compositionError, code, label);
     assert.equal(status.policyDigest, undefined, label + ': no healthy policy digest');
     assert.equal(status.blueprintDigest, undefined, label + ': no healthy blueprint digest');
-    assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), pointerBefore, label);
+    assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), pointerBefore, label);
     if (lockBefore) assert.deepEqual(readFileSync(lockPath), lockBefore, label);
     assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false, label);
   }
@@ -466,7 +466,7 @@ test('a journal blocks composition mutations before effects and preserves recove
   await assertRejected(() => run(root, 'add gamma url:https://profiles.example.test v1', { fetch }),
     ['CONFLICT', 'STORAGE_UNAVAILABLE'], 'add with journal');
   assert.equal(fetched, false);
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), true);
   const status = await run(root, 'status');
   assert.equal(status.journal.present, true);
@@ -494,7 +494,7 @@ test('a live binding blocks profile changes before effects while gc remains avai
   } finally {
     store.close();
   }
-  assert.deepEqual(readFileSync(join(root, '.pi/manifold/project.json')), before.pointerBytes);
+  assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), before.pointerBytes);
   assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), before.lockBytes);
   assert.equal(existsSync(join(root, '.pi/manifold/journal.json')), false);
 });

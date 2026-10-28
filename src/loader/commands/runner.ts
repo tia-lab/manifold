@@ -15,7 +15,7 @@ export { PROFILE_COMMANDS, PROFILE_HELP } from './shared.ts'
 export type { ProfileCommandContext, ProfileCommandResult } from './shared.ts'
 
 const INLINE_CATALOG =
-	'Inline project.json has no profile catalog; edit project.json directly.'
+	'Inline config.json has no profile catalog; edit config.json directly.'
 
 export async function runProfileCommand(
 	rootInput: string,

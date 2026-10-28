@@ -13,7 +13,7 @@ Pi 0.86.1/Node 24.9.0/SQLite 3.50.4: isolated bundled-jiti transaction/constrain
 probe passed, experimental warning retained. This is not live Pi/NATS acceptance.
 
 Import/factory registration opens no state/network. `--manifold-agent <Id>` enables
-a trusted project's `.pi/manifold/project.json` on session_start. No flag means
+a trusted project's `.pi/manifold/config.json` on session_start. No flag means
 inactive. Idempotent shutdown closes only owned timer/client/binding. No models,
 panes or brokers are launched. Crash bindings stay blocked until a trusted operator
 reconciles the exact old attempt; no timeout/heartbeat grants takeover.
@@ -21,11 +21,10 @@ An optional host-only `--manifold-root <path>` selects the canonical project own
 without changing Pi's cwd. Peer/tool input cannot select or change it. Operator
 approval covers that selected project, not arbitrary peer-suggested directories.
 
-`.pi/manifold/project.json` is the only runtime configuration entry. It is either
+`.pi/manifold/config.json` is the only runtime configuration entry. It is either
 an inline compact profile with `projectId`, or a strict catalog
 `{format:1,projectId,active,profiles}` whose active profile supplies the compact
-fields. Absent project.json fails closed; `config.json` and `teams.json` are never
-read as fallback. See [USAGE.md](../USAGE.md) for examples.
+fields. Absent config.json fails closed; no other file is read as a fallback. See [USAGE.md](../USAGE.md) for examples.
 
 Inline compact fields (catalog profiles use the same fields without `projectId`):
 - `format:1`, `projectId:Id`, `humanFacingRole:Id` (declared role).

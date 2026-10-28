@@ -11,7 +11,7 @@ export function projectGuidance(projectId: string): string {
     '',
     'Created by /manifold init. This root is the Manifold project scope.',
     '',
-    '- Configuration: .pi/manifold/project.json (project ' + projectId + ')',
+    '- Configuration: .pi/manifold/config.json (project ' + projectId + ')',
     '- State: .pi/manifold/state/manifold.sqlite (runtime; never edit by hand)',
     '- Sessions: .pi/manifold/sessions/<agent>/ (created at launch)',
     '',
@@ -19,7 +19,7 @@ export function projectGuidance(projectId: string): string {
     '1. Set MANIFOLD_NATS_SERVERS to a reachable broker (required at activation).',
     '2. Activate: /manifold activate {"agentId":"<id>","root":"<this root>"}.',
     '3. Ask whoami: identity, permissions, teams, open assignments, capacity.',
-    '4. Team declarations live in project.json under "teams"; compose only from declared templates.',
+    '4. Team declarations live in config.json under "teams"; compose only from declared templates.',
     '',
     '## Tool contract (essentials)',
     'One tool, one JSON object per call, "op" required. Every mutation carries a stable requestId',
@@ -45,8 +45,8 @@ export function projectGuidance(projectId: string): string {
     'TRANSPORT_DEGRADED - report; durable mail still exists.',
     '',
     '## Full reference',
-    'The Manifold package ships USAGE.md and examples/project.example.json plus',
-    'examples/project.teams.example.json (team blueprint: templates, caps, permissions); Pi loads',
+    'The Manifold package ships USAGE.md and examples/config.example.json plus',
+    'examples/config.teams.example.json (team blueprint: templates, caps, permissions); Pi loads',
     'the manifold and manifold-organizer skills automatically. This file is the project-local',
     'fallback when those package files are not reachable.',
     '',
@@ -60,7 +60,7 @@ export function initProject(root: string, input: {
 }): { path: string; projectId: string; readme: string } {
   const canonical = projectRoot(root);
   const directory = join(canonical, '.pi/manifold');
-  const path = join(directory, 'project.json');
+  const path = join(directory, 'config.json');
   requireThat(!existsSync(path), 'CONFLICT',
     'A Manifold configuration already exists at ' + path + '; edit it in place or choose another root.');
   const slug = basename(canonical).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'project';

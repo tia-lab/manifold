@@ -211,7 +211,7 @@ export function statusCommand(
 		requireThat(
 			name === undefined,
 			'INVALID_REQUEST',
-			'Inline project.json has no named profiles.'
+			'Inline config.json has no named profiles.'
 		)
 		const inline = inlineStatus(root, project.profile)
 		return {
@@ -239,7 +239,7 @@ export function statusCommand(
 			),
 			...runtimeStatus(journal, operator, cache),
 			trackedModeWarnings: modeWarnings([
-				join(root, '.pi/manifold/project.json')
+				join(root, '.pi/manifold/config.json')
 			])
 		}
 	}
@@ -282,7 +282,7 @@ export function statusCommand(
 			? [pointer.active]
 			: []
 	const warnings = modeWarnings([
-		join(root, '.pi/manifold/project.json'),
+		join(root, '.pi/manifold/config.json'),
 		join(root, '.pi/manifold/lock.json'),
 		...activeSelection
 			.filter((id) => pointer.profiles[id]?.mode === 'clone')

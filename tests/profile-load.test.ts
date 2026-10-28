@@ -68,7 +68,7 @@ function withTeams(): Record<string, unknown> {
 
 function writeInline(root: string, profile: Record<string, unknown>,
   projectId = 'inline_project'): void {
-  writeJson(root, '.pi/manifold/project.json', { ...profile, projectId, limits: { maxActiveAttempts: 8, reservedAttempts: 1 } });
+  writeJson(root, '.pi/manifold/config.json', { ...profile, projectId, limits: { maxActiveAttempts: 8, reservedAttempts: 1 } });
 }
 
 function writeUse(root: string, name: string, profile: Record<string, unknown>,
@@ -78,7 +78,7 @@ function writeUse(root: string, name: string, profile: Record<string, unknown>,
   const bytes = Buffer.from(JSON.stringify(profile), 'utf8');
   const sha = sha256(bytes);
   writeBytes(root, '.pi/manifold/cache/profiles/' + sha + '.json', bytes);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId, active: name, limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'use', source, version } },
   });
@@ -97,14 +97,14 @@ function writeClone(root: string, name: string, profile: Record<string, unknown>
   projectId = 'profile_project'): { sha: string; bytes: Buffer } {
   const bytes = Buffer.from(JSON.stringify(profile), 'utf8');
   writeBytes(root, '.pi/manifold/profiles/' + name + '.json', bytes);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId, active: name, limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { [name]: { mode: 'clone' } },
   });
   return { sha: sha256(bytes), bytes };
 }
 
-test('inline project.json loads communication-only without a catalog', t => {
+test('inline config.json loads communication-only without a catalog', t => {
   const root = tempRoot(t);
   writeInline(root, compactProfile());
   const loaded = loadActiveConfiguration(root);
@@ -119,7 +119,7 @@ test('inline project.json loads communication-only without a catalog', t => {
   assert.equal(loaded.blueprintDigest, '');
 });
 
-test('inline project.json expands an optional teams object', t => {
+test('inline config.json expands an optional teams object', t => {
   const root = tempRoot(t);
   writeInline(root, withTeams());
   const loaded = loadActiveConfiguration(root);
@@ -129,18 +129,15 @@ test('inline project.json expands an optional teams object', t => {
   assert.equal(loaded.blueprintDigest, teamsBlueprintDigest(loaded.teams));
 });
 
-test('missing project.json refuses even when legacy config and teams exist', t => {
+test('missing config.json refuses', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', { version: 1, projectId: 'legacy_project' });
-  writeJson(root, '.pi/manifold/teams.json', { version: 1 });
   assert.throws(() => loadActiveConfiguration(root), { code: 'STORAGE_UNAVAILABLE' });
-  assert.throws(() => loadActiveConfiguration(root), /project\.json/);
+  assert.throws(() => loadActiveConfiguration(root), /config\.json/);
 });
 
-test('inline project.json never reads legacy files for identity or teams', t => {
+test('inline config.json ignores unrelated files for identity or teams', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', { projectId: 'legacy_project', teams: true });
-  writeJson(root, '.pi/manifold/teams.json', { templates: {} });
+  writeJson(root, '.pi/manifold/unrelated.json', { projectId: 'unrelated_project', teams: true });
   writeInline(root, compactProfile(), 'inline_project');
   const loaded = loadActiveConfiguration(root);
   assert.equal(loaded.manifest.projectId, 'inline_project');
@@ -148,10 +145,9 @@ test('inline project.json never reads legacy files for identity or teams', t => 
   assert.equal(loaded.teams, undefined);
 });
 
-test('reference form still loads while legacy files are present but ignored', t => {
+test('reference form still loads with unrelated files present', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/config.json', { projectId: 'legacy_project' });
-  writeJson(root, '.pi/manifold/teams.json', { templates: {} });
+  writeJson(root, '.pi/manifold/unrelated.json', { projectId: 'unrelated_project' });
   writeUse(root, 'eng', compactProfile(), 'pointer_project');
   const loaded = loadActiveConfiguration(root);
   assert.equal(loaded.mode, 'profile');
@@ -162,16 +158,16 @@ test('reference form still loads while legacy files are present but ignored', t 
   assert.equal(loaded.lockEntry!.resolved.sha256, loaded.sourceDigest);
 });
 
-test('mixed or malformed project.json shapes are refused', t => {
+test('mixed or malformed config.json shapes are refused', t => {
   const mixedInline = tempRoot(t);
-  writeJson(mixedInline, '.pi/manifold/project.json', {
+  writeJson(mixedInline, '.pi/manifold/config.json', {
     ...compactProfile(), projectId: 'mixed_project',
     active: 'eng', profiles: { eng: { mode: 'clone' } },
   });
   assert.throws(() => loadActiveConfiguration(mixedInline), { code: 'INVALID_REQUEST' });
 
   const mixedReference = tempRoot(t);
-  writeJson(mixedReference, '.pi/manifold/project.json', {
+  writeJson(mixedReference, '.pi/manifold/config.json', {
     format: 1, projectId: 'mixed_project', active: 'eng',
     profiles: { eng: { mode: 'clone' } }, agents: [],
   });
@@ -226,7 +222,7 @@ test('clone profile loads and detects local edits through digest changes', t => 
 
 test('legacy fork pointer mode is refused rather than aliased', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId: 'profile_project', active: 'local',
     profiles: { local: { mode: 'fork' } },
   });
@@ -248,9 +244,9 @@ test('all-clone catalog accepts an empty lock while a missing use entry refuses'
 test('inactive-write journal permits active read across inactive drift only', t => {
   const root = tempRoot(t);
   writeUse(root, 'eng', compactProfile());
-  const pointer = readJson(root, '.pi/manifold/project.json');
+  const pointer = readJson(root, '.pi/manifold/config.json');
   pointer.profiles.solo = { mode: 'use', source: SOURCE, version: 'v2' };
-  writeJson(root, '.pi/manifold/project.json', pointer);
+  writeJson(root, '.pi/manifold/config.json', pointer);
   const lock = readJson(root, '.pi/manifold/lock.json');
   lock.profiles.solo = { ...lock.profiles.eng, version: 'v3' };
   writeJson(root, '.pi/manifold/lock.json', lock);
@@ -274,19 +270,19 @@ test('prototype-named active profiles fail closed without inherited lookup', t =
   for (const name of ['toString', 'constructor', '__proto__']) {
     const root = tempRoot(t);
     writeUse(root, 'eng', compactProfile());
-    const pointer = readJson(root, '.pi/manifold/project.json');
+    const pointer = readJson(root, '.pi/manifold/config.json');
     pointer.active = name;
-    writeJson(root, '.pi/manifold/project.json', pointer);
+    writeJson(root, '.pi/manifold/config.json', pointer);
     assert.throws(() => loadActiveConfiguration(root), { code: 'STORAGE_UNAVAILABLE' });
   }
 
   const own = tempRoot(t);
   writeUse(own, 'eng', compactProfile());
-  const pointer = readJson(own, '.pi/manifold/project.json');
+  const pointer = readJson(own, '.pi/manifold/config.json');
   const entry = pointer.profiles.eng;
   pointer.profiles = { toString: entry };
   pointer.active = 'toString';
-  writeJson(own, '.pi/manifold/project.json', pointer);
+  writeJson(own, '.pi/manifold/config.json', pointer);
   writeJson(own, '.pi/manifold/lock.json', { format: 1, profiles: {} });
   assert.throws(() => loadActiveConfiguration(own), { code: 'STORAGE_UNAVAILABLE' });
 });
@@ -309,7 +305,7 @@ test('empty or oversized lock/journal maps to STORAGE with guidance', t => {
   assert.throws(() => loadActiveConfiguration(journalRoot), { code: 'STORAGE_UNAVAILABLE' });
 
   const pointerRoot = tempRoot(t);
-  writeBytes(pointerRoot, '.pi/manifold/project.json', Buffer.alloc(0));
+  writeBytes(pointerRoot, '.pi/manifold/config.json', Buffer.alloc(0));
   assert.throws(() => loadActiveConfiguration(pointerRoot), { code: 'INVALID_REQUEST' });
 
   const deniedLock = tempRoot(t);
@@ -380,7 +376,7 @@ test('kind-specific source and version schemas match source validators', t => {
 
 test('active null refuses activation with an actionable command', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     format: 1, projectId: 'profile_project', active: null,
     limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { eng: { mode: 'use', source: SOURCE, version: 'v1' } },
@@ -451,11 +447,11 @@ test('journal affectsActive true blocks with recover guidance; false is ignored'
 
 test('malformed pointer and non-regular pointer path fail closed', t => {
   const malformed = tempRoot(t);
-  writeBytes(malformed, '.pi/manifold/project.json', Buffer.from('{nope', 'utf8'));
+  writeBytes(malformed, '.pi/manifold/config.json', Buffer.from('{nope', 'utf8'));
   assert.throws(() => loadActiveConfiguration(malformed), { code: 'INVALID_REQUEST' });
 
   const directory = tempRoot(t);
-  mkdirSync(join(directory, '.pi/manifold/project.json'), { recursive: true });
+  mkdirSync(join(directory, '.pi/manifold/config.json'), { recursive: true });
   assert.throws(() => loadActiveConfiguration(directory), { code: 'DENIED' });
 });
 

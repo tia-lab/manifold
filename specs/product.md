@@ -32,7 +32,7 @@ All visible sessions remain inspectable by the owner; this is not a confidential
 
 ## P3. Project organization and hierarchy
 
-The tracked `.pi/manifold/project.json` defines the project organization. It is
+The tracked `.pi/manifold/config.json` defines the project organization. It is
 either an inline compact profile with `projectId`, or a catalog of named profiles
 (clone storage in `.pi/manifold/profiles/`) with the project ID at the top level:
 

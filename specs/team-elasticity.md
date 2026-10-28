@@ -90,7 +90,7 @@ Example: research-elastic/eng-elastic slots sum 6, bounds 4..6.
 
 ## 6. Limits, caps, quota and projection
 
-`project.json` (primary-only) has required
+`config.json` (primary-only) has required
 `limits:{maxActiveAttempts:20,reservedAttempts:1}`; `maxActiveAttempts` is
 removed from profiles/policy. Blueprint caps: `maxTeams:8`,
 `maxMembersPerTeam:8`, `maxActiveAssignments:16`,
@@ -277,15 +277,13 @@ An already-created/unlaunched team's `team.launch` refusal names the only valid 
 recovery. Name conflicts name the holder id and state and offer archive only for a retired
 holder.
 
-## 19. Legacy config files and doctor
+## 19. Doctor
 
-Legacy `.pi/manifold/config.json` and `teams.json` are **never read**. Their presence is
-reported (loader `legacyFiles`, the activation status line and `/manifold doctor`) and does not
-block activation while `project.json` exists; when `project.json` is absent the refusal names
-the legacy files. `/manifold doctor` is read-only and runs in two phases: phase 1 (no Store
-open) reports the config in use, legacy files, stored-vs-running policy/blueprint/limits
-digests read directly from the SQLite file and the broker reference; phase 2 reports the active
-session (identity, permissions, capacity, transport). It never migrates, writes or activates.
+`/manifold doctor` is read-only and runs in two phases: phase 1 (no Store open)
+reports the config in use, stored-vs-running policy/blueprint/limits digests read
+directly from the SQLite file and the broker reference; phase 2 reports the active
+session (identity, permissions, capacity, transport). It never migrates, writes or
+activates.
 
 ## 20. Removal (exact, high level)
 

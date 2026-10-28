@@ -96,7 +96,7 @@ function profileFixture(t: TestContext) {
   const writeProfile = (deadlines: ProfileDeadlines) =>
     writeFileSync(clone, JSON.stringify(profileDocument(deadlines)));
   writeProfile({ reportedMs: 10000, finalizedMs: 5000, completionSentMs: 4000, maxDeadlineMs: 60000 });
-  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify({
+  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify({
     format: 1, projectId: 'watchdog_profile', active: 'local', limits: { maxActiveAttempts: 8, reservedAttempts: 1 },
     profiles: { local: { mode: 'clone' } },
   }));

@@ -19,7 +19,7 @@ assignment and without a lossy relay through the lead.
 
 ## Configuration
 
-Optional top-level block in `.pi/manifold/project.json`:
+Optional top-level block in `.pi/manifold/config.json`:
 
 ```json
 "issue": {

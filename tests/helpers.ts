@@ -28,7 +28,7 @@ function compactTeams(value: any, root: string): any {
 export function fixture(t?: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'manifold-test-'));
   mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-  const base = JSON.parse(readFileSync(new URL('../examples/communication.project.json', import.meta.url), 'utf8'));
+  const base = JSON.parse(readFileSync(new URL('../examples/communication.config.json', import.meta.url), 'utf8'));
   const { projectId: _exampleProject, limits: baseLimits, ...compact } = base;
   compact.connection.serversEnv = 'MANIFOLD_TEST_NATS';
   const projectId = 'test_' + randomUUID();
@@ -47,7 +47,7 @@ export function fixture(t?: TestContext) {
     };
     value.limits = limits;
     if (teams) value.teams = compactTeams(teams, root);
-    writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(value));
+    writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(value));
   };
   const setTeams = (value: any) => { teams = value; save(); };
   save();

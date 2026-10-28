@@ -84,7 +84,7 @@ Do not add interfaces/factories just to hide a single concrete implementation.
 ```text
 .pi/
   manifold/
-    project.json                 tracked runtime config (inline or profile catalog)
+    config.json                 tracked runtime config (inline or profile catalog)
     profiles/NAME.json           tracked editable clone profiles (catalog form)
     lock.json                    tracked generated pins for fetched use profiles
     cache/                       ignored content-addressed cache and rollback
@@ -98,10 +98,9 @@ docs/project/
   features/<feature-id>.md        canonical product requirements/decisions
 ```
 
-`.pi/manifold/project.json` is the only runtime configuration entry. Its inline
+`.pi/manifold/config.json` is the only runtime configuration entry. Its inline
 form holds the compact profile fields plus `projectId`; its catalog form holds
-`projectId`, `active` and named `profiles`. `.pi/manifold/config.json` and
-`.pi/manifold/teams.json` were removed and are never read; there is no fallback. See
+`projectId`, `active` and named `profiles`. There is no fallback. See
 [USAGE.md](../USAGE.md) for examples and command boundaries.
 
 The common extension and shared Manifold skill should be distributable as one Pi

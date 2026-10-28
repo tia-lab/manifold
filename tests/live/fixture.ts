@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
-// Shared fixture for the live tests: a current-format project root (project.json inline),
+// Shared fixture for the live tests: a current-format project root (config.json inline),
 // the project-local extension shim (so a pane whose cwd is the test root loads Manifold),
 // session dirs and a logs dir. No Store open, no writes outside the test root.
 export const REPO = dirname(dirname(dirname(new URL(import.meta.url).pathname)));
@@ -111,7 +111,7 @@ export function writeProject(root: string, options: FixtureOptions): string {
     connection: { serversEnv: 'MANIFOLD_NATS_SERVERS', auth: { mode: 'none' } },
     ...(delivery ? { teams: delivery } : {}),
   };
-  writeFileSync(join(root, '.pi/manifold/project.json'), JSON.stringify(project, null, 2) + '\n');
+  writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify(project, null, 2) + '\n');
   return options.projectId;
 }
 

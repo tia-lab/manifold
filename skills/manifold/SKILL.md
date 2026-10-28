@@ -66,7 +66,7 @@ Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?}`;
 ## Organization — only if your permissions allow it
 
 The declaration shape (templates, slots, task kinds, caps, permissions, launch profiles) is
-`examples/project.teams.example.json`. You compose from declared templates and never invent a
+`examples/config.teams.example.json`. You compose from declared templates and never invent a
 role, template or slot name; editing the declaration itself is the owner path.
 Role, template and slot names are **project data**, not Manifold terms. Never assume a role
 called `lead`, `pm` or `worker`: read what you may do from `whoami.permissions`

@@ -14,7 +14,7 @@ manifold/
   tsconfig.json                     strict TypeScript/Node configuration
   .pi/
     skills/manifold-onboard/SKILL.md continuation guide (historical evidence)
-    manifold/project.json           [adopter-owned] sole runtime config: inline profile or profile catalog
+    manifold/config.json           [adopter-owned] sole runtime config: inline profile or profile catalog
     manifold/profiles/NAME.json     [adopter-owned] editable clone profiles (catalog form)
     manifold/lock.json              [generated, tracked] pins for fetched use profiles
     manifold/cache/                 [ignored] content-addressed cache and rollback material
@@ -54,7 +54,7 @@ manifold/
     herdr.ts                        owner launch-profile validation, identity-bound command construction with per-agent sessions under .pi/manifold/sessions, default launcher, Herdr pane provider and terminator
     errors.ts                       safe error classification
     loader/
-      index.ts                      strict project.json/pointer+lock schemas and public loader contract
+      index.ts                      strict config.json/pointer+lock schemas and public loader contract
       load.ts                       offline inline/catalog loading, journal and digest guards
       schema.ts                     compact-profile validation
       compose.ts                    explicit multi-profile selection/merge/conflict composition
@@ -90,7 +90,7 @@ manifold/
     features.ts                     [later] feature revision/owner authority
   skills/manifold/SKILL.md           shared tool use/security semantics
   skills/manifold-organizer/SKILL.md guided staffing/lifecycle conduct
-  examples/<name>/project.json      non-secret schema-valid fixtures (inline or catalog)
+  examples/<name>/config.json      non-secret schema-valid fixtures (inline or catalog)
   scripts/
     check.ts                        host-SDK type/size/layout checks
     bench.ts                        repeatable durable communication timings

@@ -108,5 +108,5 @@ assignments; preserve live-binding/rebind guards and one database:
    this profile.
 5. Verify bindings, routing and watchdog attention before assigning work.
 6. Do not drain/retire a team that shares live worker sessions as a shortcut, and
-   do not edit `project.json` or active profile files by hand. Do not claim
+   do not edit `config.json` or active profile files by hand. Do not claim
    activation or runtime proof from this inactive preparation alone.

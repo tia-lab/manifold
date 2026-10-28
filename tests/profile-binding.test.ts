@@ -55,7 +55,7 @@ function context(root: string, trusted = true, session = 'binding-test'): Extens
 function inlineCatalog(error: unknown): true {
   const safe = error as { code?: string; message?: string };
   assert.equal(safe.code, 'INVALID_REQUEST');
-  assert.match(String(safe.message), /Inline project\.json has no profile catalog/);
+  assert.match(String(safe.message), /Inline config\.json has no profile catalog/);
   return true;
 }
 
@@ -66,7 +66,7 @@ test('manual activation rejects an inline catalog mutation before profile writes
   const app = instance();
   assert.deepEqual(app.registrations, ['manifold'], 'exactly one human-facing command');
   const ctx = context(f.root);
-  const pointer = join(f.root, '.pi/manifold/project.json');
+  const pointer = join(f.root, '.pi/manifold/config.json');
   const clones = join(f.root, '.pi/manifold/profiles');
   const journal = join(f.root, '.pi/manifold/journal.json');
   let stopped = false;

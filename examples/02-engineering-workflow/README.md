@@ -6,7 +6,7 @@ assigned. Optionally Manifold launches the worker Pi sessions into panes.
 
 ## File
 
-- project.json - one inline object containing the compact profile, projectId and
+- config.json - one inline object containing the compact profile, projectId and
   the embedded teams object.
 
 ## What it declares

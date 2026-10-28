@@ -127,7 +127,7 @@ function writeCatalog(
   };
   if (options.allow !== undefined) pointer.allow_multi_profile = options.allow;
   if (options.selected !== undefined) pointer.active_profiles = options.selected;
-  writeJson(root, '.pi/manifold/project.json', pointer);
+  writeJson(root, '.pi/manifold/config.json', pointer);
   if (alphaMode === 'use' || betaMode === 'use') {
     const lock: any = { format: 1, profiles: {} };
     if (alphaMode === 'use') {
@@ -484,9 +484,9 @@ test('selection order contributes to the composition source digest', t => {
   assert.notEqual(ab.sourceDigest, ba.sourceDigest);
 });
 
-test('inline project.json rejects composition-only fields', t => {
+test('inline config.json rejects composition-only fields', t => {
   const root = tempRoot(t);
-  writeJson(root, '.pi/manifold/project.json', {
+  writeJson(root, '.pi/manifold/config.json', {
     ...compactProfile('alpha'), projectId: 'inline_project', limits: { maxActiveAttempts: 6, reservedAttempts: 1 },
     allow_multi_profile: true, active_profiles: ['alpha'],
   });

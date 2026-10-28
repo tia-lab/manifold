@@ -198,7 +198,7 @@ test('the single manifold command runs init without a registration for it', asyn
   const diagnosis = await tool!.execute('diagnose', { op: 'diagnose' }, undefined, undefined, ctx as never) as any;
   assert.equal(diagnosis.details.root, root);
   await registered.get('manifold')!.handler('init owner owner', ctx);
-  assert.ok(existsSync(join(root, '.pi/manifold/project.json')));
+  assert.ok(existsSync(join(root, '.pi/manifold/config.json')));
   assert.ok(readFileSync(join(root, '.pi/manifold/README.md'), 'utf8').includes('/manifold activate'));
   assert.match(notices.at(-1)!, /Created/);
   rmSync(root, { recursive: true, force: true });

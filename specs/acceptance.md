@@ -487,12 +487,14 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-488 of 502 (50.0KB limit). Use offset=489 to continue.]
-- 2026-10-28 live issue enablement (owner-directed): the active `pm-managed` clone
-  profile now carries `issue {active:true, path:/media/Development/AI/manifold/.dev/issues}`;
-  `.dev` is gitignored. Stored policy was rebound with zero live attempts:
-  `4220ccac2764 -> 53604647474c`, `changed=true`. A cutover probe bound `lead`,
-  verified `IssueService.template('bug')` = `v1-5fb048cfd24a`, then released the
-  probe attempt (audited; remaining live 0). `loadActiveConfiguration` reports the
-  issue block and `.dev/issues` exists. Limitation: no agent has filed a live report
-  yet; reports are local and gitignored until the path is pointed at a private clone.
+
+[Showing lines 1-489 of 499 (50.0KB limit). Use offset=490 to continue.]
+- 2026-10-28 canonical config rename (owner-directed): `.pi/manifold/config.json` is
+  now the only configuration file. Legacy detection, the `legacyFiles` fields, the
+  footer legacy suffix and doctor legacy reporting were removed; there is no fallback
+  or migration hint. The tracked live pointer was renamed with `git mv`, the active
+  `pm-managed` profile and its issue block are unchanged, the policy digest stayed
+  `53604647474c` (the filename is not hashed) and live attempts remained zero.
+  Examples were renamed to `config.*.example.json` and nested `config.json`.
+  `npm run check` passed; `npm test` passed 427 tests with 1 opt-in NATS skip and
+  0 failures. No rebind was required.

@@ -25,7 +25,7 @@ const root = (t: test.TestContext) => {
 test('init writes a minimal valid project for the given agent and role', t => {
   const value = root(t);
   const created = initProject(value, { agentId: 'owner', role: 'owner' });
-  assert.equal(created.path, join(value, '.pi/manifold/project.json'));
+  assert.equal(created.path, join(value, '.pi/manifold/config.json'));
   assert.ok(existsSync(created.path));
   const loaded = loadActiveConfiguration(value);
   assert.equal(loaded.mode, 'inline');
@@ -36,7 +36,7 @@ test('init writes a minimal valid project for the given agent and role', t => {
   assert.match(created.projectId, /^[A-Za-z0-9_-]{1,64}$/);
   assert.equal(existsSync(created.readme), true);
   const readme = readFileSync(created.readme, 'utf8');
-  for (const needle of ['/manifold activate', 'manifold-organizer', 'project.teams.example.json', 'USAGE.md',
+  for (const needle of ['/manifold activate', 'manifold-organizer', 'config.teams.example.json', 'USAGE.md',
     'INVALID_REQUEST', 'whoami', 'requestId', 'Unread mail is never pruned'])
     assert.match(readme, new RegExp(needle.replace('.', '\\.')));
   const onDisk = JSON.parse(readFileSync(created.path, 'utf8'));
@@ -53,5 +53,5 @@ test('init refuses an existing configuration', t => {
 test('init validates the identifiers through the project schema', t => {
   const value = root(t);
   assert.throws(() => initProject(value, { agentId: 'bad id', role: 'owner' }), { code: 'INVALID_REQUEST' });
-  assert.equal(existsSync(join(value, '.pi/manifold/project.json')), false);
+  assert.equal(existsSync(join(value, '.pi/manifold/config.json')), false);
 });

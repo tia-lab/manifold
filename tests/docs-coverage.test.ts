@@ -21,11 +21,11 @@ test('every protocol op is documented in USAGE and in the skill', () => {
 });
 
 test('the team example declares a template, caps, permissions and a launch profile', () => {
-  const example = JSON.parse(readFileSync(join(repo, 'examples/project.teams.example.json'), 'utf8'));
+  const example = JSON.parse(readFileSync(join(repo, 'examples/config.teams.example.json'), 'utf8'));
   const root = mkdtempSync(join(tmpdir(), 'manifold-teams-example-'));
   try {
     mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-    copyFileSync(join(repo, 'examples/project.teams.example.json'), join(root, '.pi/manifold/project.json'));
+    copyFileSync(join(repo, 'examples/config.teams.example.json'), join(root, '.pi/manifold/config.json'));
     const loaded = loadActiveConfiguration(root);
     assert.ok(loaded.teams, 'teams blueprint loaded');
     assert.deepEqual(Object.keys(loaded.teams!.templates), ['squad']);
@@ -34,17 +34,17 @@ test('the team example declares a template, caps, permissions and a launch profi
     assert.ok(loaded.teams!.launchProfiles && Object.hasOwn(loaded.teams!.launchProfiles, 'p'));
     assert.equal(example.teams.templates.squad.bounds.maxMembers, 3);
   } finally { rmSync(root, { recursive: true, force: true }); }
-  assert.match(usage, /examples\/project\.teams\.example\.json/);
+  assert.match(usage, /examples\/config\.teams\.example\.json/);
 });
 
 test('the minimal project example is valid and complete', () => {
-  const example = JSON.parse(readFileSync(join(repo, 'examples/project.example.json'), 'utf8'));
+  const example = JSON.parse(readFileSync(join(repo, 'examples/config.example.json'), 'utf8'));
   assert.deepEqual(Object.keys(example).sort(),
     ['agents', 'connection', 'format', 'humanFacingRole', 'limits', 'projectId', 'roles', 'teamIds']);
   const root = mkdtempSync(join(tmpdir(), 'manifold-example-'));
   try {
     mkdirSync(join(root, '.pi/manifold'), { recursive: true });
-    copyFileSync(join(repo, 'examples/project.example.json'), join(root, '.pi/manifold/project.json'));
+    copyFileSync(join(repo, 'examples/config.example.json'), join(root, '.pi/manifold/config.json'));
     const loaded = loadActiveConfiguration(root);
     assert.equal(loaded.mode, 'inline');
     assert.equal(loaded.manifest.agents.length, 1);
