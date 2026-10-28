@@ -123,7 +123,9 @@ pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
 No flag means no state or network startup. `/manifold` opens the human TUI
 (status plus activate, inspect, messages, system map, doctor, attention, reconcile,
 rebind, release and profiles); `/manifold inspect` is the read-only inspector. The
-native `manifold` tool is for messages, rooms and organization work.
+**Profiles** action is an interactive submenu (status, switch/use, add, clone,
+update, remove, recover and GC), while `/manifold profile <command>` remains the
+automation path. The native `manifold` tool is for messages, rooms and organization work.
 
 ## Communication
 
