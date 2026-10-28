@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initProject } from '../src/init.ts';
+import { initProject, projectGuidance } from '../src/init.ts';
 import { loadActiveConfiguration } from '../src/loader/index.ts';
+
+test('project guidance is self-contained and names the project', () => {
+  const text = projectGuidance('proj-123');
+  assert.match(text, /proj-123/);
+  assert.match(text, /## Tool contract \(essentials\)/);
+  assert.match(text, /"op":"whoami"/);
+  assert.match(text, /INVALID_REQUEST/);
+  assert.match(text, /compose only from declared templates/);
+});
 
 const root = (t: test.TestContext) => {
   const value = mkdtempSync(join(tmpdir(), 'manifold-init-'));
