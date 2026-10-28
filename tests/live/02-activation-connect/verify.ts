@@ -10,7 +10,9 @@ const attemptsOf = (root: string, agent: string): number => {
   const db = new DatabaseSync(join(root, '.pi/manifold/state/manifold.sqlite'), {});
   db.exec('PRAGMA query_only=ON');
   try {
-    return Number((db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE agent=? AND ended_at IS NULL')
+    // Durable, post-close fact: a successful bind creates one attempt row; a refused duplicate
+    // creates none. Liveness cannot be checked after the panes close (closing releases attempts).
+    return Number((db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE agent=?')
       .get(agent) as { n: number }).n);
   } finally { db.close(); }
 };
@@ -22,16 +24,16 @@ const duplicateLog = read(join(connectedRoot, 'logs/duplicate.txt'));
 
 record('(a) activation connected, transport not degraded',
   /"transport"?\s*:\s*"connected"/.test(connectedLog) && !/degraded/.test(connectedLog), 'root/logs/lead.txt');
-record('(a) exactly one live attempt for the lead', attemptsOf(connectedRoot, 'lead') === 1,
-  'live attempts=' + attemptsOf(connectedRoot, 'lead'));
+record('(a) exactly one attempt row for the lead', attemptsOf(connectedRoot, 'lead') === 1,
+  'attempt rows=' + attemptsOf(connectedRoot, 'lead'));
 record('(b) unreachable endpoint refused', /TRANSPORT_DEGRADED/.test(unreachableLog) &&
   /unreachable|timed out/i.test(unreachableLog), 'root-unreachable/logs/lead.txt');
 record('(b) no attempt written', attemptsOf(unreachableRoot, 'lead') === 0,
-  'live attempts=' + attemptsOf(unreachableRoot, 'lead'));
+  'attempt rows=' + attemptsOf(unreachableRoot, 'lead'));
 record('(c) duplicate agent bind refused', /CONFLICT|already bound|INACTIVE/i.test(duplicateLog),
   'root/logs/duplicate.txt');
-record('(c) still one live attempt for the lead', attemptsOf(connectedRoot, 'lead') === 1,
-  'live attempts=' + attemptsOf(connectedRoot, 'lead'));
+record('(c) the duplicate bind created no second attempt', attemptsOf(connectedRoot, 'lead') === 1,
+  'attempt rows=' + attemptsOf(connectedRoot, 'lead'));
 const pass = results.every(entry => entry.pass);
 writeFileSync(join(here, 'verified.json'), JSON.stringify({ test: '02-activation-connect', pass, results }, null, 2) + '\n');
 console.log(JSON.stringify({ pass, results }));
