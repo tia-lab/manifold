@@ -46,6 +46,7 @@ export const RoomMessageSchema = z.strictObject({
   id: Id, sender: Id, conversationId: Id, correlationId: Id.nullable(),
   body: z.string(), createdAt: sequence,
 });
+export const RoomDeliveryItemSchema = RoomMessageSchema.extend({ room: Id });
 export const RoomReadPageSchema = z.strictObject({
   ok: z.literal(true), items: z.array(RoomMessageSchema), next: sequence.nullable(),
 });
@@ -220,7 +221,8 @@ export const MessageSchema = z.strictObject({
   observedAt: z.number().nullable(), processedAt: z.number().nullable(),
 });
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
-export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable() });
+export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable(),
+  roomItems: z.array(RoomDeliveryItemSchema).optional() });
 export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
 export const PeerSchema = AgentSchema.extend({
   canSend: z.boolean(), canReceive: z.boolean(),

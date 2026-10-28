@@ -324,11 +324,13 @@ export class Store {
         ' WHERE recipient=? AND processed_at IS NULL ORDER BY seq LIMIT 5', binding.agentId)
         .map(row => ({ id: row.id, sender: row.sender, conversationId: row.conversation,
           kind: 'note', createdAt: row.created_at }));
+      const pendingRooms = this.rooms.pending(binding.agentId, 5);
       return { ok: true, whoami: identity, assignments: page.items, next: page.next,
-        pending, pendingMessages };
+        pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms };
     }
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
-      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
+      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n)
+        + this.rooms.pendingCount(binding.agentId) };
     if (request.op === 'peers') {
       const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
@@ -356,7 +358,9 @@ export class Store {
     // ponytail: filter bounded participant windows; pair indexes need a migration if sparse navigation becomes costly.
     const items = window.filter(row => !peer || (row.sender === binding.agentId && row.recipient === peer) ||
       (row.sender === peer && row.recipient === binding.agentId)).map(row => this.message(row));
-    return this.project({ ok: true, items, next: rows.length > limit ? Number(window[window.length - 1].seq) : null }, request.fields);
+    const roomItems = request.op === 'inbox' ? this.rooms.pending(binding.agentId, limit) : [];
+    return this.project({ ok: true, items, next: rows.length > limit ? Number(window[window.length - 1].seq) : null,
+      ...(roomItems.length ? { roomItems } : {}) }, request.fields);
   }
   // Projection is presentation only: it never changes what was accepted or stored.
   private project<T extends { ok: true; items?: unknown[]; next?: unknown }>(result: T, fields?: string[]): T {
@@ -374,7 +378,8 @@ export class Store {
       this.guard(binding);
       for (const row of rows) this.database.run('UPDATE messages SET observed_at=COALESCE(observed_at,?) WHERE id=?', Date.now(), row.id!);
     });
-    return Number(this.database.get(REVISION_QUERY, binding.agentId)!.revision ?? 0);
+    const dmRevision = Number(this.database.get(REVISION_QUERY, binding.agentId)!.revision ?? 0);
+    return dmRevision + this.rooms.observe(binding.agentId);
   }
   // Watchdog read/escalation is SQLite-only: no broker, model or manifest reload.
   watchdog(binding: Binding, now: number): Expectation[] {

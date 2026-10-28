@@ -157,7 +157,8 @@ export default function manifold(pi: ExtensionAPI,
           try {
             const status = StatusSchema.parse(activeStore.execute(activeBinding, { op: 'status' }));
             const page = MessagePageSchema.parse(activeStore.execute(activeBinding, { op: 'inbox', limit: 5 }));
-            const senders = [...new Set(page.items.map(message => message.sender))].slice(0, 3);
+            const senders = [...new Set([...page.items, ...(page.roomItems ?? [])].map(message => message.sender))]
+              .slice(0, 3);
             summary = ' ' + status.pending + ' pending' + (senders.length ? ' from ' + senders.join(', ') : '') + '.';
           } catch { /* The notice must still fire when the bounded summary read fails. */ }
           pi.sendMessage({ customType: 'manifold-inbox', display: true,

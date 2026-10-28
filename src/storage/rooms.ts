@@ -10,6 +10,8 @@ import type { Database } from './database.ts';
 export type RoomPost = import('zod').infer<typeof RoomPostSchema>;
 export type RoomRead = import('zod').infer<typeof RoomReadSchema>;
 export type RoomPostResult = import('zod').infer<typeof RoomPostResultSchema>;
+export type RoomDelivery = { id: string; room: string; sender: string; conversationId: string;
+  correlationId: string | null; body: string; createdAt: number };
 export type RoomReadItem = { id: string; sender: string; conversationId: string; correlationId: string | null;
   body: string; createdAt: number };
 export type RoomReadResult = { ok: true; items: RoomReadItem[]; next: number | null };
@@ -120,6 +122,34 @@ export class RoomService {
     this.database.run('INSERT INTO room_operations(actor,request_id,digest,result,message_id) VALUES(?,?,?,?,?)',
       actor, request.requestId, digest(request), JSON.stringify(result), request.messageId);
     return result;
+  }
+
+  /** Unread room deliveries for inbox; bounded. */
+  pending(actor: string, limit: number): RoomDelivery[] {
+    type PendingRow = { id?: string; room?: string; sender?: string; conversation?: string;
+      correlation?: string | null; body?: string; created_at?: number };
+    const rows = this.database.all('SELECT d.message AS id, m.room, m.sender, m.conversation,' +
+      ' m.correlation, m.body, m.created_at FROM room_deliveries d' +
+      ' JOIN room_messages m ON m.id=d.message' +
+      ' WHERE d.recipient=? AND d.processed_at IS NULL ORDER BY d.rowid LIMIT ?', actor, limit) as PendingRow[];
+    return rows.map(row => ({ id: String(row.id), room: String(row.room), sender: String(row.sender),
+      conversationId: String(row.conversation), correlationId: row.correlation == null ? null : String(row.correlation),
+      body: String(row.body), createdAt: Number(row.created_at) }));
+  }
+  pendingCount(actor: string): number {
+    return Number((this.database.get('SELECT COUNT(*) AS n FROM room_deliveries' +
+      ' WHERE recipient=? AND processed_at IS NULL', actor) as { n?: number } | undefined)?.n ?? 0);
+  }
+  /** Mark room deliveries observed and return a monotonic local revision (rowid sum). */
+  observe(actor: string): number {
+    const rows = this.database.all('SELECT rowid FROM room_deliveries' +
+      ' WHERE recipient=? AND observed_at IS NULL AND processed_at IS NULL LIMIT 20', actor);
+    if (rows.length) this.database.transaction(() => {
+      for (const row of rows) this.database.run(
+        'UPDATE room_deliveries SET observed_at=COALESCE(observed_at,?) WHERE rowid=?', Date.now(), row.rowid);
+    });
+    return Number((this.database.get('SELECT COALESCE(MAX(rowid),0) AS revision FROM room_deliveries' +
+      ' WHERE recipient=? AND processed_at IS NULL', actor) as { revision?: number } | undefined)?.revision ?? 0);
   }
 
   /** Returned delivery identity for Store.ack; undefined means this is not a room delivery. */

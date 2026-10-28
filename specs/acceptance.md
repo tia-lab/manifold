@@ -494,12 +494,12 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-495 of 506 (50.0KB limit). Use offset=496 to continue.]
-- 2026-10-28 team rooms slice 1 (executed, deterministic): schema v4 additive
-  migration; `rooms`, `room_messages`, `room_deliveries`, `room_readers`,
-  `room_operations`; `RoomService` post/read/ACK/prune; `room.post`/`room.read`
-  protocol; one message plus per-member deliveries; atomic capacity check;
-  idempotent post and ACK receipts; closed-room reads; owner oversight; room
-  retention cap with unread deliveries retained. `tests/rooms-core.test.ts` (6
-  tests) and migration/version expectations updated. Full suite and check passed.
-  Not yet: inbox/attention/transport union, team policy/reader grants, TUI.
+
+[Showing lines 1-496 of 506 (50.0KB limit). Use offset=497 to continue.]
+- 2026-10-28 team rooms slice 2 (executed, local): `inbox` exposes unread room
+  deliveries as `roomItems`; `status.pending` and `now.pending` include room
+  deliveries; `now.pendingRooms` lists the first five; `observe` marks room
+  deliveries observed and returns a combined DM/room revision for the 1-second pump.
+  ACK clears the room delivery. Tests: `tests/rooms-core.test.ts` extended with
+  inbox/status/now/observe/ack coverage. Full suite/check passed. Deferred: per-member
+  NATS publication hint, team policy/reader grants, TUI.

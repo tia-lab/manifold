@@ -139,3 +139,26 @@ test('room retention prunes processed messages but never unread deliveries', t =
   assert.ok(store.database.get('SELECT id FROM room_messages WHERE id=?', 'unread-message'));
   store.close();
 });
+
+test('inbox, status, now and observe include unread room deliveries', t => {
+  const { store, lead, eng, room } = roomFixture(t);
+  const posted = store.execute(lead, { op: 'room.post', requestId: 'inbox-room',
+    room, conversationId: 'design', body: 'Room body' }) as any;
+  assert.equal((store.execute(eng, { op: 'status' }) as any).pending, 1);
+  const inbox = store.execute(eng, { op: 'inbox' }) as any;
+  assert.equal(inbox.roomItems.length, 1);
+  assert.equal(inbox.roomItems[0].id, posted.result.messageId);
+  assert.equal(inbox.roomItems[0].room, room);
+  assert.equal(inbox.roomItems[0].body, 'Room body');
+  const now = store.execute(eng, { op: 'now' }) as any;
+  assert.equal(now.pendingRooms.length, 1);
+  assert.equal(now.pendingRooms[0].room, room);
+  const revision = store.observe(eng);
+  assert.ok(revision > 0);
+  assert.equal((store.execute(eng, { op: 'inbox' }) as any).roomItems.length, 1);
+  store.execute(eng, { op: 'ack', requestId: 'inbox-room-ack', messageId: posted.result.messageId });
+  assert.equal((store.execute(eng, { op: 'status' }) as any).pending, 0);
+  assert.equal((store.execute(eng, { op: 'inbox' }) as any).roomItems, undefined);
+  assert.equal((store.execute(eng, { op: 'now' }) as any).pendingRooms.length, 0);
+  store.close();
+});

@@ -434,18 +434,20 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 `org.tasks`), never from prose. A minimal valid project is `examples/config.example.json`.
 
 ### Session and reads
-- `status` — binding, project, pending count.
+- `status` — binding, project, pending count (unread DMs + unread room deliveries).
 - `whoami` — identity, permissions, your teams and open assignments, capacity.
 - `now` — the same identity view plus assignments with `nextAction`, the nearest
   deadlines, and the pending count in one call. When mail is pending it also returns
-  `pendingMessages` (id, sender, conversationId, kind, createdAt; max 5).
+  `pendingMessages` (id, sender, conversationId, kind, createdAt; max 5) and
+  `pendingRooms` (room, message id, sender, conversationId; max 5).
 - `help` `{for?}` — the authoritative field list and a scaffolded example for one
   operation (or every operation name). Generated from the same schema, so it cannot drift.
   For `issue.open` it also returns `requiredByCategory`; category-specific fields are
   required in addition to the common set. It does not require an activation.
 - `diagnose` — read-only: configuration digests, database version/matching, broker
   reference. Works without an activation, so an agent can report a precise blocker.
-- `peers` `{after?, limit?, fields?}`; `inbox` `{after?, limit?, fields?}`;
+- `peers` `{after?, limit?, fields?}`; `inbox` `{after?, limit?, fields?}` (unread room
+  deliveries appear in `roomItems` when present);
   `history` `{after?, limit?, peer?, fields?}`. Each peer reports `canSendTo` and
   `canReceiveFrom` (direction is from you); `canSend`/`canReceive` remain as aliases.
   `fields` projects list items to the named
