@@ -16,9 +16,16 @@ export const PHASE_EVIDENCE_LIMIT = 4096;
 const page = { after: sequence.default(0), limit: z.number().int().min(1).max(50).default(20) };
 const orgPage = { after: Id.optional(), limit: z.number().int().min(1).max(50).default(20) };
 const reason = z.string().min(1).max(2048);
-const evidence = z.string().min(1).max(65536).describe(
-  'Plain text, or JSON.stringify(resultObject) exactly once for a JSON-object deliverable. ' +
-  'JSON.parse(evidence) must return the result object, not another encoded string. Do not stringify the evidence string again.');
+const evidence = z.union([
+  z.string().min(1).max(65536),
+  z.record(z.string(), z.unknown())
+    .refine(value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= 65536, 'Evidence exceeds 65536 bytes.'),
+]).describe('Plain text, or the result object itself. A JSON string is accepted for compatibility; ' +
+  'objects are encoded exactly once by Manifold. Never double-encode.');
+const projection = {
+  fields: z.array(z.string().min(1).max(64)).min(1).max(32).optional()
+    .describe('Return only these item keys from a list read; omit for the full item.'),
+};
 const ClaimRequestSchema = z.strictObject({ kind: z.enum(['path', 'shared-resource']), scope: z.string().min(1).max(1024) });
 export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
@@ -90,11 +97,36 @@ export const FailSchema = z.strictObject({
   op: z.literal('fail'), requestId: Id, assignment: Id, reason,
   outcome: z.enum(['failed', 'cancelled']).default('failed'),
 });
+// One read for the next action: identity, permissions, assignments and pending mail.
+export const NowSchema = z.strictObject({ op: z.literal('now') });
+// In-band contract: the authoritative field list and a scaffolded example for one op.
+export const HelpSchema = z.strictObject({
+  op: z.literal('help'),
+  for: z.string().min(1).max(64).optional().describe('Operation name; omit to list every operation.'),
+});
+// Read-only operator diagnosis; works without an activation.
+export const DiagnoseSchema = z.strictObject({ op: z.literal('diagnose') });
+// One paged read over the organization instead of six separate list verbs.
+export const OrgListSchema = z.strictObject({
+  op: z.literal('org.list'),
+  kind: z.enum(['teams', 'tasks', 'assignments', 'phases', 'ready', 'launches']),
+  after: Id.optional(), limit: z.number().int().min(1).max(50).default(20),
+  assignment: Id.optional().describe('Required when kind is "phases".'),
+  ...projection,
+});
+// Terminal assignment transition: completed maps to complete, failed maps to fail.
+export const AssignmentCloseSchema = z.strictObject({
+  op: z.literal('assignment.close'), requestId: Id, assignment: Id,
+  outcome: z.enum(['completed', 'failed']),
+  evidence: evidence.optional().describe('Required when outcome is completed.'),
+  reason: reason.optional().describe('Required when outcome is failed.'),
+});
 export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('status') }),
-  z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit }),
-  z.strictObject({ op: z.literal('inbox'), ...page }),
-  z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional() }), SendSchema, AckSchema,
+  z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit, ...projection }),
+  z.strictObject({ op: z.literal('inbox'), ...page, ...projection }),
+  z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional(), ...projection }), SendSchema, AckSchema,
+  HelpSchema, NowSchema, DiagnoseSchema, OrgListSchema, AssignmentCloseSchema,
   z.strictObject({ op: z.literal('whoami') }),
   z.strictObject({ op: z.literal('org.status') }),
   z.strictObject({ op: z.literal('org.teams.config') }),

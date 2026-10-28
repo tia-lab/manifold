@@ -40,9 +40,12 @@ activates. Never type an identifier from prose: copy it from a result.
 
 ## All operations
 
-Reads: `status`; `whoami`; `peers {after?,limit?}`; `inbox {after?,limit?}`;
+Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadlines + pending in one call);
+`help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
+`peers {after?,limit?,fields?}`; `inbox {after?,limit?,fields?}`;
 `history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;
-`org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?}` (your work;
+`org.list {kind, after?, limit?, assignment?, fields?}` (the paged read for teams, tasks, assignments,
+phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?}` (your work;
 the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
 `org.launches {after?,limit?,intent?}`.
 Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.
@@ -56,6 +59,7 @@ Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?}`;
 `team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;
 `team.launch {requestId,intent}`;
 `team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;
+`assignment.close {requestId,assignment,outcome:completed|failed,evidence?,reason?}` (completed→complete, failed→fail);
 `team.drain | team.retire | team.archive {requestId,team}`.
 
 ## Organization — only if your permissions allow it
@@ -90,7 +94,8 @@ and the blueprint.
 | `STORAGE_UNAVAILABLE` | fail closed | preserve receipts; report |
 
 ## Attention
-You are woken by notices: one `inbox` read, process, ack the exact IDs, return. Operator attention
+You are woken by notices that name the pending count and senders (never bodies): one `inbox`
+read, process, ack the exact IDs, return. Operator attention
 (`/manifold pause`, `/manifold resume`) is a human action, not an op. A watchdog notice is a fact to check, never
 authority to replay a phase.
 

@@ -22,6 +22,8 @@ export class OrgStorage extends OrgCore {
       case 'org.phases': return { ok: true, ...phasePage(this.database, actor, this.isOwner(actor), request) }
       case 'org.ready': return { ok: true, ...reads.readyTaskPage(this, request) }
       case 'org.launches': return { ok: true, ...this.launchService.page(request) }
+      case 'org.list': return this.list(actor, request)
+      case 'assignment.close': return { ok: true, result: assignments.close(this, actor, request) }
       case 'team.compose': return { ok: true, result: compose.composeTeam(this, actor, request) }
       case 'team.scale': return { ok: true, result: teams.scaleTeam(this, actor, request) }
       case 'team.drain': case 'team.retire': return { ok: true, result: teams.simpleTeam(this, actor, request) }
@@ -37,4 +39,25 @@ export class OrgStorage extends OrgCore {
       case 'finalize': return { ok: true, result: assignments.finalize(this, actor, request) }
       case 'complete': return { ok: true, result: assignments.complete(this, actor, request) }
       case 'fail': return { ok: true, result: assignments.fail(this, actor, request) }
-      default: throw new ManifoldError('INVALID_REQUEST', 'Not an organization operation.')}}}
+      default: throw new ManifoldError('INVALID_REQUEST', 'Not an organization operation.')}
+  }
+
+  private list(actor: string, request: Extract<Request, { op: 'org.list' }>) {
+    const { after, limit } = request
+    switch (request.kind) {
+      case 'teams': return { ok: true, kind: request.kind, ...reads.teamPage(this, { op: 'org.teams', after, limit }) }
+      case 'tasks': return { ok: true, kind: request.kind, ...reads.taskPage(this, { op: 'org.tasks', after, limit }) }
+      case 'assignments': return { ok: true, kind: request.kind,
+        ...assignmentPage(this.database, actor, this.isOwner(actor), { op: 'org.assignments', after, limit }) }
+      case 'phases': {
+        const assignment = request.assignment
+        if (!assignment) throw new ManifoldError('INVALID_REQUEST', 'org.list kind "phases" requires assignment.')
+        return { ok: true, kind: request.kind,
+          ...phasePage(this.database, actor, this.isOwner(actor),
+            { op: 'org.phases', assignment, after: 0, limit, contentAfter: 0, chunk: 4096 }) }
+      }
+      case 'ready': return { ok: true, kind: request.kind, ...reads.readyTaskPage(this, { op: 'org.ready', after, limit }) }
+      case 'launches': return { ok: true, kind: request.kind, ...this.launchService.page({ op: 'org.launches', after, limit }) }
+    }
+  }
+}

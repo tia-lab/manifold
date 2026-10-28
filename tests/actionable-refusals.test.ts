@@ -62,7 +62,8 @@ test('compose, assign and dispatch denials name the role and the governing field
   assert.throws(() => store.execute(worker, { op: 'dispatch', requestId: 'worker-dispatch', task: 't',
     goal: 'g', acceptance: 'e' }),
   { code: 'DENIED', message: /role 'worker' may not dispatch tasks; teams\.permissions\.worker\.mayDispatch is false/ });
-  assert.equal(store.execute(owner, compose('owner-compose')).result ? true : true, true);
+  // The execute envelope is a union by operation; this probe only needs the mutation result.
+  assert.ok((store.execute(owner, compose('owner-compose')) as { result?: unknown }).result);
   store.close();
 });
 

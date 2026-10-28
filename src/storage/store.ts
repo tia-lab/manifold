@@ -12,6 +12,8 @@ import { seatAgents } from './seats.ts';
 import { pruneMessages } from './retention.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
+import { helpFor } from '../types/help.ts';
+import { doctorReport } from '../doctor.ts';
 import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
 
 // Assignment/rework notices are system control traffic: the reserved control sender is a
@@ -261,6 +263,12 @@ export class Store {
   }
   execute(binding: Binding, input: unknown) {
     const request = RequestSchema.parse(input);
+    // One canonical evidence encoding: objects are stringified once, here, before idempotency
+    // records or phase writes see them; a string keeps its exact bytes.
+    if ('evidence' in request && request.evidence && typeof request.evidence === 'object')
+      (request as { evidence?: unknown }).evidence = JSON.stringify(request.evidence);
+    if (request.op === 'help') return { ok: true, ...helpFor(request.for) };
+    if (request.op === 'diagnose') return { ok: true, ...doctorReport(this.root) };
     if (request.op === 'send' || request.op === 'ack') {
       const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
       let delivery: Record<string, unknown>;
@@ -280,22 +288,31 @@ export class Store {
       }
       return { ok: true, result, delivery };
     }
-    if (request.op !== 'status' && request.op !== 'peers' && request.op !== 'inbox' && request.op !== 'history') {
+    if (request.op !== 'status' && request.op !== 'peers' && request.op !== 'inbox' && request.op !== 'history' && request.op !== 'now') {
       this.guard(binding);
       const result = this.org.execute(binding.agentId, request);
-      return this.org.finishLaunches(result as typeof result & { ok: true; result?: OrgMutationResult });
+      const finished = this.org.finishLaunches(result as typeof result & { ok: true; result?: OrgMutationResult });
+      return 'fields' in request && request.fields ? this.project(finished, request.fields) : finished;
     }
     this.guard(binding);
+    if (request.op === 'now') {
+      const who = this.org.execute(binding.agentId, { op: 'whoami' }) as { ok: true } & Record<string, unknown>;
+      const page = this.org.execute(binding.agentId, { op: 'org.assignments', limit: 20 }) as
+        { ok: true; items: unknown[]; next: string | null };
+      const { ok: _ok, ...identity } = who;
+      return { ok: true, whoami: identity, assignments: page.items, next: page.next,
+        pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
+    }
     if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
       pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n) };
     if (request.op === 'peers') {
       const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)
         .sort((a, b) => a.id < b.id ? -1 : 1).slice(0, request.limit + 1);
-      return { ok: true, items: ordered.slice(0, request.limit).map(a => ({ ...a,
+      return this.project({ ok: true, items: ordered.slice(0, request.limit).map(a => ({ ...a,
         canSend: canSend(this.policy, binding.agentId, a.id), canReceive: canSend(this.policy, a.id, binding.agentId),
         bindingRegistered: registered.has(a.id),
-      })), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null };
+      })), next: ordered.length > request.limit ? ordered[request.limit - 1].id : null }, request.fields);
     }
     const { after, limit } = request;
     const peer = request.op === 'history' ? request.peer : undefined;
@@ -313,7 +330,16 @@ export class Store {
     // ponytail: filter bounded participant windows; pair indexes need a migration if sparse navigation becomes costly.
     const items = window.filter(row => !peer || (row.sender === binding.agentId && row.recipient === peer) ||
       (row.sender === peer && row.recipient === binding.agentId)).map(row => this.message(row));
-    return { ok: true, items, next: rows.length > limit ? Number(window[window.length - 1].seq) : null };
+    return this.project({ ok: true, items, next: rows.length > limit ? Number(window[window.length - 1].seq) : null }, request.fields);
+  }
+  // Projection is presentation only: it never changes what was accepted or stored.
+  private project<T extends { ok: true; items?: unknown[]; next?: unknown }>(result: T, fields?: string[]): T {
+    if (!fields?.length || !result.items) return result;
+    const items = result.items.map(item => Object.fromEntries(fields
+      .filter(field => item && typeof item === 'object' && Object.hasOwn(item, field))
+      .map(field => [field, (item as Record<string, unknown>)[field]])));
+    // SAFETY: only the item presentation changes; the envelope keys keep their T shape.
+    return { ...result, items } as T;
   }
   observe(binding: Binding): number {
     this.guard(binding);

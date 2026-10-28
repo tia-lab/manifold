@@ -14,6 +14,9 @@ import { ACTIVE } from './core.ts'
 import { assigneeState, reachable } from '../seats.ts'
 
 type Dispatch = Extract<Request, { op: 'dispatch' }>
+// Evidence is accepted as text or as the result object; arrays are not evidence.
+const evidenceText = (value: string | Record<string, unknown>): string =>
+  typeof value === 'string' ? value : JSON.stringify(value)
 
 function createAssignment(host: OrgCore, actor: string, request: Extract<Request, { op: 'assign' }> | Dispatch,
   team: Team, override?: string): Assignment {
@@ -94,6 +97,18 @@ export function dispatch(host: OrgCore, actor: string, request: Dispatch) {
     id: string
     assignment?: Assignment}}
 
+/** One terminal verb: completed maps to complete, failed maps to fail. */
+export function close(host: OrgCore, actor: string, request: Extract<Request, { op: 'assignment.close' }>) {
+  if (request.outcome === 'completed') {
+    requireThat(request.evidence !== undefined, 'INVALID_REQUEST', 'assignment.close outcome completed requires evidence.')
+    return complete(host, actor, { op: 'complete', requestId: request.requestId,
+      assignment: request.assignment, evidence: request.evidence })
+  }
+  requireThat(request.reason !== undefined, 'INVALID_REQUEST', 'assignment.close outcome failed requires reason.')
+  return fail(host, actor, { op: 'fail', requestId: request.requestId,
+    assignment: request.assignment, reason: request.reason, outcome: 'failed' })
+}
+
 export function report(host: OrgCore, actor: string, request: Extract<Request, { op: 'report' }>) {
   const initial = host.assignment(request.assignment)
   requireThat(actor === initial.assignee, 'DENIED', 'Only the assignee may report this assignment.')
@@ -111,7 +126,7 @@ export function report(host: OrgCore, actor: string, request: Extract<Request, {
         topology, members: team.members, actor, reportCount,
         capRounds: host.teamsBlueprint!.caps.meshMaxRounds})
       host.database.run("UPDATE assignments SET state='reported',updated_at=? WHERE id=?", Date.now(), assignment.id)
-      host.phase(assignment.id, 'reported', request.evidence, actor, request)
+      host.phase(assignment.id, 'reported', evidenceText(request.evidence), actor, request)
       host.expectations.onReport(assignment.id, assignment.assignee, Date.now())
       return {
         accepted: true, op: 'report', id: assignment.id, assignment: host.assignment(assignment.id)
@@ -159,7 +174,7 @@ export function complete(host: OrgCore, actor: string, request: Extract<Request,
       const assignment = host.assignment(request.assignment)
       requireThat(assignment.state === 'finalized', 'CONFLICT', 'Not finalized: read org.assignments and wait for nextAction=complete. Only the assigner may finalize; never finalize as assignee.')
       host.database.run("UPDATE assignments SET state='completion_sent',updated_at=? WHERE id=?", Date.now(), assignment.id)
-      host.phase(assignment.id, 'completion_sent', request.evidence, actor, request)
+      host.phase(assignment.id, 'completion_sent', evidenceText(request.evidence), actor, request)
       host.expectations.onComplete(assignment.id, assignment.assignee, Date.now())
       return {
         accepted: true, op: 'complete', id: assignment.id, assignment: host.assignment(assignment.id)

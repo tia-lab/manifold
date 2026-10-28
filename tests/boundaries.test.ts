@@ -155,6 +155,7 @@ test('native adapter registers without startup; busy/cancelled mail uses only sa
     assert.equal(notices.length, 0);
     await commands.get('manifold')!.handler('resume', ctx);
     assert.equal(notices.length, 1);
+    assert.match(String(notices[0].content), /1 pending from human/);
     assert.equal(String(notices[0].content).includes('PRIVATE_PEER_BODY'), false);
     assert.deepEqual(notices[0].options, { triggerTurn: true, deliverAs: 'followUp' });
     const result = await tool.execute('read', { op: 'inbox' }, undefined, undefined, ctx);

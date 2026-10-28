@@ -44,7 +44,8 @@ export function readProject(root: string): ProjectFile {
 	requireThat(
 		bytes,
 		'STORAGE_UNAVAILABLE',
-		'.pi/manifold/project.json is required; provide an inline profile or profile catalog.'
+		'.pi/manifold/project.json is required; provide an inline profile or profile catalog, ' +
+			'or run /manifold init to create a minimal project.'
 	)
 	let value: unknown
 	try {

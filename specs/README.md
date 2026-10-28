@@ -18,6 +18,7 @@ most permissive text. Project adoption cannot override its existing safety rules
 | [engineering.md](engineering.md) | Zod/types, semantic modules, size and performance |
 | [structure.md](structure.md) | Full repository layout, including staged additions |
 | [communication.md](communication.md) | Frozen first-slice schemas, limits and recovery |
+| [agent-ergonomics.md](agent-ergonomics.md) | Agent-facing help/now/diagnose/org.list/close, evidence objects, projection and notice triage |
 
 ## Agreed product requirements
 

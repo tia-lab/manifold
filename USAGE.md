@@ -431,8 +431,20 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 ### Session and reads
 - `status` — binding, project, pending count.
 - `whoami` — identity, permissions, your teams and open assignments, capacity.
-- `peers` `{after?, limit?}`; `inbox` `{after?, limit?}`; `history` `{after?, limit?, peer?}`.
-- `org.status`; `org.teams.config`; `org.teams` / `org.tasks` / `org.ready` `{after?, limit?}`;
+- `now` — the same identity view plus assignments with `nextAction`, the nearest
+  deadlines, and the pending count in one call.
+- `help` `{for?}` — the authoritative field list and a scaffolded example for one
+  operation (or every operation name). Generated from the same schema, so it cannot drift.
+  It does not require an activation.
+- `diagnose` — read-only: configuration digests, database version/matching, broker
+  reference. Works without an activation, so an agent can report a precise blocker.
+- `peers` `{after?, limit?, fields?}`; `inbox` `{after?, limit?, fields?}`;
+  `history` `{after?, limit?, peer?, fields?}`. `fields` projects list items to the named
+  keys (presentation only; storage and acceptance are unchanged).
+- `org.status`; `org.teams.config`;
+  `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, fields?}`
+  is the paged read for those six lists (`assignment` is required for `phases`);
+  `org.teams` / `org.tasks` / `org.ready` `{after?, limit?}`;
   `org.assignments` `{after?, limit?}` (your work; the owner sees all; each item has `nextAction`);
   `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
   `org.launches` `{after?, limit?, intent?}`.
@@ -453,6 +465,13 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 - `finalize` `{requestId, assignment, decision: "accept"|"rework", rationale?}` — assigner only.
 - `complete` `{requestId, assignment, evidence}` — assignee only.
 - `fail` `{requestId, assignment, reason, outcome?: "failed"|"cancelled"}`.
+- `assignment.close` `{requestId, assignment, outcome: "completed"|"failed", evidence?, reason?}` —
+  one terminal verb; `completed` requires `evidence` and maps to `complete`, `failed`
+  requires `reason` and maps to `fail`.
+
+`evidence` is plain text or the result object itself. Objects are encoded exactly once by
+Manifold; a JSON string is still accepted, but never stringify it twice. Wake notices
+carry the pending count and up to three senders, never message bodies.
 
 ### Teams (permission-checked)
 - `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?}`.

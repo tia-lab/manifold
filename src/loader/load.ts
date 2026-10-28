@@ -181,7 +181,8 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
     const project = readProject(root, schemas);
     const stale = legacyFiles(root);
     requireThat(project, 'STORAGE_UNAVAILABLE',
-      '.pi/manifold/project.json is required; provide an inline profile or profile catalog.' +
+      '.pi/manifold/project.json is required; provide an inline profile or profile catalog, ' +
+      'or run /manifold init to create a minimal project.' +
       (stale.length ? ' Legacy files present but not read: ' + stale.join(', ') + '.' : ''));
     if ('profiles' in project.value) {
       if (journal.present && (journal.affectsActive || project.value.allow_multi_profile)) {
