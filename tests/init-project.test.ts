@@ -25,6 +25,10 @@ test('init writes a minimal valid project for the given agent and role', t => {
   assert.equal(loaded.limits.maxActiveAttempts, 8);
   assert.equal(loaded.limits.reservedAttempts, 1);
   assert.match(created.projectId, /^[A-Za-z0-9_-]{1,64}$/);
+  assert.equal(existsSync(created.readme), true);
+  const readme = readFileSync(created.readme, 'utf8');
+  for (const needle of ['/manifold-activate', 'manifold-organizer', 'project.teams.example.json', 'USAGE.md'])
+    assert.match(readme, new RegExp(needle.replace('.', '\\.')));
   const onDisk = JSON.parse(readFileSync(created.path, 'utf8'));
   assert.equal(onDisk.projectId, created.projectId);
 });

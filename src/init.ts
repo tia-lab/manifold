@@ -9,7 +9,7 @@ import { InlineProjectSchema } from './types/profile.ts';
 // Deliberately explicit (operator runs /manifold-init); activation stays fail-closed.
 export function initProject(root: string, input: {
   agentId: string; role: string; projectId?: string; serversEnv?: string;
-}): { path: string; projectId: string } {
+}): { path: string; projectId: string; readme: string } {
   const canonical = projectRoot(root);
   const directory = join(canonical, '.pi/manifold');
   const path = join(directory, 'project.json');
@@ -33,5 +33,32 @@ export function initProject(root: string, input: {
   const project = parsed.data;
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeFileSync(path, JSON.stringify(project, null, 2) + '\n', { mode: 0o600 });
-  return { path, projectId };
+  // A short, project-local pointer. The canonical reference (USAGE, examples) ships with
+  // the Manifold package; copying it into every project would only duplicate and drift.
+  const readme = join(directory, 'README.md');
+  if (!existsSync(readme)) writeFileSync(readme, [
+    '# Manifold project',
+    '',
+    'Created by /manifold-init. This root is the Manifold project scope.',
+    '',
+    '- Configuration: .pi/manifold/project.json (project ' + projectId + ')',
+    '- State: .pi/manifold/state/manifold.sqlite (runtime; never edit by hand)',
+    '- Sessions: .pi/manifold/sessions/<agent>/ (created at launch)',
+    '',
+    '## Next steps',
+    '1. Point the session at a reachable broker: MANIFOLD_NATS_SERVERS.',
+    '2. Activate: /manifold-activate {"agentId":"<id>","root":"<this root>"}.',
+    '3. Read whoami for your permissions; compose only from declared templates.',
+    '',
+    '## Docs shipped with the Manifold package',
+    '- USAGE.md - configuration, every operation and the commands.',
+    '- examples/project.example.json - minimal project.',
+    '- examples/project.teams.example.json - team blueprint (templates, caps, permissions).',
+    '- Skills: manifold (tool contract) and manifold-organizer (staffing/lifecycle conduct).',
+    '',
+    'Hard rules: one op per call; identifiers come from results; accepted is not delivered;',
+    'unread mail is never pruned.',
+    '',
+  ].join('\n'), { mode: 0o600 });
+  return { path, projectId, readme };
 }
