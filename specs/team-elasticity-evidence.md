@@ -372,3 +372,29 @@ a filesystem lock: they decide who may be *assigned* a path, not who may write i
 can still write a claimed or accepted path, so coordinators verify artifacts against the report.
 No code and no write fence (explicitly out of scope).
 
+
+## Message retention cap (2026-10-28)
+
+The durable store had no bound on `messages`: every send/ack kept its body forever (live: 868
+rows, all processed). Added a configurable retention policy:
+
+- **Config**: `limits.maxStoredMessages` (optional, default **200 000**, range 1 000..10 000 000)
+  in `project.json`; the shipped project sets it explicitly. Absent means the default applied in
+  code, so user documents are never rewritten with a default.
+- **Policy**: keep the newest `max` **processed** messages; prune older ones (and their
+  `operations` receipts, which FK them) oldest-first in batches of 500. Unread mail and its
+  receipts are never pruned — the schema triggers enforce it
+  (`retain_messages WHEN OLD.processed_at IS NULL`, `retain_receipts` only for unread messages).
+- **Triggers**: existing databases are migrated once, on the first open, by comparing the stored
+  trigger SQL (no DDL in steady state).
+- **Triggers of the pass**: at activation (a read; a write only when over the cap) and after every
+  1000 acks. Retention never changes the ack result.
+- **Tests**: `tests/retention.test.ts` — cap keeps the newest, unread never pruned, activation
+  prune, receipt pruned with its message while unread receipts stay protected, idempotency.
+- **Gate**: `npm run check` passed; `npm test` **400 pass, 1 opt-in NATS skip, 0 failed** (401).
+- **Live**: rebind changed (limits digest only; policy `4220ccac` unchanged), all digests match,
+  both triggers updated, 0 live attempts, 0 active teams, 868 messages retained (under the cap).
+
+Trade-off recorded: a pruned message loses its body and its operation receipt. This is the
+owner-requested bound; the contract now states it.
+

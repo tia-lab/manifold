@@ -194,11 +194,13 @@ CREATE TABLE operations (
 CREATE TRIGGER immutable_content BEFORE UPDATE OF id,seq,sender,recipient,conversation,correlation,body,created_at ON messages
 BEGIN SELECT RAISE(ABORT,'immutable message content'); END;
 CREATE TRIGGER retain_messages BEFORE DELETE ON messages
-BEGIN SELECT RAISE(ABORT,'retained message history'); END;
+WHEN OLD.processed_at IS NULL
+BEGIN SELECT RAISE(ABORT,'retained unread message'); END;
 CREATE TRIGGER immutable_receipts BEFORE UPDATE ON operations
 BEGIN SELECT RAISE(ABORT,'immutable operation receipt'); END;
 CREATE TRIGGER retain_receipts BEFORE DELETE ON operations
-BEGIN SELECT RAISE(ABORT,'retained operation receipt'); END;
+WHEN (SELECT processed_at FROM messages WHERE id=OLD.message_id) IS NULL
+BEGIN SELECT RAISE(ABORT,'retained operation receipt for unread mail'); END;
 `;
 
 export const SCHEMA = BASE_SCHEMA + ORG_SCHEMA;

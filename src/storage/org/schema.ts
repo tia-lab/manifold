@@ -69,6 +69,22 @@ function backfillCreator(database: DatabaseSync): void {
   requireThat(orphans.length === 0, 'STORAGE_UNAVAILABLE',
     'Schema v3 requires an attributable creator for every team; drain and retire these before migrating: ' +
     orphans.map((row) => String(row.id)).join(', '))}
+// Message retention (v3): processed messages beyond the cap may be pruned with their
+// receipts; unread mail and its receipts stay retained forever. Existing databases carry the
+// older unconditional triggers, so re-create them only when the definition differs.
+function rebuildRetentionTriggers(database: DatabaseSync): void {
+  const sql = (name: string) => String((database.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?").get(name) as { sql?: string } | undefined)?.sql ?? '')
+  if (sql('retain_messages').includes('OLD.processed_at IS NULL') &&
+    sql('retain_receipts').includes('OLD.message_id')) return
+  database.exec('DROP TRIGGER IF EXISTS retain_messages')
+  database.exec('DROP TRIGGER IF EXISTS retain_receipts')
+  database.exec("CREATE TRIGGER retain_messages BEFORE DELETE ON messages WHEN OLD.processed_at IS NULL " +
+    "BEGIN SELECT RAISE(ABORT,'retained unread message'); END;")
+  database.exec('CREATE TRIGGER retain_receipts BEFORE DELETE ON operations ' +
+    'WHEN (SELECT processed_at FROM messages WHERE id=OLD.message_id) IS NULL ' +
+    "BEGIN SELECT RAISE(ABORT,'retained operation receipt for unread mail'); END;")
+}
 function rebuildTeamTrigger(database: DatabaseSync): void {
   database.exec('DROP TRIGGER IF EXISTS immutable_team_content')
   database.exec("CREATE TRIGGER immutable_team_content BEFORE UPDATE OF id,template,name,topology_json,blueprint_digest,created_by,created_at ON teams BEGIN SELECT RAISE(ABORT,'immutable team content'); END;")}
@@ -125,6 +141,7 @@ export function prepareOrgSchema(root: string, project: string, policy: string, 
 export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
   addTeamsBlueprintColumn(database)
   addHumanRoleColumn(database)
+  rebuildRetentionTriggers(database.db)
   // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
   // durable release intent available to every open, not only to the migration path.
   if (tableExists(database.db, 'provisioned_panes'))

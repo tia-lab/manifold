@@ -9,6 +9,7 @@ import type { Limits } from '../types/limits.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import { seatAgents } from './seats.ts';
+import { pruneMessages } from './retention.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
 import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
@@ -66,6 +67,7 @@ export class Store {
   readonly teamsBlueprintHash: string;
   readonly limits: Limits;
   readonly legacyFiles: string[];
+  private ackedSincePrune = 0;
   readonly limitsHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
@@ -113,6 +115,8 @@ export class Store {
       }
     }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
+    // Steady state is one read; a write happens only when the table is over the cap.
+    this.pruneStoredMessages();
     const serverKey = this.policy.connection.serversEnv;
     const serverValue = options?.servers ?? process.env[serverKey];
     const launchEnv = options?.launchEnv ?? (serverValue ? { [serverKey]: serverValue } : undefined);
@@ -127,6 +131,12 @@ export class Store {
     const reserved = agentId !== undefined && findAgent(this.policy, agentId).role === this.policy.humanFacingRole
       ? this.limits.reservedAttempts : 0;
     return this.limits.maxActiveAttempts + reserved;
+  }
+  private pruneStoredMessages(): void {
+    const max = Number((this.limits as { maxStoredMessages?: number }).maxStoredMessages ?? 200_000);
+    const processed = Number((this.database.get(
+      'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NOT NULL') as { n: number }).n);
+    if (processed > max) pruneMessages(this.database, max);
   }
   private currentPolicy(): void {
     const current = loadActiveConfiguration(this.root);
@@ -253,14 +263,22 @@ export class Store {
     const request = RequestSchema.parse(input);
     if (request.op === 'send' || request.op === 'ack') {
       const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
+      let delivery: Record<string, unknown>;
       try {
         const row = this.database.get('SELECT published_at,observed_at,processed_at FROM messages WHERE id=?', result.messageId)!;
-        return { ok: true, result, delivery: { publishedAt: row.published_at, observedAt: row.observed_at, processedAt: row.processed_at } };
+        delivery = { publishedAt: row.published_at, observedAt: row.observed_at, processedAt: row.processed_at };
       } catch {
         // Acceptance already committed. Never disguise a subsequent metadata failure
         // as "nothing happened", and never fabricate publication/receipt timestamps.
-        return { ok: true, result, delivery: { unavailable: true } };
+        delivery = { unavailable: true };
       }
+      // Retention is housekeeping: it must never change the ack result. Prune in bounded
+      // batches every 1000 acks (and at activation), only over the cap.
+      if (request.op === 'ack' && ++this.ackedSincePrune >= 1000) {
+        this.ackedSincePrune = 0;
+        try { this.pruneStoredMessages(); } catch { /* the ack above already committed */ }
+      }
+      return { ok: true, result, delivery };
     }
     if (request.op !== 'status' && request.op !== 'peers' && request.op !== 'inbox' && request.op !== 'history') {
       this.guard(binding);

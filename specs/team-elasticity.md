@@ -94,7 +94,10 @@ Example: research-elastic/eng-elastic slots sum 6, bounds 4..6.
 `limits:{maxActiveAttempts:20,reservedAttempts:1}`; `maxActiveAttempts` is
 removed from profiles/policy. Blueprint caps: `maxTeams:8`,
 `maxMembersPerTeam:8`, `maxActiveAssignments:16`,
-`maxClaimsPerAssignment:4`, `meshMaxRounds:3`. Pool: exactly 25 declared
+`maxClaimsPerAssignment:4`, `meshMaxRounds:3`. Message retention: `maxStoredMessages`
+(default 200 000, project limits) keeps the newest processed messages; at activation and every
+1000 acks, older processed messages beyond the cap are pruned in bounded batches, oldest first.
+Unread mail is never pruned. Pool: exactly 25 declared
 agents (current 7 + arch-2/3 + eng-3..8 + rev-2/3 + research-1..8); role/team
 `researcher`/`research` and researcher profile. Composition stays: single-agent
 profiles are selected/composed at activation to form the pool; exact partition is

@@ -34,7 +34,7 @@ test('obsolete configuration, profiles and op names are gone', () => {
   for (const file of LEGACY_FILES) assert.equal(existsSync(join(repo, file)), false, file);
   const catalog = JSON.parse(readFileSync(join(repo, '.pi/manifold/project.json'), 'utf8'));
   assert.deepEqual(Object.keys(catalog.profiles), ['pm-managed']);
-  assert.deepEqual(catalog.limits, { maxActiveAttempts: 20, reservedAttempts: 1 });
+  assert.deepEqual(catalog.limits, { maxActiveAttempts: 20, reservedAttempts: 1, maxStoredMessages: 200000 });
   assert.deepEqual(matching(/org\.blueprint/), [], 'the legacy op name must not remain');
   assert.deepEqual(matching(/team\.(?:create|propose)\b/), [],
     'the superseded creation and proposal ops must not remain');

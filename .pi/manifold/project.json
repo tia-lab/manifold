@@ -1,1 +1,15 @@
-{"format":1,"projectId":"manifold","active":"pm-managed","limits":{"maxActiveAttempts":20,"reservedAttempts":1},"profiles":{"pm-managed":{"mode":"clone"}}}
+{
+  "format": 1,
+  "projectId": "manifold",
+  "active": "pm-managed",
+  "limits": {
+    "maxActiveAttempts": 20,
+    "reservedAttempts": 1,
+    "maxStoredMessages": 200000
+  },
+  "profiles": {
+    "pm-managed": {
+      "mode": "clone"
+    }
+  }
+}
