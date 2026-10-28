@@ -496,13 +496,12 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-497 of 506 (50.0KB limit). Use offset=498 to continue.]
-- 2026-10-28 team rooms slice 3 (executed): template `room` policy
-  `forbidden|optional|required`; `team.compose room?: boolean` (required creates,
-  forbidden rejects, optional defaults off); principal/owner `team.room` open/close;
-  `room.grant`/`room.revoke` read-only reader grants with an eight-grant cap;
-  retire/archive close rooms; `org.teams` exposes each team's room and `whoami`
-  lists memberships/grants. Profile composition carries the template policy.
-  `tests/team-room-policy.test.ts` (4 tests) covers policies, toggle, grants,
-  scale membership, retire closure and views. Full suite/check passed. Deferred:
-  per-member NATS hint, TUI, full-power rerun.
+
+[Showing lines 1-498 of 509 (50.0KB limit). Use offset=499 to continue.]
+- 2026-10-28 team rooms slice 4 (executed, deterministic): the Manifold TUI now
+  exposes a Messages action that lists team rooms, previews recent messages, posts
+  and acknowledges through the same Store and room service as agents. Observers
+  with read grants can read; posting is denied unless the bound identity is an
+  active member. `tests/tui-messages.test.ts` drives a post and ACK through a fake
+  TUI context. Full suite/check passed. Deferred: per-member NATS hint and the
+  full-power rerun.

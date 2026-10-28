@@ -26,6 +26,7 @@ import type { Expectation } from './types/org.ts';
 import { ManifoldError, requireThat, safeError } from './errors.ts';
 import { footerStatus, inspect } from './inspector.ts';
 import { showManifoldOverlay } from './tui/overlay.ts';
+import { openMessages } from './tui/messages.ts';
 import type { MenuAction, MenuItem, MenuView } from './tui/menu.ts';
 
 export default function manifold(pi: ExtensionAPI,
@@ -230,6 +231,7 @@ export default function manifold(pi: ExtensionAPI,
     const items: MenuItem[] = [];
     if (binding) {
       items.push({ action: 'inspect', label: 'Inspect', hint: 'connection, routes, history, teams, queue' });
+      items.push({ action: 'messages', label: 'Messages', hint: 'team rooms, read, post, acknowledge' });
       items.push({ action: attention?.state.paused ? 'resume' : 'pause',
         label: attention?.state.paused ? 'Resume attention' : 'Pause attention', hint: 'inbox and watchdog' });
     } else {
@@ -372,6 +374,11 @@ export default function manifold(pi: ExtensionAPI,
         return;
       }
       case 'inspect': return inspectorVerb('', ctx);
+      case 'messages': {
+        requireThat(store && binding, 'INACTIVE', 'Activate a bound identity before opening Messages.');
+        await openMessages(ctx, store, binding);
+        return;
+      }
       case 'doctor': return doctorVerb(root, ctx);
       case 'pause': return pauseVerb(ctx);
       case 'resume': return resumeVerb(ctx);

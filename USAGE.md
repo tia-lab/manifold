@@ -386,7 +386,7 @@ jobs. Do not copy, rename or hand-edit generated files to change policy.
 
 One command: `/manifold`.
 
-- `/manifold` opens the TUI home — status, activate, inspect, doctor, attention,
+- `/manifold` opens the TUI home — status, activate, inspect, messages, doctor, attention,
   reconcile, rebind, release and profiles. Every action below is a menu entry.
 - `/manifold <verb> [args]` runs the same action directly (automation, scripts, panes).
 
@@ -464,6 +464,10 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   `org.launches` `{after?, limit?, intent?}`.
 
 ### Team rooms
+
+The human `/manifold` screen exposes **Messages**: a room list, a recent-message
+preview, post and acknowledge. Observers with read grants can read; posting is
+refused unless the bound identity is an active team member.
 
 Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access.
 
