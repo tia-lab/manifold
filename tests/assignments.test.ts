@@ -57,6 +57,37 @@ function assign(store: Store, binding: Binding, requestId: string, taskId: strin
   })).result.assignment!;
 }
 
+test('a dependency-blocked task can be pre-assigned and reports only after promotion', t => {
+  const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
+  const lead = store.bind('lead1', 'lead');
+  const team = setup(store, owner);
+  const design = task(store, owner, 'pre-design');
+  const review = task(store, owner, 'pre-review', [design.id]);
+  assign(store, owner, 'pre-assign-design', design.id, team.id, 'worker1');
+  const preassigned = assign(store, owner, 'pre-assign-review', review.id, team.id, 'lead1');
+  assert.equal(preassigned.state, 'assigned');
+  assert.equal(preassigned.waiting, true);
+  assert.throws(() => store.execute(owner, { op: 'task.deps', requestId: 'frozen-deps',
+    task: review.id, deps: [] }), { code: 'CONFLICT' });
+  const view = (binding: Binding) => AssignmentPageSchema.parse(store.execute(binding, { op: 'org.assignments' }))
+    .items.find(item => item.id === preassigned.id)!;
+  assert.equal(view(lead).nextAction, 'wait');
+  assert.equal(view(lead).waiting, true);
+  assert.throws(() => store.execute(lead, { op: 'report', requestId: 'premature-report',
+    assignment: preassigned.id, evidence: 'not ready' }), { code: 'CONFLICT' });
+  store.database.run("UPDATE tasks SET state='done' WHERE id=?", design.id);
+  store.org.promoteReadyTasks();
+  const promoted = view(lead);
+  assert.equal(promoted.waiting, false);
+  assert.equal(promoted.nextAction, 'report');
+  const latest = store.database.get("SELECT phase FROM assignment_phases WHERE assignment=? ORDER BY rowid DESC LIMIT 1", preassigned.id) as { phase?: string };
+  assert.equal(latest.phase, 'assigned');
+  const notice = store.database.get('SELECT body FROM messages WHERE correlation=?', preassigned.id) as { body?: string } | undefined;
+  assert.match(String(notice?.body), new RegExp(preassigned.id));
+  const reported = OrgMutationEnvelopeSchema.parse(store.execute(lead, { op: 'report', requestId: 'after-promotion',
+    assignment: preassigned.id, evidence: 'reviewed' })).result.assignment!;
+  assert.equal(reported.state, 'reported');
+});
 test('the full assigned -> reported -> finalized -> completion_sent -> completed machine is replay-safe', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const lead = store.bind('lead1', 'lead');

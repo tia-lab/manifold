@@ -11,9 +11,13 @@ export function readAssignment(database: Database, id: string): Assignment {
   try {
     const claims = database.all('SELECT * FROM claims WHERE assignment=? ORDER BY acquired_at,id', id).map(c =>
       ClaimSchema.parse({ id: c.id, assignment: c.assignment, kind: c.kind, scope: c.scope, acquiredAt: c.acquired_at, releasedAt: c.released_at }));
+    const taskRow = database.get('SELECT deps_json FROM tasks WHERE id=?', row.task) as { deps_json?: string } | undefined;
+    const deps = JSON.parse(String(taskRow?.deps_json ?? '[]')) as unknown;
+    const waiting = Array.isArray(deps) && deps.some(dep =>
+      (database.get('SELECT state FROM tasks WHERE id=?', String(dep)) as { state?: string } | undefined)?.state !== 'done');
     return AssignmentSchema.parse({ id: row.id, parent: row.parent, task: row.task, featureRevision: row.feature_revision,
       assigner: row.assigner, assignee: row.assignee, team: row.team, goal: row.goal,
-      exclusions: JSON.parse(String(row.exclusions)), acceptance: row.acceptance, state: row.state,
+      exclusions: JSON.parse(String(row.exclusions)), acceptance: row.acceptance, state: row.state, waiting,
       createdAt: row.created_at, updatedAt: row.updated_at, claims });
   } catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt assignment record; preserve history.'); }
 }
@@ -21,6 +25,7 @@ export function readAssignment(database: Database, id: string): Assignment {
 // Derived guidance only: mutations still enforce identity, topology and current phase.
 export function nextAction(a: Assignment, actor: string) {
   if (['completed', 'failed', 'cancelled'].includes(a.state)) return 'none' as const;
+  if (a.waiting) return 'wait' as const;
   if (a.assignee === actor && a.state === 'assigned') return 'report' as const;
   if (a.assigner === actor && ['reported', 'completion_sent'].includes(a.state)) return 'finalize' as const;
   if (a.assignee === actor && a.state === 'finalized') return 'complete' as const;

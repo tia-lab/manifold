@@ -123,7 +123,9 @@ export class RoomService {
   read(actor: string, request: RoomRead): RoomReadResult {
     const room = this.room(request.room);
     requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'DENIED',
-      'Room access requires active team membership, a room read grant, or owner oversight.');
+      'Room access requires active team membership, a room read grant, or owner oversight. ' +
+      'If you are waiting for a grant, whoami.rooms stays empty until it is issued; project rooms are listed in org.teams[].room. ' +
+      'Unknown and ungranted room ids currently share this denial.');
     type Row = { seq?: number; id?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
     const rows = this.database.all('SELECT seq,id,sender,conversation,correlation,body,created_at' +

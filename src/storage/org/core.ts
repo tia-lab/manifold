@@ -171,7 +171,18 @@ export class OrgCore {
     for (const row of this.database.all("SELECT id FROM tasks WHERE state='pending'")) {
       const task = this.task(String(row.id))
       if (this.depsDone(task))
-        this.database.run("UPDATE tasks SET state='ready' WHERE id=?", task.id)}}
+        this.database.run("UPDATE tasks SET state='ready' WHERE id=?", task.id)}
+    // A pre-assigned task is already assigned (dependencies frozen) but its assignee
+    // must wait. Wake it once when the dependencies complete; the phase transition is
+    // the idempotence marker, so a repeated promotion cannot duplicate the notice.
+    for (const row of this.database.all("SELECT id FROM assignments WHERE state='assigned'")) {
+      const assignment = this.assignment(String(row.id))
+      if (assignment.waiting) continue
+      const latest = this.database.get("SELECT phase FROM assignment_phases WHERE assignment=? ORDER BY rowid DESC LIMIT 1", assignment.id) as { phase?: string } | undefined
+      if (latest?.phase !== 'waiting') continue
+      this.phase(assignment.id, 'assigned', 'Task dependencies are done; work may start.', assignment.assigner,
+        { requestId: 'deps-ready-' + assignment.id })
+      this.notifyAssignment(assignment.assigner, assignment.assignee, assignment.id, Date.now())}}
   assignment(id: string): Assignment { return readAssignment(this.database, id) }
   private replay(actor: string, request: { requestId: string }): OrgMutationResult | undefined {
     const row = this.database.get('SELECT digest,result FROM org_operations WHERE actor=? AND request_id=?', actor, request.requestId

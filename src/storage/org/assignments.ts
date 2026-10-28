@@ -21,7 +21,12 @@ const evidenceText = (value: string | Record<string, unknown>): string =>
 function createAssignment(host: OrgCore, actor: string, request: Extract<Request, { op: 'assign' }> | Dispatch,
   team: Team, override?: string): Assignment {
   const task = host.task(request.task)
-  requireThat(task.state === 'ready', 'CONFLICT', 'Only a ready task can be assigned.')
+  const pending = task.state === 'pending'
+  requireThat(task.state === 'ready' || pending, 'CONFLICT',
+    'Only a ready task or a dependency-waiting task can be assigned.')
+  requireThat(!pending || task.blockedBy.length === 0, 'CONFLICT',
+    'Task is blocked by a failed or cancelled dependency; resolve it before assigning.')
+  const waiting = pending && !host.depsDone(task)
   const template = dispatchTemplate(host.teamsBlueprint!, team, task.kind)
   const claims = host.claimScopes(request.claims)
   requireThat(claims.length <= host.teamsBlueprint!.caps.maxClaimsPerAssignment, 'LIMIT', 'Claim limit exceeded.')
@@ -61,7 +66,7 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
     host.database.run('INSERT INTO claims(id,assignment,kind,scope,acquired_at) VALUES(?,?,?,?,?)', randomUUID(), id,
       claim.kind, claim.scope, now)
   host.database.run("UPDATE tasks SET state='assigned' WHERE id=?", task.id)
-  host.phase(id, 'assigned', request.goal, actor, request)
+  host.phase(id, waiting ? 'waiting' : 'assigned', waiting ? 'Waiting for task dependencies.' : request.goal, actor, request)
   host.expectations.onAssign(actor, id, now, deadlineMs)
   host.notifyAssignment(actor, assignee, id, now)
   return host.assignment(id)}
@@ -114,6 +119,8 @@ export function report(host: OrgCore, actor: string, request: Extract<Request, {
   requireThat(actor === initial.assignee, 'DENIED', 'Only the assignee may report this assignment.')
   return host.mutate(actor, request, () => {}, () => {
       const assignment = host.assignment(request.assignment)
+      requireThat(!assignment.waiting, 'CONFLICT',
+        'Task dependencies are not all done; wait for the dependency-ready notice and nextAction=report.')
       requireThat(assignment.state === 'assigned', 'CONFLICT', 'Assignment is not awaiting a report.')
       const team = host.team(assignment.team)
       // The team's stored topology governs; the template only supplied the default.

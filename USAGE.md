@@ -458,8 +458,9 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   `org.teams` `{after?, limit?}` includes each team's `room` (`{id, closedAt}|null`);
   `org.tasks` / `org.ready` `{after?, limit?}`;
   `org.assignments` `{after?, limit?, scope?}` (your work; the owner sees all; each item has `nextAction`).
-  `scope:"project"` requires `permissions.<role>.readProjectAssignments`; non-owners get
-  the redacted summary, owners get full records. `now` uses project scope when allowed.
+  Only `org.assignments` has a `scope` field; `org.teams` and `org.tasks` are unscoped
+  project reads. `scope:"project"` requires `permissions.<role>.readProjectAssignments`;
+  non-owners get the redacted summary, owners get full records. `now` uses project scope when allowed.
   `org.phases` `{assignment, after?, phase?, contentAfter?, chunk?}`;
   `org.launches` `{after?, limit?, intent?}`.
 
@@ -469,7 +470,7 @@ The human `/manifold` screen exposes **Messages**: a room list, a recent-message
 preview, post and acknowledge. Observers with read grants can read; posting is
 refused unless the bound identity is an active team member.
 
-Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access.
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `whoami.rooms` lists rooms available through membership or a read grant; before a grant it is empty even when `org.teams` already shows the room (owner oversight is separate). `room.read` DENIED covers both an unknown and an ungranted room, so use `org.teams[].room`, wait for the grant, then re-run `whoami`; do not poll.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
@@ -489,6 +490,10 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `task.deps` `{requestId, task, deps}`.
 - `feature.plan` `{requestId, feature, tasks: [{ref, kind, deps?, body}]}`.
 - `assign` `{requestId, task, team, assignee?, parent?, goal, exclusions?, acceptance, claims?}`.
+  A dependency-blocked task may be pre-assigned: the task becomes assigned and its deps
+  freeze, but the assignment returns `waiting:true` and `nextAction:"wait"`. `report` is
+  refused until every dependency is done; promotion sends a control notice, clears
+  `waiting`, and changes `nextAction` to `"report"`.
 - `dispatch` `{requestId, task, goal, acceptance, exclusions?, claims?, assignee?, parent?}` —
   the coordinator selects the team; it never takes a `team` field.
 - `report` `{requestId, assignment, evidence}`.

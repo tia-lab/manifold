@@ -226,6 +226,7 @@ export const AssignmentSchema = z.strictObject({
   id: Id, parent: Id.nullable(), task: Id, featureRevision: z.string(),
   assigner: Id, assignee: Id, team: Id, goal: z.string(), exclusions: z.array(z.string()),
   acceptance: z.string(), state: AssignmentStateSchema,
+  waiting: z.boolean(),
   createdAt: Milliseconds, updatedAt: Milliseconds, claims: z.array(ClaimSchema),
 });
 

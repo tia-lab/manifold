@@ -99,16 +99,16 @@ creation_intents(id, team, template, members_json, proposed_by,
 | op | Fields | Permission | Effect |
 | --- | --- | --- | --- |
 | org.status | - | bound | project + blueprint digest + team/task/assignment counts |
-| org.teams.config | - | bound | blueprint summary (templates, caps) |
+| org.teams.config | - | bound | blueprint summary (templates, caps); no scope field |
 | org.teams | after?, limit | bound | paged teams with state + member count |
-| org.tasks / org.assignments | after?, limit | bound | paged tasks; assignment reads scoped to assigner/assignee (owner sees all), exact IDs/current state/derived nextAction, no mutation or authority grant |
+| org.tasks / org.assignments | after?, limit | bound | paged tasks (unscoped); assignment reads scoped to assigner/assignee (owner sees all) and only assignments accept scope self\|project; exact IDs/current state/derived nextAction, no mutation or authority grant |
 | team.compose | requestId, template, size?, topology?, name?, reason, launch? | compose(template) | the only creation path: members allocated from the declared pool, converger slot filled from the pool, size within template capacity |
 | team.scale | requestId, team, add/remove member, reason | mayScaleTeam | within caps; remove only when member has no active assignment |
 | team.drain | requestId, team | mayRetireTeam | active -> draining; no new assignments |
 | team.retire | requestId, team | mayRetireTeam + retirePolicy | draining -> retired only with zero active assignments |
 | task.create | requestId, feature, kind, deps?, body | mayDispatch | planner records a task |
 | task.deps | requestId, task, deps | mayDispatch | update dependency edges |
-| assign | requestId, task, team, assignee?, goal, exclusions, acceptance | mayAssign | atomic: assignment + claim acquisition + lead auto-claim |
+| assign | requestId, task, team, assignee?, goal, exclusions, acceptance | mayAssign | atomic: assignment + claim acquisition + lead auto-claim; accepts a dependency-pending task as a waiting pre-assignment |
 | report | requestId, assignment, evidence | assignee (or topology holder) | assigned -> reported |
 | finalize | requestId, assignment, decision | assigner | reported -> finalized (accept or in-scope rework record) |
 | complete | requestId, assignment, evidence | assignee | finalized -> completion_sent -> completed after assigner ack |
@@ -287,7 +287,7 @@ bad kind, duplicate ref, unknown dependency or cycle rolls the transaction back.
 Completion promotes every pending task whose dependencies are all `done` to
 `ready` in the same transaction. A failed or cancelled dependency blocks its
 dependents until the planner changes dependencies or the owner resolves the work.
-Dependencies are frozen after dispatch (the existing 3a rule).
+Dependencies are frozen after assignment, including a pre-assignment: `assign` accepts a pending task with no failed/cancelled dependency, freezes it, reports `waiting:true`/`nextAction:"wait"` until deps finish, and promotion wakes it with a control notice; `report` is refused while waiting.
 
 ### New operations (strict, discriminated, idempotent)
 

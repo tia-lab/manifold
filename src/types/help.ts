@@ -74,6 +74,9 @@ export function helpFor(name?: string): { ops: string[] } | HelpEntry {
     if (child) example[key] = valueFor(key, child);
   }
   const entry: HelpEntry = { op: name, required: schema.required ?? [], fields: schema.properties ?? {}, example };
+  if (name === 'whoami') entry.note = 'Response rooms[] lists rooms available through active membership or a read grant; [] means neither exists yet (owner oversight is separate), not that the project has no rooms. Project rooms are discoverable through org.teams[].room; a grant appears after it is issued.';
+  if (name === 'room.read') entry.note = 'DENIED means no active team membership, active room read grant, or owner oversight. Unknown and ungranted room ids currently share the denial; use org.teams[].room and whoami.rooms, and wait for the grant instead of polling.';
+  if (name === 'org.teams' || name === 'org.tasks') entry.note = 'This read has no scope field and returns project-level team/task metadata to any bound agent. Only org.assignments accepts scope self|project; project assignment scope requires readProjectAssignments and is redacted for non-owners.';
   if (name === 'issue.open') {
     entry.requiredByCategory = Object.fromEntries(ISSUE_CATEGORIES.map(category => [category, [
       'op', 'requestId', 'category', 'templateVersion',
