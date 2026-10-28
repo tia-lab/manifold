@@ -186,3 +186,11 @@ and historical probes.
   details. Regression tests cover grant/revoke notices and replay, task owner
   visibility, and absolute/conflicting claims. Full suite/check passed; live rerun
   not claimed.
+
+- 2026-10-28 final full-power verification after the six issue fixes (executed,
+  PASS 40/40, 379s): six-member engineering teams, both reviews completed, both
+  rooms carrying architect/reviewer messages, 8 room-grant control notices, 8
+  observer grants with no observer deliveries, and seed tests/build passing. The
+  attempt-aware review oracle evaluated the latest attempt per team. This verifies
+  the room-grant wake, task-owner projection and claim-diagnostic changes in the
+  full harness.
