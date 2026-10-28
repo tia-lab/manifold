@@ -1,6 +1,6 @@
 # Manifold
 
-Manifold is a small, project-specific coordination system for independent Pi
+Manifold is a local-first, project-specific coordination system for independent Pi
 agents in Herdr: durable asynchronous communication over NATS, first-class team
 rooms, and opt-in team management — planning, dispatch, launches and lifecycle —
 backed by one local SQLite database. A human-facing TUI exposes the live
