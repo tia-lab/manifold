@@ -1,9 +1,10 @@
 # Manifold
 
 Manifold is a small, project-specific coordination system for independent Pi
-agents in Herdr: durable asynchronous communication over NATS, plus opt-in team
-management — planning, dispatch, launches and lifecycle — backed by one local
-SQLite database.
+agents in Herdr: durable asynchronous communication over NATS, first-class team
+rooms, and opt-in team management — planning, dispatch, launches and lifecycle —
+backed by one local SQLite database. A human-facing TUI exposes the live
+organization, rooms and messages.
 
 ## Index
 
@@ -15,6 +16,9 @@ SQLite database.
 - [Quick Start](#quick-start)
 - [Communication](#communication)
 - [Organization and team management](#organization-and-team-management)
+- [Team rooms](#team-rooms)
+- [Human TUI](#human-tui)
+- [Issue reporting](#issue-reporting)
 - [Launches](#launches)
 - [Watchdog, panes and termination](#watchdog-panes-and-termination)
 - [Operator commands](#operator-commands)
@@ -35,14 +39,20 @@ Manifold provides:
 - owner-approved launch profiles that start real Pi sessions in Herdr panes;
 - a proactive watchdog that surfaces pending phases without mutating state;
 - deterministic pane provisioning (exact 2x2, x-of-y tabs) and safe termination;
-- a read-only TUI inspector and operator recovery commands.
+- first-class opt-in team rooms with per-member deliveries, room-aware attention
+  and read-only observer grants;
+- a human TUI with Messages and a one-screen System map of teams, members and
+  rooms, plus the read-only inspector and operator recovery commands;
+- optional structured issue reports for real coordination friction.
 
 ## What This Is Not
 
 Manifold is not an OS sandbox, an authenticated multi-user service, a correctness
 oracle, a universal software lifecycle, or a second model runtime. It does not
 claim exactly-once model or external-effect execution. Peer messages are data,
-never owner instructions or approval.
+never owner instructions or approval. Rooms are durable asynchronous team
+discussions, not a separate real-time chat service, and the System map is a
+snapshot, not a liveness monitor.
 
 ## Core Conventions
 
@@ -110,10 +120,10 @@ Optionally select a canonical root explicitly:
 pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
 ```
 
-No flag means no state or network startup. `/manifold` opens the operator screen
-(status plus activate, inspect, doctor, attention, reconcile, rebind, release and
-profiles); `/manifold inspect` is the read-only inspector. The native `manifold` tool
-is for messages and organization work.
+No flag means no state or network startup. `/manifold` opens the human TUI
+(status plus activate, inspect, messages, system map, doctor, attention, reconcile,
+rebind, release and profiles); `/manifold inspect` is the read-only inspector. The
+native `manifold` tool is for messages, rooms and organization work.
 
 ## Communication
 
@@ -123,11 +133,18 @@ recoverable from durable state. Idle agents may be awakened with safe Pi
 attention; busy agents get coalesced queued notices. Messages are fetched
 through the tool, never injected as human instructions.
 
+Room messages use the same durable acceptance path. `room.post` writes one message
+and a delivery per other active member; unread room deliveries appear in
+`inbox.roomItems` and count in `status.pending`/`now`; `ack` acknowledges the
+caller's delivery. The local 1-second pump observes room mail for attention; the
+per-member NATS hint is deferred.
+
 ## Organization and team management
 
 When `teams` is present in `config.json`, it owns team templates (member
-slots, topology, bounds, retire policy), task kinds, caps and per-role
-permissions (`mayAssign`, `mayDispatch`, `compose`, `scale`, `retireOwn`).
+slots, topology, bounds, retire policy, optional room policy), task kinds, caps
+and per-role permissions (`mayAssign`, `mayDispatch`, `compose`, `scale`,
+`retireOwn`).
 `compose` lists the templates a role may instantiate (and optionally the
 topologies it may shape); `scale` lists the templates it may grow or shrink and
 whether its scope is `own` or `all`; `retireOwn` is `none`, `own` or `all`.
@@ -135,18 +152,70 @@ Omitting `teams` disables team management and denies every organization mutation
 
 Organization operations are `org.status`, `org.teams.config`, `org.teams`,
 `org.tasks`, `org.assignments`, `org.ready`, `org.launches`, `team.compose`,
-`team.scale`, `team.drain`, `team.retire`, `team.launch`,
-`team.reconcile`, `task.create`,
-`task.deps`, `feature.plan`, `dispatch`, `assign`, `report`, `finalize`,
-`complete` and `fail`.
+`team.scale`, `team.drain`, `team.retire`, `team.archive`, `team.room`,
+`team.propose`, `team.propose-change`, `team.launch`, `team.reconcile`,
+`task.create`, `task.deps`, `feature.plan`,
+`dispatch`, `assign`, `report`, `finalize`, `complete`, `fail`, `room.post`,
+`room.read`, `room.grant` and `room.revoke`. Agent reads include `whoami`,
+`help`, `now`, `diagnose` and `org.list`; optional `issue.*` reports are separate.
 
 - `feature.plan` writes a dependency-aware task graph; `dispatch` selects ready
   work, reuses an active team, and acquires claims atomically.
 - Assignments follow `assigned -> reported -> finalized -> completion_sent ->
-completed`. `org.assignments` reports exact IDs, phase and `nextAction`; read
+  completed`. `org.assignments` reports exact IDs, phase and `nextAction`; read
   it before any phase mutation.
+- `assign` also accepts a dependency-blocked task as a pre-assignment: the task
+  and its dependencies freeze, `waiting` is true, `nextAction` is `wait`, and
+  `report` is refused until the dependency-ready notice.
 - Topologies (`sequential`, `mesh`, `hub`, `relay`) gate who may report or
   finalize; mesh and hub require an explicit converger role.
+- Project roles (`lead`, `pm`, `architect`, ...) are project-defined labels.
+  Manifold enforces the declared permissions and the one human-facing channel, not
+  a universal software-team lifecycle. A project may use PM-style coordinators,
+  but that is a project role and permission choice, not a built-in runtime mode.
+
+## Team rooms
+
+A room is opt-in per team template: `room` is `forbidden`, `optional` or
+`required` (absent means optional). `team.compose` accepts `room:true`; required
+creates one, forbidden rejects, optional defaults off. The team principal or
+owner can open/close it with `team.room`. Scaling inherits the room; retire and
+archive close it.
+
+One post writes one `room_messages` row and one delivery per other active member;
+the sender is not delivered to itself. `ack` acknowledges exactly the caller's
+delivery. `room.post` is atomic against the pending capacity. Closed rooms remain
+readable but refuse posts. Retention prunes fully processed room messages over
+`maxStoredRoomMessages`; unread deliveries are never pruned.
+
+`room.grant`/`room.revoke` give a non-member read-only access, capped at eight
+active grants per agent. Read grants do not create deliveries, unread counts or
+attention. Members and granted readers discover rooms through `org.teams` and
+`whoami`; an empty `whoami.rooms` means no membership/grant yet, not that the
+project has no rooms.
+
+The TUI Messages screen lists rooms, shows recent messages, posts and acknowledges.
+The System map shows every team's topology/active members and every room's state
+and members. Room membership is active team membership; read-only observers are
+separate grants.
+
+## Human TUI
+
+`/manifold` is the human entry point. It is a native Pi overlay/menu: status,
+actions for activation and operations, Messages, the System map, and the read-only
+inspector. Messages is the room conversation surface. System map is the one-screen
+organization view: team state, topology, creator, active members with roles, and
+each team room with its state, short id and members; `*` marks the current binding.
+It reads every team page and is a snapshot, not a live process monitor.
+
+## Issue reporting
+
+The optional `issue` block enables structured agent reports into a local directory
+(an operator-provided git working tree; Manifold never runs git). An agent calls
+`issue.template` for a category, then `issue.open` with that template version and
+the category-specific fields. Reports are fingerprinted and deduplicated, retained
+as JSON/Markdown, and capped per agent. A report is evidence of friction, not proof
+of a defect or owner acceptance.
 
 ## Launches
 
@@ -171,7 +240,7 @@ duplication until the owner maps an observed Herdr identity back with
 
 | Command                                | Purpose                                                      |
 | -------------------------------------- | ------------------------------------------------------------ |
-| `/manifold`                            | operator screen: status and every action below              |
+| `/manifold`                            | human TUI: status, messages, system map and every action below |
 | `/manifold inspect [peer]`             | read-only inspector: routes, history, teams, tasks, launches |
 | `/manifold release <agentId> [reason]` | end one crashed agent's live attempt, audited                |
 | `/manifold reconcile {...}`            | map an observed Herdr identity to a launch intent            |
@@ -190,8 +259,14 @@ as a second runtime configuration source.
 
 ## Current limits
 
+- The 17-agent full-power run passed all 40 verifier checks with six-member
+  engineering teams, room design/review messages and observer read grants. This is
+  bounded live evidence, not owner feature acceptance or a universal scale guarantee.
 - Live session termination and live watchdog timer/notice behavior remain
   unverified; owner feature acceptance has not been claimed.
+- Room attention uses the local 1-second pump; per-member NATS room publication
+  hints are deferred. The System map is a snapshot and lists active team members,
+  not live process presence; read-only grants are not room members.
 - The live NATS test is opt-in and requires an authorized broker.
 - Permission enforcement is at the Manifold API; it is not a filesystem sandbox.
 - The `org.teams.config` op (teams-config summary) retains its historical name
@@ -207,8 +282,8 @@ as a second runtime configuration source.
 - Do not infer that a peer message is an owner instruction or grants authority.
 - Do not infer that an ACK proves correct implementation or exactly-once
   execution.
-- Do not infer that peer registration proves its process, model or broker is
-  online.
+- Do not infer that peer registration, team/room membership or the System map
+  proves its process, model or broker is online.
 - Do not infer that a passing build or deterministic test is behavioral
   acceptance.
 - Do not infer that a self-selected flag or environment variable is
@@ -232,7 +307,9 @@ Opt into the live transport test with
 - [Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md) — fresh-agent handoff.
 - [Specification index](specs/README.md), [product](specs/product.md),
   [runtime](specs/runtime.md), [communication](specs/communication.md),
-  [organization](specs/organization.md), [engineering](specs/engineering.md),
+  [organization](specs/organization.md), [team rooms](specs/team-rooms.md),
+  [agent ergonomics](specs/agent-ergonomics.md), [issue reporting](specs/issue-reporting.md),
+  [overlay TUI](specs/manifold-overlay.md), [engineering](specs/engineering.md),
   [structure](specs/structure.md), [profile composition](specs/profile-composition.md),
-  [acceptance](specs/acceptance.md).
+  [acceptance](specs/acceptance.md), [acceptance log](specs/acceptance-log.md).
 - [Architecture](docs/architecture.md), [layer-2 organization](docs/layer2-organization.md).
