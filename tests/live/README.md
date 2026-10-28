@@ -25,8 +25,10 @@ everyone else and are lost on close.
 
 - During a run: capture **in-pane** evidence (the agent's `org.teams`/`whoami`/inbox output,
   pane text, session JSONL) and runner timestamps (send/resume).
-- After the test's panes are closed and handles reach 0: read the DB for durable rows
-  (a normal SELECT-only connection; `{ readOnly: true }` also missed live frames).
+- After the test's panes are closed and handles reach 0: read the DB for durable rows with a
+  normal connection plus `PRAGMA query_only=ON` (`{ readOnly: true }` also missed live frames).
+- `/tmp/manifold-live` is volatile: a reboot loses the roots; run the test's `prepare.ts` again
+  (it refuses a reused root and recreates the symlink).
 
 ## 3. Cross-process check inside the system
 After a mutation, ask a **second pane/process** (the launched worker) to read the same fact

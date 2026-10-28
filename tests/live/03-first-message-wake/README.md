@@ -36,7 +36,8 @@ during the run).
 1. Exactly one goal message row.
 2. `published_at > 0` (reached the broker).
 3. `observed_at > 0` (recipient pump observed it while paused).
-4. `processed_at > 0` and `processed_at >= resumeAt` (processed only after resume).
+4. `processed_at > 0` and `processed_at >= resumeAt` (verify records these as two results;
+   together they prove the message was processed only after resume).
 5. Exactly one non-sender `operations` row for the exact message id.
 6. The worker's in-pane `org.teams` capture shows the team (second process sees it).
 7. The worker session log contains the goal body and an `ack` call.
