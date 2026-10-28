@@ -26,17 +26,26 @@ try {
   record('exactly one ACK for the exact id', acks.length === 1, 'acks=' + acks.length);
   // Paused-window proof from durable timestamps + the runner's resume time: the message was
   // observed while the PM was paused, but processed only after /manifold-resume.
+  // Fast run: no pause/resume (the paused window is optional). With a resume time, the ACK
+  // must follow it; without one, an observed-and-processed message is the delivery proof.
   const resumeAt = Number(read(join(root, 'logs/resume-at.txt')).trim() || 0);
-  record('processed only after resume (paused window)',
-    Boolean(row) && resumeAt > 0 && Number(row.observed_at ?? 0) > 0 &&
-      Number(row.processed_at ?? 0) >= resumeAt,
-    'observed=' + String(row?.observed_at) + ' processed=' + String(row?.processed_at) + ' resumeAt=' + resumeAt);
+  const processed = Number(row?.processed_at ?? 0), observed = Number(row?.observed_at ?? 0);
+  record('processed after observation (and after resume when the window is used)',
+    Boolean(row) && observed > 0 && processed > observed && (resumeAt === 0 || processed >= resumeAt),
+    'observed=' + observed + ' processed=' + processed + ' resumeAt=' + resumeAt);
 } finally { db.close(); }
-// Cross-process proof: the launched worker (a separate process) reports the team it is in.
-const workerLog = read(join(root, 'logs/worker-teams.txt'));
-record('second process sees the team via org.teams', /"memberCount"|"id"\s*:\s*"[0-9a-f-]{36}"/.test(workerLog) &&
-  !/"teams"\s*:\s*\[\s*\]/.test(workerLog), 'root/logs/worker-teams.txt');
+// Cross-process proof: the launched worker (a separate process) reports the team it is in,
+// either in its pane capture or in its own session JSONL.
 const sessions = join(root, '.pi/manifold/sessions/worker1');
+const workerLog = read(join(root, 'logs/worker-teams.txt'));
+const workerSession = existsSync(sessions)
+  ? (await import('node:fs')).readdirSync(sessions).filter(name => name.endsWith('.jsonl'))
+    .map(name => read(join(sessions, name))).join('\n')
+  : '';
+const workerEvidence = workerLog + '\n' + workerSession;
+record('second process sees the team via org.teams',
+  /"memberCount":\s*[1-9]/.test(workerEvidence) && !/"items":\[\]/.test(workerEvidence),
+  'pane capture + session JSONL');
 const logs = existsSync(sessions)
   ? (await import('node:fs')).readdirSync(sessions).filter(name => name.endsWith('.jsonl'))
   : [];
