@@ -33,6 +33,11 @@ function taskRows(host: OrgCore, rows: TaskRow[]): Task[] {
        )`, ...rows.map(row => row.id)) as Array<{ id: string; state: TaskState }>
     for (const dependency of dependencyRows) states.set(String(dependency.id), dependency.state)
   }
+  const placeholdersForTasks = rows.map(() => '?').join(',')
+  const owners = new Map<string, string>()
+  for (const row of host.database.all('SELECT task,assignee FROM assignments WHERE state IN ' + ACTIVE +
+    ' AND task IN (' + placeholdersForTasks + ') ORDER BY rowid', ...rows.map(row => row.id)) as Array<{ task?: string; assignee?: string }>)
+    if (row.task && row.assignee) owners.set(String(row.task), String(row.assignee))
   return rows.map((row, index) => {
     const blockedBy = dependencyIds[index].flatMap(dep => {
       const state = states.get(dep)
@@ -40,7 +45,7 @@ function taskRows(host: OrgCore, rows: TaskRow[]): Task[] {
     }).sort((a, b) => a.task < b.task ? -1 : a.task > b.task ? 1 : 0)
     return host.parse(TaskSchema, {
       id: row.id, feature: row.feature, kind: row.kind, deps: parsedDependencies[index],
-      body: row.body, state: row.state, createdAt: row.created_at, blockedBy,
+      body: row.body, state: row.state, assignee: owners.get(String(row.id)) ?? null, createdAt: row.created_at, blockedBy,
     })
   })
 }

@@ -476,7 +476,7 @@ room. The feed refreshes every second and includes readable room history plus DM
 Observers with read grants can read; posting is refused unless the bound identity is
 an active team member.
 
-Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `whoami.rooms` lists rooms available through membership or a read grant; before a grant it is empty even when `org.teams` already shows the room (owner oversight is separate). `room.read` DENIED covers both an unknown and an ungranted room, so use `org.teams[].room`, wait for the grant, then re-run `whoami`; do not poll.
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access. `room.grant` and `room.revoke` write one durable control message to the grantee; that message is the wake/event to ACK, so no polling is needed. `whoami.rooms` lists rooms available through membership or a read grant; before a grant it is empty even when `org.teams` already shows the room (owner oversight is separate). `room.read` DENIED covers both an unknown and an ungranted room, so use `org.teams[].room`, wait for the control notice, then re-run `whoami`.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
@@ -492,10 +492,13 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `ack` `{requestId, messageId}` — the exact id; reading does not ack.
 
 ### Planning and assignment
-- `task.create` `{requestId, feature, kind, deps?, body}`.
+- `task.create` `{requestId, feature, kind, deps?, body}` — creates an unassigned task. `assign` remains the authoritative owner operation; `org.tasks` now returns the active assignment's `assignee` (or `null`).
 - `task.deps` `{requestId, task, deps}`.
 - `feature.plan` `{requestId, feature, tasks: [{ref, kind, deps?, body}]}`.
 - `assign` `{requestId, task, team, assignee?, parent?, goal, exclusions?, acceptance, claims?}`.
+  Path claims must be project-relative (for example `src/queue.ts`); absolute paths
+  are rejected with an example. A claim conflict names both the requested claim and
+  the active assignment holding the overlapping scope.
   A dependency-blocked task may be pre-assigned: the task becomes assigned and its deps
   freeze, but the assignment returns `waiting:true` and `nextAction:"wait"`. `report` is
   refused until every dependency is done; promotion sends a control notice, clears
@@ -554,7 +557,7 @@ rebind boundary.
 - `team.launch` `{requestId, intent}`.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
 - `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
-- `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it.
+- `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it; the grantee receives one durable control notice.
 - `team.drain` / `team.retire` / `team.archive` `{requestId, team}` — retire and archive close the room; drain leaves it open for wrap-up.
 
 Role, template and slot names are project data: never assume `lead`, `pm` or `worker`. Error codes

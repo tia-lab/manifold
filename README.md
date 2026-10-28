@@ -189,13 +189,16 @@ readable but refuse posts. Retention prunes fully processed room messages over
 `maxStoredRoomMessages`; unread deliveries are never pruned.
 
 `room.grant`/`room.revoke` give a non-member read-only access, capped at eight
-active grants per agent. Read grants do not create deliveries, unread counts or
-attention. Members and granted readers discover rooms through `org.teams` and
-`whoami`; an empty `whoami.rooms` means no membership/grant yet, not that the
-project has no rooms.
+active grants per agent. A grant/revoke writes one durable control message to the
+grantee, so the change wakes attention and can be ACKed instead of polled. Read
+grants do not create room deliveries or unread counts beyond that control notice.
+Members and granted readers discover rooms through `org.teams` and `whoami`; an
+empty `whoami.rooms` means no membership/grant yet, not that the project has no
+rooms.
 
-The TUI Messages screen lists rooms, shows recent messages, posts and acknowledges.
-The System map shows every team's topology/active members and every room's state
+The TUI Messages screen is a live filtered feed, not a room picker: All, Unread,
+DMs and each room; select a message, ACK its exact delivery, or post when a room
+filter is active. The System map shows every team's topology/active members and every room's state
 and members. Room membership is active team membership; read-only observers are
 separate grants.
 

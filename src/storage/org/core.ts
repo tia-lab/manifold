@@ -135,9 +135,11 @@ export class OrgCore {
     const row = this.database.get('SELECT * FROM tasks WHERE id=?', id) as | Record<string, SQLInputValue> | undefined
     requireThat(row, 'INVALID_REQUEST', 'Unknown task.')
     const deps = parseStoredJson(String(row.deps_json))
+    const owner = this.database.get('SELECT assignee FROM assignments WHERE task=? AND state IN ' + ACTIVE +
+      ' ORDER BY rowid DESC LIMIT 1', id) as { assignee?: string } | undefined
     return this.parse(TaskSchema, {
       id: row.id, feature: row.feature, kind: row.kind, deps,
-      body: row.body, state: row.state, createdAt: row.created_at,
+      body: row.body, state: row.state, assignee: owner?.assignee ?? null, createdAt: row.created_at,
       blockedBy: Array.isArray(deps) ? this.blockedDependencies(deps.filter((dep): dep is string => typeof dep === 'string')) : []})}
   // A pending task is visibly blocked only by a DIRECT dependency that is already
   // terminal-failed or cancelled. Unfinished dependencies are not blocking evidence.
@@ -220,10 +222,12 @@ export class OrgCore {
       requireThat(SHARED_RESOURCES.includes(scope), 'INVALID_REQUEST', 'Unknown shared resource scope.')
       return scope}
     const value = scope.replaceAll('\\', '/')
-    requireThat(!value.startsWith('/') && !/^[A-Za-z]:/.test(value), 'INVALID_REQUEST', 'Claim paths must be project-relative.')
+    requireThat(!value.startsWith('/') && !/^[A-Za-z]:/.test(value), 'INVALID_REQUEST',
+      'Claim paths must be project-relative, for example "src/queue.ts" or "repo/src/queue.ts"; absolute paths are not accepted.')
     const normalized = posix.normalize(value).replace(/\/+$/, '')
     requireThat(normalized && normalized !== '.' && normalized !== '..' &&
-        !normalized.startsWith('../'), 'INVALID_REQUEST', 'Claim path is outside the canonical project.')
+        !normalized.startsWith('../'), 'INVALID_REQUEST',
+      'Claim path is outside the canonical project; use a path relative to the project root, for example "src/queue.ts".')
     safePath(this.root, normalized)
     return normalized}
   claimScopes(input: ClaimInput[]): ClaimInput[] {
@@ -244,7 +248,9 @@ export class OrgCore {
       for (const row of active) {
         if (row.assignment === ignore) continue
         requireThat(!this.conflict(claim, {
-            kind: String(row.kind), scope: String(row.scope)}), 'CONFLICT', 'Claim conflicts with an active assignment.')}}
+            kind: String(row.kind), scope: String(row.scope)}), 'CONFLICT',
+          'Claim ' + claim.kind + ':' + claim.scope + ' conflicts with active assignment ' + row.assignment +
+          ' (claim ' + row.kind + ':' + row.scope + '). Choose a non-overlapping scope.')}}
   release(assignment: string): void {
     this.database.run('UPDATE claims SET released_at=? WHERE assignment=? AND released_at IS NULL', Date.now(), assignment)}
   deps(task: Task, deps: string[]): void {

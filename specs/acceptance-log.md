@@ -178,3 +178,11 @@ and historical probes.
   passed. The attempt-aware review oracle evaluates the latest review per team while
   still rejecting a replacement that only reaches `reported`. This validates the
   attention retry and live filtered-feed changes in the full harness.
+
+- 2026-10-28 six latest full-power issues (executed): room grants/revokes now write
+  one durable control message to the grantee (replay-safe), fixing silent access
+  changes; task reads expose the active assignment's `assignee` without creating a
+  second owner; claim errors include project-relative path examples and conflict
+  details. Regression tests cover grant/revoke notices and replay, task owner
+  visibility, and absolute/conflicting claims. Full suite/check passed; live rerun
+  not claimed.

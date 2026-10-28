@@ -78,7 +78,16 @@ test('path claims are canonical, atomic and conflict across ancestor/descendant 
     claims: [{ kind: 'path', scope: 'src-other/./app.ts' }] }), { code: 'CONFLICT' });
   assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'escape', task: third.id,
     team: team.id, assignee: 'worker2', goal: 'x', acceptance: 'y',
-    claims: [{ kind: 'path', scope: '../outside.ts' }] }), { code: 'INVALID_REQUEST' });
+    claims: [{ kind: 'path', scope: '../outside.ts' }] }),
+  { code: 'INVALID_REQUEST', message: /project root.*src\// });
+  assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'absolute', task: third.id,
+    team: team.id, assignee: 'worker2', goal: 'x', acceptance: 'y',
+    claims: [{ kind: 'path', scope: '/tmp/outside.ts' }] }),
+  { code: 'INVALID_REQUEST', message: /project-relative.*src\// });
+  assert.throws(() => store.execute(owner, { op: 'assign', requestId: 'descendant-message', task: third.id,
+    team: team.id, assignee: 'worker2', goal: 'x', acceptance: 'y',
+    claims: [{ kind: 'path', scope: 'src-other/app.ts' }] }),
+  { code: 'CONFLICT', message: /Claim path:src-other\/app\.ts conflicts with active assignment/ });
 });
 
 test('shared-resource claims conflict only on the same named key and honour count limits', t => {

@@ -95,6 +95,14 @@ test('observers can be granted and revoked read-only room access', t => {
   assert.throws(() => store.execute(lead, { op: 'room.grant', requestId: 'lead-grant',
     room, agent: 'obs', reason: 'not principal' }), { code: 'DENIED' });
   store.execute(owner, { op: 'room.grant', requestId: 'grant-obs', room, agent: 'obs', reason: 'observer' });
+  const inbox = () => (store.execute(obs, { op: 'inbox' }) as any).items as any[];
+  assert.equal(inbox().length, 1, 'grantee receives one durable control notice');
+  assert.equal(inbox()[0].sender, 'control');
+  assert.match(inbox()[0].body, new RegExp(room));
+  store.execute(obs, { op: 'ack', requestId: 'ack-grant', messageId: inbox()[0].id });
+  assert.equal(inbox().length, 0);
+  store.execute(owner, { op: 'room.grant', requestId: 'grant-obs', room, agent: 'obs', reason: 'observer' });
+  assert.equal(inbox().length, 0, 'grant replay does not duplicate the notice');
   assert.equal((store.execute(obs, { op: 'room.read', room }) as any).items.length, 1);
   assert.throws(() => store.execute(obs, { op: 'room.post', requestId: 'obs-post',
     room, conversationId: 'c', body: 'no' }), { code: 'DENIED' });
@@ -103,6 +111,9 @@ test('observers can be granted and revoked read-only room access', t => {
   const eng2 = store.bind('eng2', 'eng2-session');
   assert.equal((store.execute(eng2, { op: 'room.read', room }) as any).items.length, 1);
   store.execute(owner, { op: 'room.revoke', requestId: 'revoke-obs', room, agent: 'obs', reason: 'done' });
+  assert.equal(inbox().length, 1, 'revocation is announced');
+  assert.match(inbox()[0].body, /revoked/);
+  store.execute(obs, { op: 'ack', requestId: 'ack-revoke', messageId: inbox()[0].id });
   assert.throws(() => store.execute(obs, { op: 'room.read', room }), { code: 'DENIED' });
   store.close();
 });

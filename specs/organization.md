@@ -106,7 +106,7 @@ creation_intents(id, team, template, members_json, proposed_by,
 | team.scale | requestId, team, add/remove member, reason | mayScaleTeam | within caps; remove only when member has no active assignment |
 | team.drain | requestId, team | mayRetireTeam | active -> draining; no new assignments |
 | team.retire | requestId, team | mayRetireTeam + retirePolicy | draining -> retired only with zero active assignments |
-| task.create | requestId, feature, kind, deps?, body | mayDispatch | planner records a task |
+| task.create | requestId, feature, kind, deps?, body | mayDispatch | planner records an unassigned task; `org.tasks` exposes the active assignment's `assignee` |
 | task.deps | requestId, task, deps | mayDispatch | update dependency edges |
 | assign | requestId, task, team, assignee?, goal, exclusions, acceptance | mayAssign | atomic: assignment + claim acquisition + lead auto-claim; accepts a dependency-pending task as a waiting pre-assignment |
 | report | requestId, assignment, evidence | assignee (or topology holder) | assigned -> reported |

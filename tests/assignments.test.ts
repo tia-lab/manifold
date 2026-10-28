@@ -102,6 +102,8 @@ test('the full assigned -> reported -> finalized -> completion_sent -> completed
   assert.equal(view(owner).nextAction, 'wait');
   assert.equal(assignment.state, 'assigned');
   assert.equal(assignment.assignee, 'lead1');
+  assert.equal(TaskPageSchema.parse(store.execute(owner, { op: 'org.tasks', limit: 50 }))
+    .items.find(item => item.id === work.id)!.assignee, 'lead1');
   assert.equal(assignment.claims.length, 1);
   const evidence = JSON.stringify({ result: 42 });
   const report = { op: 'report', requestId: 'report', assignment: assignment.id, evidence } as const;

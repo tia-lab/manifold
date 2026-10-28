@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ManifoldError, requireThat } from '../errors.ts';
-import { digest, findAgent } from '../policy.ts';
+import { CONTROL_SENDER, digest, findAgent } from '../policy.ts';
 import type { Limits } from '../types/limits.ts';
 import type { Manifest } from '../types/policy.ts';
 import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRevokeSchema } from '../types/protocol.ts';
@@ -19,6 +19,7 @@ export type RoomReadItem = { id: string; sender: string; conversationId: string;
 export type RoomReadResult = { ok: true; items: RoomReadItem[]; next: number | null };
 type RoomRow = { id: string; team: string; closed_at: number | null; team_state: string };
 const ROOM_CAPACITY = 64;
+const CONTROL_CAPACITY = 64;
 
 /**
  * Durable first-class team rooms. One room message row; one delivery row per active member.
@@ -42,7 +43,7 @@ export class RoomService {
     return openTeamRoom(this.database, teamId).id;
   }
 
-  /** Principal/owner grant of read-only room access; no delivery or attention. */
+  /** Principal/owner grant of read-only room access; the grantee gets one control notice. */
   grant(actor: string, request: RoomGrant) {
     const room = this.room(request.room);
     requireThat(this.canAdmin(actor, room.team), 'DENIED',
@@ -54,16 +55,20 @@ export class RoomService {
     if (prior) return prior;
     const existing = this.database.get('SELECT revoked_at FROM room_readers WHERE room=? AND agent=?',
       room.id, request.agent) as { revoked_at?: number | null } | undefined;
-    if (!existing || existing.revoked_at !== null) {
+    const newlyGranted = !existing || existing.revoked_at !== null;
+    if (newlyGranted) {
       const active = Number((this.database.get('SELECT COUNT(*) AS n FROM room_readers' +
         ' WHERE agent=? AND revoked_at IS NULL', request.agent) as { n?: number } | undefined)?.n ?? 0);
       requireThat(active < 8, 'LIMIT', 'Room read-grant cap reached for this agent (8).');
     }
-    this.database.run('INSERT INTO room_readers(room,agent,granted_at) VALUES(?,?,?)' +
-      ' ON CONFLICT(room,agent) DO UPDATE SET granted_at=excluded.granted_at, revoked_at=NULL',
-      room.id, request.agent, Date.now());
     const result = { accepted: true as const, op: 'room.grant' as const, room: room.id, agent: request.agent };
-    this.adminRecord(actor, request, result);
+    this.database.transaction(() => {
+      this.database.run('INSERT INTO room_readers(room,agent,granted_at) VALUES(?,?,?)' +
+        ' ON CONFLICT(room,agent) DO UPDATE SET granted_at=excluded.granted_at, revoked_at=NULL',
+        room.id, request.agent, Date.now());
+      if (newlyGranted) this.notifyAccess(request.agent, room.id, room.team, true);
+      this.adminRecord(actor, request, result);
+    });
     return result;
   }
 
@@ -74,10 +79,15 @@ export class RoomService {
       'Room grants require the team principal or owner.');
     const prior = this.adminReplay(actor, request);
     if (prior) return prior;
-    this.database.run('UPDATE room_readers SET revoked_at=COALESCE(revoked_at,?)' +
-      ' WHERE room=? AND agent=?', Date.now(), room.id, request.agent);
+    const active = Boolean(this.database.get('SELECT 1 AS ok FROM room_readers' +
+      ' WHERE room=? AND agent=? AND revoked_at IS NULL', room.id, request.agent));
     const result = { accepted: true as const, op: 'room.revoke' as const, room: room.id, agent: request.agent };
-    this.adminRecord(actor, request, result);
+    this.database.transaction(() => {
+      this.database.run('UPDATE room_readers SET revoked_at=COALESCE(revoked_at,?)' +
+        ' WHERE room=? AND agent=?', Date.now(), room.id, request.agent);
+      if (active) this.notifyAccess(request.agent, room.id, room.team, false);
+      this.adminRecord(actor, request, result);
+    });
     return result;
   }
 
@@ -233,6 +243,19 @@ export class RoomService {
     const row = this.database.get('SELECT created_by FROM teams WHERE id=?', team) as
       { created_by?: string } | undefined;
     return actor === row?.created_by || this.isOwner(actor);
+  }
+  private notifyAccess(agent: string, room: string, team: string, granted: boolean): void {
+    const pending = Number((this.database.get('SELECT COUNT(*) AS n FROM messages' +
+      ' WHERE processed_at IS NULL AND sender=?', CONTROL_SENDER) as { n?: number } | undefined)?.n ?? 0);
+    requireThat(pending < CONTROL_CAPACITY, 'LIMIT',
+      'Control notification capacity reached; ACK existing control mail before retrying.');
+    const action = granted ? 'granted' : 'revoked';
+    const body = 'Room access ' + action + ' for team ' + team + ', room ' + room + '. ' +
+      (granted ? 'whoami.rooms now includes it. ' : 'whoami.rooms no longer includes it. ') +
+      'ACK this control message after reading it.';
+    this.database.run('INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at)' +
+      ' VALUES(?,?,?,?,?,?,?)', randomUUID(), CONTROL_SENDER, agent, 'control-room-access-' + room, room,
+      body, Date.now());
   }
   private adminReplay(actor: string, request: RoomGrant | RoomRevoke) {
     const prior = this.database.get('SELECT digest,result FROM room_operations WHERE actor=? AND request_id=?',
