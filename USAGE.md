@@ -110,7 +110,9 @@ degradation. Never put tokens, passwords or credential paths in `project.json`.
 
 Add a top-level `teams` object to the same inline file. It uses the compact
 profile team shape: `templates`, optional `taskKinds`, `caps`, `permissions`,
-`launchProfiles` and `deadlines`.
+`launchProfiles` and `deadlines`. A complete, validated example is
+[`examples/project.teams.example.json`](examples/project.teams.example.json): one `squad`
+template, task kind, caps, permissions and a launch profile.
 
 ```json
 {

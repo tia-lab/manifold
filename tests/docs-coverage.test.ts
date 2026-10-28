@@ -20,6 +20,23 @@ test('every protocol op is documented in USAGE and in the skill', () => {
   assert.deepEqual(missingSkill, [], 'the skill is missing ops');
 });
 
+test('the team example declares a template, caps, permissions and a launch profile', () => {
+  const example = JSON.parse(readFileSync(join(repo, 'examples/project.teams.example.json'), 'utf8'));
+  const root = mkdtempSync(join(tmpdir(), 'manifold-teams-example-'));
+  try {
+    mkdirSync(join(root, '.pi/manifold'), { recursive: true });
+    copyFileSync(join(repo, 'examples/project.teams.example.json'), join(root, '.pi/manifold/project.json'));
+    const loaded = loadActiveConfiguration(root);
+    assert.ok(loaded.teams, 'teams blueprint loaded');
+    assert.deepEqual(Object.keys(loaded.teams!.templates), ['squad']);
+    assert.equal(loaded.manifest.agents.length, 3);
+    assert.deepEqual(loaded.teams!.permissions.owner.compose?.templates, ['squad']);
+    assert.ok(loaded.teams!.launchProfiles && Object.hasOwn(loaded.teams!.launchProfiles, 'p'));
+    assert.equal(example.teams.templates.squad.bounds.maxMembers, 3);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  assert.match(usage, /examples\/project\.teams\.example\.json/);
+});
+
 test('the minimal project example is valid and complete', () => {
   const example = JSON.parse(readFileSync(join(repo, 'examples/project.example.json'), 'utf8'));
   assert.deepEqual(Object.keys(example).sort(),
