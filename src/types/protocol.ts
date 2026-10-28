@@ -4,7 +4,7 @@ import { ISSUE_CATEGORIES } from './issue.ts';
 import { BindingSchema } from './storage.ts';
 import {
   AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
-  PlanTaskSchema, RetirePolicySchema, TaskSchema, TeamSchema, TopologySchema,
+  PlanTaskSchema, RetirePolicySchema, RoomPolicySchema, RoomSummarySchema, TaskSchema, TeamSchema, TeamViewSchema, TopologySchema,
 } from './org.ts';
 
 export const ErrorCodeSchema = z.enum([
@@ -59,6 +59,7 @@ export const TeamComposeSchema = z.strictObject({
   topology: TopologySchema.optional(),
   reason,
   launch: z.boolean().default(true),
+  room: z.boolean().optional(),
 });
 export const TeamScaleSchema = z.strictObject({
   op: z.literal('team.scale'), requestId: Id, team: Id,
@@ -74,6 +75,15 @@ export const TeamReconcileSchema = z.strictObject({
   observedName: z.string().min(1).max(64).optional(),
   observedPane: z.string().min(1).max(128).optional(),
   agent: Id.optional(), evidence: z.string().min(1).max(8192).optional(),
+});
+export const TeamRoomSchema = z.strictObject({
+  op: z.literal('team.room'), requestId: Id, team: Id, enabled: z.boolean(), reason,
+});
+export const RoomGrantSchema = z.strictObject({
+  op: z.literal('room.grant'), requestId: Id, room: Id, agent: Id, reason,
+});
+export const RoomRevokeSchema = z.strictObject({
+  op: z.literal('room.revoke'), requestId: Id, room: Id, agent: Id, reason,
 });
 export const TeamDrainSchema = z.strictObject({ op: z.literal('team.drain'), requestId: Id, team: Id });
 export const TeamRetireSchema = z.strictObject({ op: z.literal('team.retire'), requestId: Id, team: Id });
@@ -193,7 +203,8 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('org.launches'), after: Id.optional(),
     limit: z.number().int().min(1).max(50).default(20), intent: Id.optional() }),
   TeamComposeSchema, TeamScaleSchema, TeamDrainSchema, TeamRetireSchema, TeamArchiveSchema,
-  TeamLaunchSchema, TeamReconcileSchema,
+  TeamLaunchSchema, TeamReconcileSchema, TeamRoomSchema,
+  RoomGrantSchema, RoomRevokeSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
   AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);
@@ -202,7 +213,7 @@ export const MutationResultSchema = z.strictObject({
 });
 export const OrgMutationOpSchema = z.enum([
   'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.archive',
-  'team.launch', 'team.reconcile',
+  'team.launch', 'team.reconcile', 'team.room',
   'task.create', 'task.deps', 'feature.plan', 'dispatch',
   'assign', 'report', 'finalize', 'complete', 'fail',
 ]);
@@ -211,7 +222,7 @@ export const OrgMutationResultSchema = z.strictObject({
   team: TeamSchema.optional(), task: TaskSchema.optional(),
   tasks: z.array(TaskSchema).min(1).max(64).optional(),
   assignment: AssignmentSchema.optional(), claims: z.array(ClaimSchema).optional(),
-  intent: Id.optional(),
+  room: RoomSummarySchema.nullable().optional(), intent: Id.optional(),
   launches: z.array(LaunchSchema).max(64).optional(),
 });
 export const MessageSchema = z.strictObject({
@@ -238,12 +249,12 @@ export const TeamsBlueprintSummarySchema = z.strictObject({
   templates: z.array(z.strictObject({
     id: Id, extends: Id.nullable(), memberSlots: z.array(MemberSlotSchema),
     topology: TopologySchema, bounds: BoundsSchema, acceptedTaskKinds: z.array(Id),
-    retirePolicy: RetirePolicySchema,
+    retirePolicy: RetirePolicySchema, room: RoomPolicySchema,
   })),
   taskKinds: z.array(z.strictObject({ kind: Id, template: Id, plannerHint: z.string().optional() })),
   caps: CapsSchema, launchProfiles: z.array(Id),
 });
-export const TeamPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TeamSchema), next: Id.nullable() });
+export const TeamPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TeamViewSchema), next: Id.nullable() });
 export const TaskPageSchema = z.strictObject({ ok: z.literal(true), items: z.array(TaskSchema), next: Id.nullable() });
 export const AssignmentViewSchema = AssignmentSchema.extend({
   nextAction: z.enum(['report', 'finalize', 'complete', 'wait', 'none']),

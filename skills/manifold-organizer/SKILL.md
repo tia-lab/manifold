@@ -21,6 +21,10 @@ example `quant-research` or `auth-core`), not a UUID or template placeholder.
 Name the evidence in the request reason: queue depth, utilization, waiting work or
 an explicit capability gap. Teams are load-bearing, not speculative infrastructure.
 
+## Rooms
+
+Read the template room policy from org.teams.config: forbidden means no room, required means every team has one, and optional lets the team principal choose room:true at compose. Choose a room when the team needs shared design or review discussion; leave it off for independent one-way assignments. Never assume a room exists. The principal or owner may open or close an optional room with team.room; grant observers read-only access with room.grant and revoke it when done.
+
 ## Explicit ownership
 
 Every team has one accountable member. Every assignment has one owner. Who that is comes from

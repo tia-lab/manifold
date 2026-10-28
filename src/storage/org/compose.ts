@@ -4,6 +4,7 @@ import { assertTeamTransition } from '../../teams.ts'
 import { resolveTemplate, validateTopology } from '../../teams-blueprint.ts'
 import { seatAgents } from '../seats.ts'
 import type { MemberInput } from '../../types/org.ts'
+import { openTeamRoom } from '../rooms.ts'
 import type { Request } from '../../types/protocol.ts'
 import type { OrgCore } from './core.ts'
 
@@ -35,6 +36,12 @@ export function slotDemand(slots: Array<{ role: string; count: number; maxCount?
 export function composeTeam(host: OrgCore, actor: string, request: Compose) {
   return host.mutate(actor, request, () => host.requireCompose(actor, request.template), () => {
     const template = resolveTemplate(host.teamsBlueprint!, request.template)
+    const roomPolicy = template.room
+    requireThat(!(roomPolicy === 'forbidden' && request.room === true), 'INVALID_REQUEST',
+      'Template ' + request.template + ' forbids team rooms.')
+    requireThat(!(roomPolicy === 'required' && request.room === false), 'INVALID_REQUEST',
+      'Template ' + request.template + ' requires a team room.')
+    const wantsRoom = roomPolicy === 'required' || (roomPolicy === 'optional' && request.room === true)
     const caps = host.teamsBlueprint!.caps
     const slotMax = template.memberSlots.reduce(
       (total, slot) => total + (slot.maxCount ?? slot.count), 0)
@@ -162,10 +169,11 @@ export function composeTeam(host: OrgCore, actor: string, request: Compose) {
     assertTeamTransition('forming', 'active')
     host.database.run('UPDATE teams SET state=? WHERE id=?', 'active', id)
     const team = host.team(id)
+    const room = wantsRoom ? openTeamRoom(host.database, id) : null
     const recorded = host.launchService.recordCreate(actor, team, request.template, chosen, request.launch)
     host.history(id, 'created', request.reason, actor, request)
     return {
-      accepted: true as const, op: 'team.compose' as const, id, team,
+      accepted: true as const, op: 'team.compose' as const, id, team, room,
       intent: recorded.intent, ...(recorded.launches.length ? { launches: recorded.launches } : {})}
   })
 }

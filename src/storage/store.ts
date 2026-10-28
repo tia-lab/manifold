@@ -273,6 +273,13 @@ export class Store {
       (request as { evidence?: unknown }).evidence = JSON.stringify(request.evidence);
     if (request.op === 'help') return { ok: true, ...helpFor(request.for) };
     if (request.op === 'diagnose') return { ok: true, ...doctorReport(this.root) };
+    if (request.op === 'room.grant' || request.op === 'room.revoke') {
+      this.guard(binding);
+      const result = request.op === 'room.grant'
+        ? this.rooms.grant(binding.agentId, request)
+        : this.rooms.revoke(binding.agentId, request);
+      return { ok: true, result };
+    }
     if (request.op === 'room.post') {
       this.guard(binding);
       return { ok: true, result: this.rooms.post(binding.agentId, request) };

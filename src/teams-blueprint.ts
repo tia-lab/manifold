@@ -168,7 +168,8 @@ function mergeTemplate(
 		topology,
 		bounds,
 		acceptedTaskKinds,
-		retirePolicy: resolvedRetire
+		retirePolicy: resolvedRetire,
+		room: definition.room ?? parent?.room ?? 'optional'
 	}
 }
 export function resolveTemplates(
@@ -269,7 +270,8 @@ export function teamsBlueprintSummary(teamsBlueprint: TeamsBlueprint) {
 			topology: template.topology,
 			bounds: template.bounds,
 			acceptedTaskKinds: template.acceptedTaskKinds,
-			retirePolicy: template.retirePolicy
+			retirePolicy: template.retirePolicy,
+			room: template.room
 		}))
 	return {
 		version: teamsBlueprint.version,

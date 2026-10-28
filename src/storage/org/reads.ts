@@ -2,6 +2,7 @@ import type { OrgCore } from './core.ts'
 import { readAssignment, nextAction } from './assignment-reads.ts'
 import { seatAgents, unreconciledAgents } from '../seats.ts'
 import { converger } from '../../teams.ts'
+import { roomSummary } from '../rooms.ts'
 import { ACTIVE, parseStoredJson } from './core.ts'
 import { requireThat } from '../../errors.ts'
 import { taskTemplate, teamsBlueprintSummary as summary } from '../../teams-blueprint.ts'
@@ -62,7 +63,8 @@ export function teamPage(host: OrgCore, request: Extract<Request, { op: 'org.tea
   ) as Array<{ id: string }>
   const window = rows.slice(0, request.limit)
   return {
-    items: window.map((row) => host.team(row.id)), next: rows.length > request.limit ? window.at(-1)!.id : null}}
+    items: window.map((row) => ({ ...host.team(row.id), room: roomSummary(host.database, row.id) })),
+    next: rows.length > request.limit ? window.at(-1)!.id : null}}
 
 export function taskPage(host: OrgCore, request: Extract<Request, { op: 'org.tasks' }>) {
   const rows = host.database.all('SELECT * FROM tasks WHERE id>? ORDER BY id LIMIT ?', request.after ?? '', request.limit + 1
@@ -103,6 +105,12 @@ export function whoami(host: OrgCore, actor: string) {
   const convergerOf = (json: unknown): string | undefined => {
     try { return converger(JSON.parse(String(json))) } catch { return undefined }
   }
+  const roomRows = host.database.all(
+    'SELECT r.id,r.team,r.closed_at FROM rooms r WHERE r.team IN (' +
+    'SELECT team FROM team_members WHERE agent=? AND left_at IS NULL) UNION ' +
+    'SELECT r.id,r.team,r.closed_at FROM room_readers rr JOIN rooms r ON r.id=rr.room ' +
+    'WHERE rr.agent=? AND rr.revoked_at IS NULL ORDER BY id', actor, actor
+  ) as Array<{ id?: string; team?: string; closed_at?: number | null }>;
   return {
     agent: actor, role, humanFacing,
     permissions: {
@@ -117,6 +125,9 @@ export function whoami(host: OrgCore, actor: string) {
     teams: teams.map(row => ({
       id: String(row.id), template: String(row.template), name: String(row.name), state: String(row.state),
       role: String(row.my_role), converger: String(row.my_role) === convergerOf(row.topology_json),
+    })),
+    rooms: roomRows.map(row => ({
+      id: String(row.id), team: String(row.team), closedAt: row.closed_at == null ? null : Number(row.closed_at),
     })),
     assignments: assignments.map(row => {
       const assignment = readAssignment(host.database, String(row.id))

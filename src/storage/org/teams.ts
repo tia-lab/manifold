@@ -5,6 +5,7 @@ import type { Team } from '../../types/org.ts'
 import { assertTeamTransition } from '../../teams.ts'
 import { validateScale } from '../../coordination.ts'
 import { seatAgents } from '../seats.ts'
+import { closeTeamRoom, openTeamRoom } from '../rooms.ts'
 import type { OrgMutationResult, Request } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
 import type { MemberReleasePlan, TerminationPlan } from '../terminate.ts'
@@ -255,6 +256,7 @@ export function simpleTeam(host: OrgCore, actor: string, request: Extract<Reques
         attemptsSubset(plan.termination, current.termination), 'CONFLICT',
         'Termination candidates changed; nothing is recorded as closed.')
       host.database.run('UPDATE teams SET state=?,retired_at=? WHERE id=?', 'retired', Date.now(), current.team.id)
+      closeTeamRoom(host.database, current.team.id)
       // Audit from the decision plan: attempts that ended during execute are still ours to account for.
       const closed = host.terminations.recordClosed(actor, request, current.team.id, plan.termination)
       const gap = current.nonProvisioned.length
@@ -277,6 +279,26 @@ export function archiveTeam(host: OrgCore, actor: string, request: Extract<Reque
         return { accepted: true, op: 'team.archive', id: team.id, team }
       requireThat(team.state === 'retired', 'CONFLICT', 'Only a retired team can be archived.')
       host.database.run('UPDATE teams SET state=?,archived_at=? WHERE id=?', 'archived', Date.now(), team.id)
+      closeTeamRoom(host.database, team.id)
       host.history(team.id, 'archived', 'explicit archive; name released', actor, request)
       return { accepted: true, op: 'team.archive', id: team.id, team: host.team(team.id)}}) as AnyTeam
+}
+
+/** Principal/owner enables or closes an optional team room; required/forbidden are owner-bound. */
+export function setTeamRoom(host: OrgCore, actor: string, request: Extract<Request, { op: 'team.room' }>) {
+  return host.mutate(actor, request, () => {
+      const team = host.team(request.team)
+      requireThat(host.isOwner(actor) || team.createdBy === actor, 'DENIED',
+        'Room changes require the team principal or owner.')
+    }, () => {
+      const team = host.team(request.team)
+      const template = resolveTemplate(host.teamsBlueprint!, team.template)
+      requireThat(!(template.room === 'forbidden' && request.enabled), 'INVALID_REQUEST',
+        'Template ' + team.template + ' forbids team rooms.')
+      requireThat(!(template.room === 'required' && !request.enabled), 'CONFLICT',
+        'Template ' + team.template + ' requires a team room.')
+      const room = request.enabled ? openTeamRoom(host.database, team.id) : closeTeamRoom(host.database, team.id)
+      host.history(team.id, request.enabled ? 'room_open' : 'room_close', request.reason, actor, request)
+      return { accepted: true, op: 'team.room' as const, id: team.id, team: host.team(team.id), room }
+    }) as AnyTeam
 }

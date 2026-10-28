@@ -435,7 +435,7 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 
 ### Session and reads
 - `status` — binding, project, pending count (unread DMs + unread room deliveries).
-- `whoami` — identity, permissions, your teams and open assignments, capacity.
+- `whoami` — identity, permissions, your teams, room memberships/grants and open assignments, capacity.
 - `now` — the same identity view plus assignments with `nextAction`, the nearest
   deadlines, and the pending count in one call. When mail is pending it also returns
   `pendingMessages` (id, sender, conversationId, kind, createdAt; max 5) and
@@ -455,7 +455,8 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
 - `org.status`; `org.teams.config`;
   `org.list` `{kind: "teams"|"tasks"|"assignments"|"phases"|"ready"|"launches", after?, limit?, assignment?, scope?, fields?}`
   is the paged read for those six lists (`assignment` is required for `phases`);
-  `org.teams` / `org.tasks` / `org.ready` `{after?, limit?}`;
+  `org.teams` `{after?, limit?}` includes each team's `room` (`{id, closedAt}|null`);
+  `org.tasks` / `org.ready` `{after?, limit?}`;
   `org.assignments` `{after?, limit?, scope?}` (your work; the owner sees all; each item has `nextAction`).
   `scope:"project"` requires `permissions.<role>.readProjectAssignments`; non-owners get
   the redacted summary, owners get full records. `now` uses project scope when allowed.
@@ -463,6 +464,8 @@ teams blueprint. Identifiers come from results (`whoami`, `org.assignments`, `or
   `org.launches` `{after?, limit?, intent?}`.
 
 ### Team rooms
+
+Template policy: room is forbidden, optional or required (absent means optional). team.compose room:true chooses a room for an optional template; the template bound always wins. Principal/owner controls runtime changes with team.room. Observers use room.grant for read-only access.
 
 - `room.post` `{requestId, room, conversationId, body, correlationId?}` — one durable
   room message and one delivery per other active team member; the sender is not a
@@ -529,13 +532,15 @@ rebind boundary.
   review and commit them in the configured directory.
 
 ### Teams (permission-checked)
-- `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?}`.
+- `team.compose` `{requestId, template, size?, topology?, name?, reason, launch?, room?}` — room is allowed only for an optional template; required creates one and forbidden rejects true.
 - `team.scale` `{requestId, team, add?: {agent, role, profile?}, remove?, reason, launch?}` —
   when `launch` is true and `profile` is omitted, the template slot's profile for that
   role is used; if the slot has none, the request is refused with the field named.
 - `team.launch` `{requestId, intent}`.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
-- `team.drain` / `team.retire` / `team.archive` `{requestId, team}`.
+- `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
+- `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it.
+- `team.drain` / `team.retire` / `team.archive` `{requestId, team}` — retire and archive close the room; drain leaves it open for wrap-up.
 
 Role, template and slot names are project data: never assume `lead`, `pm` or `worker`. Error codes
 and their exact recovery are in `skills/manifold/SKILL.md`.

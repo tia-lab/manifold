@@ -3,13 +3,15 @@ import { ManifoldError, requireThat } from '../errors.ts';
 import { digest, findAgent } from '../policy.ts';
 import type { Limits } from '../types/limits.ts';
 import type { Manifest } from '../types/policy.ts';
-import { RoomPostResultSchema, RoomPostSchema, RoomReadSchema } from '../types/protocol.ts';
+import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRevokeSchema } from '../types/protocol.ts';
 import type { Ack } from '../types/protocol.ts';
 import type { Database } from './database.ts';
 
 export type RoomPost = import('zod').infer<typeof RoomPostSchema>;
 export type RoomRead = import('zod').infer<typeof RoomReadSchema>;
 export type RoomPostResult = import('zod').infer<typeof RoomPostResultSchema>;
+export type RoomGrant = import('zod').infer<typeof RoomGrantSchema>;
+export type RoomRevoke = import('zod').infer<typeof RoomRevokeSchema>;
 export type RoomDelivery = { id: string; room: string; sender: string; conversationId: string;
   correlationId: string | null; body: string; createdAt: number };
 export type RoomReadItem = { id: string; sender: string; conversationId: string; correlationId: string | null;
@@ -35,18 +37,48 @@ export class RoomService {
     this.limits = limits;
   }
 
-  /** Internal creation point for slice 1; team policy calls this in slice 3. */
+  /** Internal creation point; team policy calls this in slice 3. */
   open(teamId: string): string {
-    const team = this.database.get('SELECT id, state FROM teams WHERE id=?', teamId) as
-      { id?: string; state?: string } | undefined;
-    requireThat(team, 'INVALID_REQUEST', 'Unknown team.');
-    requireThat(team.state !== 'retired' && team.state !== 'archived', 'CONFLICT',
-      'Cannot open a room for a retired or archived team.');
-    const existing = this.database.get('SELECT id FROM rooms WHERE team=?', teamId) as { id?: string } | undefined;
-    if (existing) return String(existing.id);
-    const id = randomUUID();
-    this.database.run('INSERT INTO rooms(id,team,created_at) VALUES(?,?,?)', id, teamId, Date.now());
-    return id;
+    return openTeamRoom(this.database, teamId).id;
+  }
+
+  /** Principal/owner grant of read-only room access; no delivery or attention. */
+  grant(actor: string, request: RoomGrant) {
+    const room = this.room(request.room);
+    requireThat(this.canAdmin(actor, room.team), 'DENIED',
+      'Room grants require the team principal or owner.');
+    requireThat(!this.member(room.team, request.agent), 'INVALID_REQUEST',
+      'An active team member does not need a read grant.');
+    findAgent(this.policy, request.agent);
+    const prior = this.adminReplay(actor, request);
+    if (prior) return prior;
+    const existing = this.database.get('SELECT revoked_at FROM room_readers WHERE room=? AND agent=?',
+      room.id, request.agent) as { revoked_at?: number | null } | undefined;
+    if (!existing || existing.revoked_at !== null) {
+      const active = Number((this.database.get('SELECT COUNT(*) AS n FROM room_readers' +
+        ' WHERE agent=? AND revoked_at IS NULL', request.agent) as { n?: number } | undefined)?.n ?? 0);
+      requireThat(active < 8, 'LIMIT', 'Room read-grant cap reached for this agent (8).');
+    }
+    this.database.run('INSERT INTO room_readers(room,agent,granted_at) VALUES(?,?,?)' +
+      ' ON CONFLICT(room,agent) DO UPDATE SET granted_at=excluded.granted_at, revoked_at=NULL',
+      room.id, request.agent, Date.now());
+    const result = { accepted: true as const, op: 'room.grant' as const, room: room.id, agent: request.agent };
+    this.adminRecord(actor, request, result);
+    return result;
+  }
+
+  /** Revoke a read-only grant; idempotent. */
+  revoke(actor: string, request: RoomRevoke) {
+    const room = this.room(request.room);
+    requireThat(this.canAdmin(actor, room.team), 'DENIED',
+      'Room grants require the team principal or owner.');
+    const prior = this.adminReplay(actor, request);
+    if (prior) return prior;
+    this.database.run('UPDATE room_readers SET revoked_at=COALESCE(revoked_at,?)' +
+      ' WHERE room=? AND agent=?', Date.now(), room.id, request.agent);
+    const result = { accepted: true as const, op: 'room.revoke' as const, room: room.id, agent: request.agent };
+    this.adminRecord(actor, request, result);
+    return result;
   }
 
   post(actor: string, request: RoomPost): RoomPostResult {
@@ -195,4 +227,55 @@ export class RoomService {
   private isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole;
   }
+  private canAdmin(actor: string, team: string): boolean {
+    const row = this.database.get('SELECT created_by FROM teams WHERE id=?', team) as
+      { created_by?: string } | undefined;
+    return actor === row?.created_by || this.isOwner(actor);
+  }
+  private adminReplay(actor: string, request: RoomGrant | RoomRevoke) {
+    const prior = this.database.get('SELECT digest,result FROM room_operations WHERE actor=? AND request_id=?',
+      actor, request.requestId) as { digest?: string; result?: string } | undefined;
+    if (!prior) return undefined;
+    requireThat(prior.digest === digest(request), 'CONFLICT',
+      'Request ID already has different canonical input.');
+    try { return JSON.parse(String(prior.result)); }
+    catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt room receipt; preserve history.'); }
+  }
+  private adminRecord(actor: string, request: RoomGrant | RoomRevoke, result: unknown): void {
+    this.database.run('INSERT INTO room_operations(actor,request_id,digest,result,message_id) VALUES(?,?,?,?,?)',
+      actor, request.requestId, digest(request), JSON.stringify(result), '');
+  }
+}
+
+/** Create/reopen a team room; used by compose and team.room. */
+export function openTeamRoom(database: Database, teamId: string): { id: string; closedAt: number | null } {
+  const team = database.get('SELECT id,state FROM teams WHERE id=?', teamId) as
+    { id?: string; state?: string } | undefined;
+  requireThat(team, 'INVALID_REQUEST', 'Unknown team.');
+  requireThat(team.state !== 'retired' && team.state !== 'archived', 'CONFLICT',
+    'Cannot open a room for a retired or archived team.');
+  const existing = database.get('SELECT id FROM rooms WHERE team=?', teamId) as { id?: string } | undefined;
+  if (existing) {
+    database.run('UPDATE rooms SET closed_at=NULL WHERE team=?', teamId);
+    return { id: String(existing.id), closedAt: null };
+  }
+  const id = randomUUID();
+  database.run('INSERT INTO rooms(id,team,created_at) VALUES(?,?,?)', id, teamId, Date.now());
+  return { id, closedAt: null };
+}
+
+/** Close a team room without deleting history; idempotent. */
+export function closeTeamRoom(database: Database, teamId: string): { id: string; closedAt: number | null } | null {
+  const room = database.get('SELECT id FROM rooms WHERE team=?', teamId) as { id?: string } | undefined;
+  if (!room) return null;
+  const at = Date.now();
+  database.run('UPDATE rooms SET closed_at=COALESCE(closed_at,?) WHERE team=?', at, teamId);
+  const row = database.get('SELECT closed_at FROM rooms WHERE team=?', teamId) as { closed_at?: number } | undefined;
+  return { id: String(room.id), closedAt: Number(row?.closed_at ?? at) };
+}
+
+export function roomSummary(database: Database, teamId: string): { id: string; closedAt: number | null } | null {
+  const row = database.get('SELECT id,closed_at FROM rooms WHERE team=?', teamId) as
+    { id?: string; closed_at?: number | null } | undefined;
+  return row ? { id: String(row.id), closedAt: row.closed_at == null ? null : Number(row.closed_at) } : null;
 }

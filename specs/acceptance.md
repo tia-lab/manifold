@@ -495,11 +495,14 @@ launch/working status is not accepted as communication evidence.
 
 
 
-[Showing lines 1-496 of 506 (50.0KB limit). Use offset=497 to continue.]
-- 2026-10-28 team rooms slice 2 (executed, local): `inbox` exposes unread room
-  deliveries as `roomItems`; `status.pending` and `now.pending` include room
-  deliveries; `now.pendingRooms` lists the first five; `observe` marks room
-  deliveries observed and returns a combined DM/room revision for the 1-second pump.
-  ACK clears the room delivery. Tests: `tests/rooms-core.test.ts` extended with
-  inbox/status/now/observe/ack coverage. Full suite/check passed. Deferred: per-member
-  NATS publication hint, team policy/reader grants, TUI.
+
+[Showing lines 1-497 of 506 (50.0KB limit). Use offset=498 to continue.]
+- 2026-10-28 team rooms slice 3 (executed): template `room` policy
+  `forbidden|optional|required`; `team.compose room?: boolean` (required creates,
+  forbidden rejects, optional defaults off); principal/owner `team.room` open/close;
+  `room.grant`/`room.revoke` read-only reader grants with an eight-grant cap;
+  retire/archive close rooms; `org.teams` exposes each team's room and `whoami`
+  lists memberships/grants. Profile composition carries the template policy.
+  `tests/team-room-policy.test.ts` (4 tests) covers policies, toggle, grants,
+  scale membership, retire closure and views. Full suite/check passed. Deferred:
+  per-member NATS hint, TUI, full-power rerun.

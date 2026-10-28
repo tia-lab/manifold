@@ -1,6 +1,6 @@
 # First-class team rooms
 
-Status: **slices 1–2 implemented locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. Slices 3–5 are proposed.
+Status: **slices 1–3 implemented locally**. Slice 2 uses the 1-second local pump/observe path; the per-member NATS hint is deferred. TUI and the full-power rerun remain.
 This spec turns the full-power test findings ("teams do not organize/communicate
 beyond ACKs") into a product design.
 
@@ -26,6 +26,10 @@ beyond ACKs") into a product design.
   readable; owner oversight read.
 - Protocol: `room.post` and `room.read`; `ack` accepts a room message id and
   processes only the caller's delivery.
+- Slice 3: template `room` policy (forbidden/optional/required), compose `room`,
+  principal/owner `team.room`, retire/archive room closure, `room.grant`/`room.revoke`
+  with an eight-grant cap, rooms in `org.teams` and `whoami`. Composable profiles
+  merge the template policy; conflicts remain conflicts.
 - `inbox` returns unread room deliveries in `roomItems`; `status.pending` and `now`
   include room deliveries; `now.pendingRooms` points at room mail; `observe` marks
   room deliveries observed and returns a combined revision so the existing 1-second

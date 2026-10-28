@@ -45,7 +45,10 @@ export const RetirePolicySchema = z.strictObject({
   idleAfterMs: z.number().int().min(60000).max(maxIdle).optional(),
 });
 
+export const RoomPolicySchema = z.enum(['forbidden', 'optional', 'required']);
+export type RoomPolicy = z.infer<typeof RoomPolicySchema>;
 export const TemplateDefinitionSchema = z.strictObject({
+  room: RoomPolicySchema.optional(),
   extends: Id.optional(),
   memberSlots: z.array(MemberSlotSchema).min(1).max(16).optional(),
   topology: TopologySchema.optional(),
@@ -196,6 +199,10 @@ export const TeamSchema = z.strictObject({
   archivedAt: Milliseconds.nullable(), members: z.array(TeamMemberSchema),
   memberCount: z.number().int().min(0).max(16),
 });
+export const RoomSummarySchema = z.strictObject({ id: Id, closedAt: Milliseconds.nullable() });
+export type RoomSummary = z.infer<typeof RoomSummarySchema>;
+export const TeamViewSchema = TeamSchema.extend({ room: RoomSummarySchema.nullable() });
+export type TeamView = z.infer<typeof TeamViewSchema>;
 export const BlockedDependencySchema = z.strictObject({
   task: Id,
   state: z.enum(['failed', 'cancelled']),
@@ -299,4 +306,5 @@ export interface ResolvedTemplate {
   bounds: Bounds;
   acceptedTaskKinds: string[];
   retirePolicy: RetirePolicy;
+  room: RoomPolicy;
 }

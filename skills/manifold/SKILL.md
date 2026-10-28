@@ -46,7 +46,7 @@ Reads: `status`; `whoami`; `now` (identity + assignments + nextAction + deadline
 (team room; ack the exact room message id; observers read only when granted);
 `help {for?}` (generated field list and example); `diagnose` (read-only blocker report);
 `peers {after?,limit?,fields?}` (`canSendTo`/`canReceiveFrom`; `canSend`/`canReceive` are aliases); `inbox {after?,limit?,fields?}` (roomItems when room mail is pending);
-`history {after?,limit?,peer?}`; `org.status`; `org.teams.config`;
+`history {after?,limit?,peer?}`; `org.status`; `org.teams.config`; `org.teams` includes `room`;
 `org.list {kind, after?, limit?, assignment?, scope?, fields?}` (the paged read for teams, tasks, assignments,
 phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `org.assignments {after?,limit?,scope?}` (your work; `scope:"project"` only with `readProjectAssignments`, redacted for non-owners;
 the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
@@ -58,8 +58,9 @@ Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {request
 `dispatch {requestId,task,goal,acceptance,exclusions?,claims?,assignee?,parent?}` (no `team`);
 `report {requestId,assignment,evidence}`; `finalize {requestId,assignment,decision,rationale?}`;
 `complete {requestId,assignment,evidence}`; `fail {requestId,assignment,reason,outcome?}`.
-Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?}`;
+Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,room?}`;
 `team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;
+`team.room {requestId,team,enabled,reason}`; `room.grant {requestId,room,agent,reason}`; `room.revoke {requestId,room,agent,reason}`;
 `team.launch {requestId,intent}`;
 `team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;
 `assignment.close {requestId,assignment,outcome:completed|failed,evidence?,reason?}` (completed→complete, failed→fail);
