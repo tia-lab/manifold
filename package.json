@@ -1,6 +1,6 @@
 {
   "name": "pi-manifold",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Durable asynchronous communication for independent local Pi sessions",

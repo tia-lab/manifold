@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.1] - 2026-10-29
+
+### Features
+
+- policy: fence idle sessions by policy generation
+
+### Fixes
+
+- attention: retry idle notices after backoff
+- launch: detach Herdr launch and recover stranded attempts
+- apply hub assignment guard to effective phase topology
+- reject hub assignments that could never be finalized
+
+### Other
+
+- Merge pull request #3 from tia-lab:fix
 ## [0.1.0] - 2026-10-29
 
 ### Features
