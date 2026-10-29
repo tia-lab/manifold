@@ -267,3 +267,16 @@ and historical probes.
   package and lock versions, prepends a conventional-commit changelog, commits
   `chore(release): vX.Y.Z`, and creates an annotated tag. Push is opt-in only.
   Version/changelog unit tests added.
+
+- 2026-10-28 system map UX (implemented, deterministic): replaced the static select
+  with a live overlay defaulting to Active teams, with All/Retired filters, scrolling
+  team list, selected-team detail, room membership and `[`/`]` detail scroll.
+  Retired/archived teams no longer dominate the default view. Tests cover filtering,
+  selection and close behavior.
+
+- 2026-10-28 interactive Profiles TUI (implemented, deterministic): the Profiles
+  action now opens a status-aware submenu for status/list, use/switch with
+  confirmation, add, clone, update, remove, recover and GC. It calls the existing
+  `createProfileCommand` path, so trust, live-binding, journal, lock and rebind
+  guards remain authoritative. Tests cover status, switch confirmation and Back.
+  Full suite/check passed.

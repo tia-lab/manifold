@@ -388,8 +388,11 @@ One command: `/manifold`.
 
 - `/manifold` opens the TUI home — status, activate, inspect, messages, system map, doctor,
   attention, reconcile, rebind, release and profiles. Every action below is a menu entry.
-  **System map** shows every team’s topology and active members, then every team room
-  with its state and members, marking your binding.
+  **Profiles** is an interactive submenu for status, switch/use, add, clone, update,
+  remove, recover and GC; `/manifold profile <command>` remains the automation path.
+  **System map** defaults to **Active** teams, with **All** and **Retired** filters,
+  scrollable selection and a detail pane showing topology, active members and room
+  membership. `[`/`]` scroll the detail pane; `r` refreshes.
 - `/manifold <verb> [args]` runs the same action directly (automation, scripts, panes).
 
 Create a configuration explicitly (activation never scaffolds one):

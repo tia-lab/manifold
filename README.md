@@ -123,7 +123,9 @@ pi --manifold-agent <declared-agent-id> --manifold-root <absolute-path>
 No flag means no state or network startup. `/manifold` opens the human TUI
 (status plus activate, inspect, messages, system map, doctor, attention, reconcile,
 rebind, release and profiles); `/manifold inspect` is the read-only inspector. The
-native `manifold` tool is for messages, rooms and organization work.
+**Profiles** action is an interactive submenu (status, switch/use, add, clone,
+update, remove, recover and GC), while `/manifold profile <command>` remains the
+automation path. The native `manifold` tool is for messages, rooms and organization work.
 
 ## Communication
 
@@ -202,9 +204,10 @@ from `ROOM_NOT_GRANTED`.
 
 The TUI Messages screen is a live filtered feed, not a room picker: All, Unread,
 DMs and each room; select a message, ACK its exact delivery, or post when a room
-filter is active. The System map shows every team's topology/active members and every room's state
-and members. Room membership is active team membership; read-only observers are
-separate grants.
+filter is active. The System map is a scrollable overlay with **Active**, **All** and **Retired**
+filters (Active is the default), a selectable team list and a detail pane with the
+topology, active members and room membership. Room membership is active team
+membership; read-only observers are separate grants.
 
 ## Human TUI
 

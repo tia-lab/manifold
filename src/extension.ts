@@ -10,7 +10,7 @@ import { createHerdrLauncher, createHerdrPaneProvider, createHerdrTerminator } f
 import type { Binding } from './types/storage.ts';
 import { MessagePageSchema, RequestSchema, StatusSchema, toolParameters } from './types/protocol.ts';
 import { Store } from './storage/store.ts';
-import { createProfileCommand, PROFILE_HELP } from './loader/commands/index.ts';
+import { createProfileCommand } from './loader/commands/index.ts';
 import { loadActiveConfiguration } from './loader/index.ts';
 import { withOperatorLock } from './loader/lock.ts';
 import { rebindPolicyTo } from './storage/database.ts';
@@ -28,6 +28,7 @@ import { footerStatus, inspect } from './inspector.ts';
 import { showManifoldOverlay } from './tui/overlay.ts';
 import { openMessages } from './tui/messages.ts';
 import { openSystemMap } from './tui/map.ts';
+import { openProfileMenu } from './tui/profile.ts';
 import type { MenuAction, MenuItem, MenuView } from './tui/menu.ts';
 
 export default function manifold(pi: ExtensionAPI,
@@ -252,7 +253,7 @@ export default function manifold(pi: ExtensionAPI,
       items.push({ action: 'rebind', label: 'Rebind policy', hint: 'adopt the active profile at a reconciled boundary' });
       items.push({ action: 'release', label: 'Release agent', hint: 'clear a crashed attempt' });
     }
-    items.push({ action: 'profile', label: 'Profiles', hint: PROFILE_HELP });
+    items.push({ action: 'profile', label: 'Profiles', hint: 'status, switch, add, clone, update, remove, recover, gc' });
     if (binding && store?.policy.issue?.active)
       items.push({ action: 'report', label: 'Report an issue', hint: 'file a structured report about Manifold' });
     items.push({ action: 'quit', label: 'Quit', hint: 'close the Manifold screen' });
@@ -353,7 +354,7 @@ export default function manifold(pi: ExtensionAPI,
       case 'doctor': return doctorVerb(rest.trim() || rootOf(ctx), ctx);
       case 'pause': return pauseVerb(ctx);
       case 'resume': return resumeVerb(ctx);
-      case 'profile': return profileVerb(rest, ctx);
+      case 'profile': await profileVerb(rest, ctx); return;
       default:
         throw new ManifoldError('INVALID_REQUEST', 'Unknown /manifold verb "' + verb +
           '". Verbs: activate, init, release, rebind, reconcile, inspect, doctor, pause, resume, profile.');
@@ -414,11 +415,7 @@ export default function manifold(pi: ExtensionAPI,
         await releaseVerb(agent, ctx);
         return;
       }
-      case 'profile': {
-        const text = await ctx.ui.input('Profile command', 'list');
-        if (text?.trim()) await profileVerb(text.trim(), ctx);
-        return;
-      }
+      case 'profile': return openProfileMenu(ctx, profileVerb);
       case 'report': {
         requireThat(store && binding, 'INACTIVE', 'Activate before reporting an issue.');
         const issue = store.policy.issue;
