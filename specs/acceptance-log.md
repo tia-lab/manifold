@@ -374,3 +374,21 @@ and historical probes.
   is guarded by `claimed_at` plus pane/state checks. A final re-review returned
   APPROVE after the multi-row claim fix; its only remaining item was a stale
   launch-state diagram, now corrected.
+
+- 2026-10-29 MAN-3 idle wake retry (implemented, deterministic): `Attention.send`
+  previously advanced `announced` and cleared the reminder gate; only an
+  `agent_settled` event re-enabled reminders. If the idle custom notice did not
+  start a turn, no settle event ever arrived and the pump's repeated `observe`
+  calls never retried — the pending count stayed visible indefinitely. The
+  reminder gate is now based on `reminderAt` and backoff alone, so an idle pending
+  notice is retried by the one-second pump even without `agent_settled`; newer
+  mail still immediately resets the backoff, and a transient zero revision cannot
+  replay old mail. Evidence: `tests/sessions.test.ts` 6/6 including the new
+  no-settle retry case; `node --test tests/sessions.test.ts
+  tests/attention-keypress.test.ts tests/attention-recovery.test.ts
+  tests/assignment-attention.test.ts` passed 19/19; full `npm test` passed 483
+  with 1 opt-in NATS skip and 0 failures (484 total); `npm run check` passed.
+  Limits: no live idle-Pi repro was run; explicit `attention.wake` and a
+  no-turn stall escalation remain unimplemented. If Pi reports `isIdle=false`
+  forever or silently loses every custom wake, retries alone will not force a
+  turn.

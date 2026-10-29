@@ -34,7 +34,6 @@ export class Attention {
   private lastError: string | null = null;
   private reminderAttempt = 0;
   private reminderAt = 0;
-  private canRemind = false;
   private cancelPendingRetry?: () => void;
   private stopped = false;
   constructor(host: AttentionHost, options: AttentionOptions = {}) {
@@ -56,18 +55,23 @@ export class Attention {
   }
   observe(revision: number): void {
     if (this.stopped) return;
-    if (revision !== this.pending) { this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false; }
+    if (revision !== this.pending) {
+      this.reminderAttempt = 0;
+      // Only a genuinely newer mail revision starts a new immediate notice. A
+      // transient drain back to zero must not re-open old unread mail.
+      if (revision > this.announced) this.reminderAt = 0;
+    }
     this.pending = revision; this.flush();
   }
   /** Called by agent_settled; the pump's periodic observe covers a missed settle. */
-  settle(): void { this.canRemind = true; this.flush(); }
+  settle(): void { this.flush(); }
   flush(): void {
     if (this.stopped) return;
     if (this.pausedByOperator) {
       this.cancelRetry(); this.host.status(this.state); return;
     }
     if (this.pending <= 0) {
-      this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false;
+      this.reminderAttempt = 0;
       this.clearFailure(); this.host.status(this.state); return;
     }
     if (this.pending > this.announced) {
@@ -82,11 +86,13 @@ export class Attention {
     // every second, so this also recovers a missed settle event.
     if (!this.host.isIdle()) { this.host.status(this.state); return; }
     if (this.host.hasUnread && !this.host.hasUnread()) {
-      this.pending = 0; this.announced = 0; this.canRemind = false; this.reminderAttempt = 0; this.reminderAt = 0;
+      this.pending = 0; this.announced = 0; this.reminderAttempt = 0; this.reminderAt = 0;
       this.clearFailure(); this.host.status(this.state); return;
     }
     const now = this.clock();
-    if (!this.canRemind || now < this.reminderAt) { this.host.status(this.state); return; }
+    // The pump calls observe every second. If the first notice did not start a
+    // turn, no agent_settled will ever arrive; still retry after the backoff.
+    if (now < this.reminderAt) { this.host.status(this.state); return; }
     this.remind(now);
   }
   private send(now: number): void {
@@ -96,7 +102,6 @@ export class Attention {
       this.host.notice(this.pending);
       this.reminderAttempt = 0;
       this.reminderAt = now + this.reminderBaseMs;
-      this.canRemind = false;
       this.clearFailure();
     } catch (error) { this.announced = previous; this.fail(error, now); }
     this.host.status(this.state);
@@ -117,7 +122,7 @@ export class Attention {
   resume(): void {
     if (this.stopped) return;
     this.pausedByOperator = false; this.announced = 0;
-    this.reminderAttempt = 0; this.reminderAt = 0; this.canRemind = false;
+    this.reminderAttempt = 0; this.reminderAt = 0;
     this.clearFailure(); this.flush();
   }
   // Cancellation is not an attention decision: it never advances `announced`, so an
