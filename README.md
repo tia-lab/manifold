@@ -170,7 +170,8 @@ Organization operations are `org.status`, `org.teams.config`, `org.teams`,
   and its dependencies freeze, `waiting` is true, `nextAction` is `wait`, and
   `report` is refused until the dependency-ready notice.
 - Topologies (`sequential`, `mesh`, `hub`, `relay`) gate who may report or
-  finalize; mesh and hub require an explicit converger role.
+  finalize; mesh and hub require an explicit converger role. A hub converger must
+  have `mayAssign`, and only that converger may assign work to the hub team.
 - Project roles (`lead`, `pm`, `architect`, ...) are project-defined labels.
   Manifold enforces the declared permissions and the one human-facing channel, not
   a universal software-team lifecycle. A project may use PM-style coordinators,

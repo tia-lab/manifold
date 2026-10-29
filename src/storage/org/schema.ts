@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Database } from '../database.ts'
-import { HUMAN_ROLE_COLUMN, ORG_SCHEMA, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
+import { ATTEMPT_GENERATION_COLUMN, ATTEMPT_PID_COLUMN, ATTEMPT_PID_STARTED_COLUMN, HUMAN_ROLE_COLUMN, ORG_SCHEMA, POLICY_GENERATION_COLUMN, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
 import { reconcileBoundary } from '../../coordination.ts'
 import { ManifoldError, requireThat, safeError } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
@@ -59,6 +59,20 @@ function addV3Columns(database: DatabaseSync): void {
   ensureColumn(database, 'provisioned_panes', 'release_attempt', 'ALTER TABLE provisioned_panes ADD COLUMN release_attempt TEXT')
   ensureColumn(database, 'policy_rebinds', 'from_limits', "ALTER TABLE policy_rebinds ADD COLUMN from_limits TEXT NOT NULL DEFAULT ''")
   ensureColumn(database, 'policy_rebinds', 'to_limits', "ALTER TABLE policy_rebinds ADD COLUMN to_limits TEXT NOT NULL DEFAULT ''")}
+// v5: every binding pins the policy generation it started under. A rebind advances
+// metadata; idle old-generation sessions stay live but lose authority mutations.
+function addV5Columns(database: DatabaseSync): void {
+  ensureColumn(database, 'metadata', 'policy_generation', POLICY_GENERATION_COLUMN)
+  ensureColumn(database, 'attempts', 'policy_generation', ATTEMPT_GENERATION_COLUMN)
+  ensureColumn(database, 'policy_rebinds', 'from_generation', 'ALTER TABLE policy_rebinds ADD COLUMN from_generation INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(database, 'policy_rebinds', 'to_generation', 'ALTER TABLE policy_rebinds ADD COLUMN to_generation INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(database, 'launches', 'failure_source', "ALTER TABLE launches ADD COLUMN failure_source TEXT")
+  ensureColumn(database, 'launches', 'claimed_at', "ALTER TABLE launches ADD COLUMN claimed_at INTEGER")}
+// v6: process identity lets a reload adopt its own attempt and lets a dead
+// caller's attempt be reaped without an operator guessing.
+function addV6Columns(database: DatabaseSync): void {
+  ensureColumn(database, 'attempts', 'pid', ATTEMPT_PID_COLUMN)
+  ensureColumn(database, 'attempts', 'pid_started_at', ATTEMPT_PID_STARTED_COLUMN)}
 // The creator must be evidence, never a guess: backfill from the immutable create event and
 // refuse the whole migration when a team has no attributable actor.
 function backfillCreator(database: DatabaseSync): void {
@@ -101,14 +115,15 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     const row = database.prepare('SELECT * FROM metadata WHERE singleton=1')
       .get() as | { version?: number; project?: string; root?: string; policy?: string } | undefined
     if (!row || row.version === SCHEMA_VERSION) return
-    requireThat(row.version === 1 || row.version === 2 || row.version === 3, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
+    requireThat(row.version === 1 || row.version === 2 || row.version === 3 || row.version === 4 || row.version === 5,
+      'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
         String(row.version) + ' versus running ' + SCHEMA_VERSION + '); do not reset history.')
     requireThat(row.project === project && row.root === root, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored project/root ' +
         String(row.project) + ' ' + String(row.root) + ' versus running ' + project + ' ' + root + '); do not reset history.')
     database.exec('BEGIN IMMEDIATE')
     const count = (sql: string) => Number((database!.prepare(sql).get() as { n: number }).n)
     requireThat(count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL') === 0, 'STALE_ATTEMPT',
-      'Schema v3 upgrade requires zero live attempts.')
+      'Schema upgrade requires zero live attempts.')
     // A schema upgrade may legitimately coincide with a policy change (limits moved
     // into config.json). That is only safe at the full release boundary; the caller
     // must rebind immediately afterwards. Work in flight still refuses the upgrade.
@@ -123,6 +138,8 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     // Columns must exist before ORG_SCHEMA runs: its `teams_created_by` index targets one.
     addTeamsBlueprintColumn(database)
     addV3Columns(database)
+    addV5Columns(database)
+    addV6Columns(database)
     database.exec(ORG_SCHEMA)
     database.exec(ROOM_SCHEMA)
     backfillCreator(database)
@@ -142,6 +159,8 @@ export function prepareOrgSchema(root: string, project: string, policy: string, 
 export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string): void {
   addTeamsBlueprintColumn(database)
   addHumanRoleColumn(database)
+  addV5Columns(database.db)
+  addV6Columns(database.db)
   rebuildRetentionTriggers(database.db)
   // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
   // durable release intent available to every open, not only to the migration path.

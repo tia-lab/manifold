@@ -124,8 +124,8 @@ the original result; changed input rejects. Reads never acknowledge or mutate.
 - mesh: each round of team messages increments `rounds`; beyond `rounds` cap the
   phase closes only via the `convergerRole` decision record; non-converger closure
   is DENIED.
-- hub: workers may send only to the hub (already enforced by routing); hub
-  aggregation ops are exclusive to the hub role.
+- hub: workers may send only to the hub; hub aggregation ops are exclusive to
+  the hub role; its converger must have mayAssign and only it may assign to the team.
 - relay: successor sends must carry the predecessor correlation (as in the
   benchmark chains); broken chains reject at the phase op.
 - mixed: `phases` overrides apply per assignment phase; the guard always uses the
@@ -420,8 +420,8 @@ directory. Profile arguments follow those flags and can never override them (D8.
 `pi`; it is not forwarded as a separate process argument because Herdr resolves
 the binary from `kind`. `cwd` is checked against `herdr pane get` before start.
 Credential-bearing URLs, tokens, secrets, passwords, API keys, credential files
-and environment assignments are rejected. The default launcher is synchronous
-and bounded by `timeoutMs + 5s`; it never retries a launch.
+and environment assignments are rejected. The default launcher detaches Herdr
+and is observed by the launch pump; see [launch-liveness.md](launch-liveness.md). It never retries a launch.
 
 ### Creation intent and launch state machines
 
@@ -431,13 +431,13 @@ creation_intents.state:
 
 launches.state:
   requested -> launching -> launched
-                       \-> uncertain   (timeout/signal/unparseable/missing identity)
-                       \-> failed      (definite pre-effect failure)
+      \-> failed     (inferred before spawn; definite after spawn/provisioning/operator)
+  launching -> uncertain -> failed (inferred; exact success reconcile may repair)
 ```
 
 A launch row additionally records the intent, team, agent, purpose
 (`create`/`scale`), profile, deterministic Herdr name, pane, timestamps, observed
-name/pane and detail. Launch content is append-only; rows are never deleted.
+name/pane, detail and `failure_source`. Launch content is append-only; never deleted.
 A `team.propose` intent starts `proposed`; a `team.create`/`team.scale` launch
 starts at `launch_requested` because the team/member already exists. Both converge
 on `reconciled` through the same launch rows.
@@ -449,9 +449,9 @@ on `reconciled` through the same launch rows.
   is called.
 - A `team.launch` or `team.create`/`scale` operation durably inserts
   `requested` rows before any external effect. Execution marks one row
-  `launching`, calls the injected launcher, then settles it as `launched`,
-  `uncertain` or `failed`. A crash after `launching` is therefore uncertain, not
-  a licence to retry.
+  `launching`; an injected launcher may settle it immediately, while the real
+  detached launcher leaves it for the pump's exact name/pane observation. A
+  crash after `launching` is recovered, not a licence to retry.
 - `uncertain` or `launching` rows block any new launch for that intent with
   `CONFLICT`. The owner must reconcile the original intent first. A definite
   `failed` launch ends the intent as failed and is not retried under the same

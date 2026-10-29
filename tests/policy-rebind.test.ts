@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { rebindPolicyTo } from '../src/storage/database.ts';
+import { planPolicyRebind, rebindPolicyTo } from '../src/storage/database.ts';
 import { loadActiveConfiguration } from '../src/loader/index.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -15,9 +15,9 @@ function mutate(root: string, sql: string, ...args: Array<string | number>): voi
   const database = new DatabaseSync(statePath(root));
   try { database.prepare(sql).run(...args); } finally { database.close(); }
 }
-function rows(root: string, sql: string): Array<Record<string, unknown>> {
+function rows(root: string, sql: string, ...args: Array<string | number>): Array<Record<string, unknown>> {
   const database = new DatabaseSync(statePath(root), { readOnly: true });
-  try { return database.prepare(sql).all() as Array<Record<string, unknown>>; } finally { database.close(); }
+  try { return database.prepare(sql).all(...args) as Array<Record<string, unknown>>; } finally { database.close(); }
 }
 const policyOf = (root: string) => String(rows(root, 'SELECT policy FROM metadata WHERE singleton=1')[0].policy);
 const rebind = (root: string, reason: string) => rebindPolicyTo(root, loadActiveConfiguration(root), reason);
@@ -137,14 +137,46 @@ test('rebind loads and applies an inline config.json target', t => {
   assert.equal(auditRows(f.root).length, 1);
 });
 
-test('rebind refuses a live attempt without touching metadata', t => {
+test('rebind with an idle live attempt advances generation and keeps messaging alive', t => {
   const f = fixture(t), store = f.open(), live = store.bind('human', 'live');
   const old = policyOf(f.root);
   addAgent(f);
-  assert.throws(() => rebind(f.root, 'must refuse'), { code: 'STALE_ATTEMPT' });
+  const target = loadActiveConfiguration(f.root);
+  const plan = planPolicyRebind(f.root, target);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.blockers.length, 0);
+  assert.equal(plan.liveAttempts, 1);
+  assert.equal(plan.fromGeneration, 1);
+  assert.equal(plan.toGeneration, 2);
+  const invalidPlan = planPolicyRebind(f.root, { ...target, policyDigest: '0'.repeat(64) });
+  assert.equal(invalidPlan.ok, false);
+  assert.equal(invalidPlan.blockers[0].code, 'INVALID_REQUEST');
+  // Planning is read-only: metadata and audit are unchanged.
   assert.equal(policyOf(f.root), old);
   assert.equal(auditRows(f.root).length, 0);
+
+  const result = rebind(f.root, 'idle live generation');
+  assert.equal(result.changed, true);
+  assert.equal(Number(rows(f.root, 'SELECT policy_generation FROM metadata WHERE singleton=1')[0].policy_generation), 2);
+  assert.equal(Number(rows(f.root, 'SELECT policy_generation FROM attempts WHERE ended_at IS NULL')[0].policy_generation), 1);
+  const audit = auditRows(f.root).at(-1)!;
+  assert.equal(Number(audit.from_generation), 1);
+  assert.equal(Number(audit.to_generation), 2);
+  assert.equal(Number(audit.live_attempts), 1);
+  // The old session keeps the pinned generation for messaging and reads.
+  const sent = store.execute(live, { op: 'send', requestId: 'after-rebind', to: 'worker', conversationId: 'c', body: 'alive' });
+  assert.equal((sent as { ok: boolean }).ok, true);
+  assert.equal((store.execute(live, { op: 'status' }) as { ok: boolean }).ok, true);
+  // Authority mutation is revoked until the session restarts.
+  assert.throws(() => store.execute(live, {
+    op: 'task.create', requestId: 'stale-authority', feature: 'f', kind: 'implement', body: 'work',
+  }), { code: 'STALE_POLICY' });
   store.release(live); store.close();
+
+  // A new binding starts on the new generation.
+  const reopened = f.open(), fresh = reopened.bind('human', 'fresh');
+  assert.equal(Number(rows(f.root, 'SELECT policy_generation FROM attempts WHERE id=?', fresh.attemptId)[0].policy_generation), 2);
+  reopened.release(fresh); reopened.close();
 });
 
 test('rebind refuses an active assignment', t => {
@@ -164,6 +196,10 @@ test('rebind refuses an active assignment', t => {
   endAttempt(store, 'lead1');
   store.release(owner); store.close();
   addAgent(f);
+  const plan = planPolicyRebind(f.root, loadActiveConfiguration(f.root));
+  assert.equal(plan.ok, false);
+  assert.equal(plan.activeAssignments, 1);
+  assert.equal(plan.blockers[0].code, 'CONFLICT');
   assert.throws(() => rebind(f.root, 'must refuse'), { code: 'CONFLICT' });
   assert.equal(policyOf(f.root), old);
 });

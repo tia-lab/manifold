@@ -65,6 +65,9 @@ project scope requires `readProjectAssignments` and otherwise returns DENIED.
 `complete {requestId,assignment,evidence}`; `fail {requestId,assignment,reason,outcome?}`.
 Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,room?}`;
 `team.scale {requestId,team,add?{agent,role,profile?},remove?,reason,launch?}`;
+`launch:true` returns rows as `launching`; read `org.launches` or wait for the pump.
+Do not assume `launched` in the first response. Use `team.reconcile` for an
+`uncertain` row only after observing the exact name and pane.
 `team.room {requestId,team,enabled,reason}`; `room.grant {requestId,room,agent,reason}`; `room.revoke {requestId,room,agent,reason}`;
 `room.request {requestId,room,reason}` asks the principal, without granting access.
 `team.launch {requestId,intent}`;

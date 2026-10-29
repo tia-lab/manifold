@@ -280,3 +280,115 @@ and historical probes.
   `createProfileCommand` path, so trust, live-binding, journal, lock and rebind
   guards remain authoritative. Tests cover status, switch confirmation and Back.
   Full suite/check passed.
+
+- 2026-10-28 MAN-1 hub liveness (implemented, deterministic): hub templates now
+  require the converger role to have `mayAssign`; assignment to a hub team is
+  refused unless the actor holds the converger role, so an assigner can never
+  create work it cannot finalize. The guard applies to stored/phase hub topologies;
+  existing PM and hub fixtures were updated to conform. Regression tests cover
+  invalid converger permission, non-converger assignment refusal, and valid
+  converger assignment/finalization. Full suite/check passed.
+
+- 2026-10-29 policy generations and rebind preflight (implemented, deterministic):
+  schema v5 adds `metadata.policy_generation`, `attempts.policy_generation` and
+  `policy_rebinds.from_generation/to_generation` through the additive v1-v4
+  migration path. A rebind may now proceed with idle live attempts when there are
+  no active assignments, unreleased claims, pending/uncertain launches or waiting
+  expectations, and every live bound agent remains declared. Old-generation
+  sessions keep reads, messages, ACKs and room transport; authority mutations
+  fail `STALE_POLICY` until restart. Added a read-only `planPolicyRebind` preflight
+  and `/manifold rebind {"reason":"...","plan":true}`; normal rebind runs the
+  same preflight and refuses named blockers before writing. Evidence:
+  `node --test tests/policy-rebind.test.ts tests/rebind-blueprint.test.ts
+  tests/team-migration-v3.test.ts` passed 30/30; `node --test
+  tests/dependency-failure.test.ts tests/profile-commands.test.ts
+  tests/experiment-prepare.test.ts` passed 13/13; full `npm test` passed 467 with
+  1 opt-in NATS skip and 0 failures; `npm run check` passed strict TypeScript and
+  the 700-line gate. Coverage includes idle-generation rebind, old-session
+  messaging plus authority denial, new-binding generation, audit generations,
+  active-assignment plan blockers, removed-live-agent rollback, v2->v5 migration
+  columns and the bounded query count. Limitation: no live Pi/Herdr rebind probe
+  was run; active-work rebind still requires the zero-work boundary, and immutable
+  policy snapshots plus sharding remain out of scope for large live fleets.
+
+- 2026-10-29 live generation rebind (executed, passed, bounded): one real Pi
+  session was started under Herdr in disposable
+  `/tmp/manifold-live/14-rebind-generation` (pane `w9:pHP`, agent `lead`, attempt
+  `1319ac39-5d5e-4dcb-9e93-75b80b07919f`). The session exposed Manifold through
+  Fabric and used `extensions.manifold` inside `fabric_exec`; there was no native
+  `manifold` tool channel in that session. The preflight reported generation 1 ->
+  2, `liveAttempts=1`, all capacity counts zero and no blockers. Rebind succeeded
+  with `changed=true`. The old session then returned successful `status` and
+  `send` (`messageId 26f253b0-f28e-4f30-a5b3-e9085d9c8910`), while `task.create`
+  returned `STALE_POLICY`: "This session is pinned to policy generation 1 but
+  generation 2 is active; restart the session to receive its authority." After
+  closing the pane, the database showed schema v5, metadata generation 2, one
+  attempt with generation 1, one durable message, no tasks and one audit row with
+  `from_generation=1`, `to_generation=2`, `live_attempts=1`. The pane was closed;
+  the real Manifold project was not modified. Limits: one idle agent, no active
+  assignment, no Manifold-managed launch, no native-tool channel, and no v3->v5
+  migration of the real project.
+
+- 2026-10-29 MAN-2 launch liveness (implemented, deterministic): schema v6 adds
+  nullable `attempts.pid` and `attempts.pid_started_at`. The real Herdr launcher
+  now starts a detached, unreferenced child and returns `launching`; the launch
+  pump observes the exact name+pane, settles `launched`, or moves a missing launch
+  to `uncertain` and then `failed` after grace. A reload with the same Pi session
+  adopts its attempt; a new session reaps only a definitively dead recorded
+  process with a `startup-reaper` audit row; a different live process still gets
+  `CONFLICT`. Manual `team.reconcile` remains the exact-identity fallback.
+  Evidence: `node --test tests/launch-environment.test.ts
+  tests/attempt-recovery.test.ts tests/launch-pump.test.ts` passed 15/15; full
+  `npm test` passed 475 with 1 opt-in NATS skip and 0 failures; `npm run check`
+  passed strict TypeScript and the 700-line gate. A bounded runtime probe with a
+  deliberately slow fake Herdr returned `launching` in 10 ms; the detached child
+  finished after the caller exited. A real Herdr probe on a disposable `/tmp`
+  project then returned from `team.compose launch:true` in 81 ms with state
+  `launching`; the launch pump observed pane `w9:pHQ` and settled `launched`.
+  A second real probe exited the caller immediately after compose; the detached
+  worker started and its own launch pump settled the row `launched` (pane
+  `w9:pHR`), while a new Store process reaped the dead caller's attempt with a
+  `startup-reaper` audit. The disposable tabs were closed and no real project was
+  modified. Limits: the live caller was a Node Store process, not Fabric; one
+  worker, no active assignment and no Manifold-managed team launch.
+
+- 2026-10-29 MAN-2 independent review fixes (implemented, deterministic): an
+  independent reviewer returned REJECT on two executed blocking defects. D1: the
+  launch pump could overwrite a completed manual reconcile because `settle` was
+  unconditional; it is now a compare-and-set on the observed state, and intent
+  finalization runs only for a winning update. D2: same-session adoption kept the
+  dead pid; adoption now refreshes `pid`/`pid_started_at` and refuses another live
+  process holding that session. High-priority findings were also closed: inferred
+  pump failures can be corrected by an exact success reconcile while definite
+  failures cannot; `requested` rows left by a killed caller age to `failed`;
+  `manifold release` now has a raw pre-migration path that ends a stranded attempt
+  with the same audit; release replay ignores reaper rows; `launching` does not
+  populate observed name/pane; repeated pump diagnostics are deduplicated. Docs
+  now state that pane provisioning still performs bounded synchronous Herdr reads.
+  Evidence: focused recovery tests 19/19; full `npm test` passed 482 with 1
+  opt-in NATS skip and 0 failures (483 total); `npm run check` passed. Limits:
+  no second live Fabric-deadline probe was run; short synchronous pane reads and
+  persistent Herdr observation failures remain bounded-but-blocking. The second
+  independent review then returned APPROVE WITH RISKS; its inferred-vs-definite
+  finding is addressed by stored `failure_source`, and requested-row provisioning
+  is guarded by `claimed_at` plus pane/state checks. A final re-review returned
+  APPROVE after the multi-row claim fix; its only remaining item was a stale
+  launch-state diagram, now corrected.
+
+- 2026-10-29 MAN-3 idle wake retry (implemented, deterministic): `Attention.send`
+  previously advanced `announced` and cleared the reminder gate; only an
+  `agent_settled` event re-enabled reminders. If the idle custom notice did not
+  start a turn, no settle event ever arrived and the pump's repeated `observe`
+  calls never retried — the pending count stayed visible indefinitely. The
+  reminder gate is now based on `reminderAt` and backoff alone, so an idle pending
+  notice is retried by the one-second pump even without `agent_settled`; newer
+  mail still immediately resets the backoff, and a transient zero revision cannot
+  replay old mail. Evidence: `tests/sessions.test.ts` 6/6 including the new
+  no-settle retry case; `node --test tests/sessions.test.ts
+  tests/attention-keypress.test.ts tests/attention-recovery.test.ts
+  tests/assignment-attention.test.ts` passed 19/19; full `npm test` passed 483
+  with 1 opt-in NATS skip and 0 failures (484 total); `npm run check` passed.
+  Limits: no live idle-Pi repro was run; explicit `attention.wake` and a
+  no-turn stall escalation remain unimplemented. If Pi reports `isIdle=false`
+  forever or silently loses every custom wake, retries alone will not force a
+  turn.

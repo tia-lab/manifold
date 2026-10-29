@@ -45,6 +45,6 @@ test('experiment prepare emits a loadable inline project and initializes an isol
   const store = new Store(fixtureRoot);
   try {
     assert.equal(store.policy.projectId, result.projectId);
-    assert.equal(Number(store.database.get('SELECT version FROM metadata WHERE singleton=1')!.version), 4);
+    assert.equal(Number(store.database.get('SELECT version FROM metadata WHERE singleton=1')!.version), 6);
   } finally { store.close(); }
 });

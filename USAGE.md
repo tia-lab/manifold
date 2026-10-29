@@ -421,9 +421,10 @@ It writes a minimal, schema-validated `.pi/manifold/config.json` (same shape as
 | `/manifold profile remove NAME`                          | Remove an inactive profile; a clone is archived first. Refused for a selected composed profile. |
 | `/manifold profile recover`                              | Converge an interrupted catalog operation from the journal.                               |
 | `/manifold profile gc`                                   | Remove unreferenced cache material under the operator lock.                               |
-| `/manifold rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. |
+| `/manifold rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. Shows a read-only preflight and refuses named blockers before writing. |
+| `/manifold rebind {"reason":"...","plan":true}`         | Read-only rebind preflight: show blockers, live attempts, generation and target digests without changing metadata. |
 | `/manifold pause`, `/manifold resume`                    | Pause/resume attention only; they do not reload configuration.                            |
-| `/manifold release AGENT [reason]`                       | End one crashed agent's live attempt, audited.                                            |
+| `/manifold release AGENT [reason]`                       | End one crashed agent's live attempt, audited; also works before activation or schema migration. |
 | `/manifold reconcile {...}`                              | Map an observed Herdr launch identity to its recorded intent.                             |
 
 `/manifold profile migrate` no longer exists. A pre-existing journal whose
@@ -574,6 +575,15 @@ rebind boundary.
   role is used; if the slot has none, the request is refused with the field named.
 - `team.launch` `{requestId, intent}`.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
+
+`launch:true` is **asynchronous**. The tool call returns the team and launch rows in
+`launching`; it does not wait for agent startup. Short pane-provisioning reads remain
+bounded synchronous. The launch pump observes the exact name and
+pane and settles `launched`; after `profile.timeoutMs + 5s` without observation it
+settles `uncertain`, then `failed` after another grace period. Use `org.launches` to
+watch the transition. `team.reconcile` remains the manual exact-identity path. A
+same-session extension reload adopts its existing attempt; a definitively dead
+process is reaped with an audit row, while another live process gets `CONFLICT`.
 - `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
 - `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it; the grantee receives one durable control notice.
 - `room.request` `{requestId, room, reason}` — a non-member asks the team principal for read access; both requester and principal receive control messages. It does not grant access.
@@ -586,24 +596,32 @@ and their exact recovery are in `skills/manifold/SKILL.md`.
 
 Change `config.json` or an active clone only when no work is in flight:
 
-- no live attempts;
 - no active assignments or unreleased claims;
 - no requested, launching or uncertain launches;
 - no waiting expectations;
-- every active team member and every peer party with unprocessed mail still
-  resolves to a role in the new policy (reserved `control` assignment notices are
-  not peer parties and never block a rebind).
+- every live bound agent, active team member and peer party with unprocessed
+  mail still resolves to a role in the new policy (reserved `control` assignment
+  notices are not peer parties and never block a rebind).
+
+Idle live attempts are allowed. Each attempt is pinned to the policy generation
+it started under. A rebind advances the project generation for new sessions;
+old sessions keep read, message and ACK access but authority mutations fail with
+`STALE_POLICY` until they restart. Active work still blocks the boundary because
+its claims and permissions cannot safely change mid-flight.
 
 Then:
 
-1. Edit `config.json` (or the active clone file).
-2. Run `/manifold rebind {"reason":"describe the change"}` at that boundary.
-3. Start a new session or explicitly re-activate; existing sessions do not
-   silently reload policy.
+1. Optionally run `/manifold rebind {"reason":"describe the change","plan":true}`
+   to see capacity blockers and target compatibility without writing.
+2. Edit `config.json` (or the active clone file).
+3. Run `/manifold rebind {"reason":"describe the change"}` at that boundary.
+4. Start a new session, or explicitly re-activate an old one, to receive the
+   new generation and its authority.
 
 `/manifold rebind` is idempotent when already current and writes no audit row
-for a no-op. It refuses live work with `STALE_ATTEMPT` or `CONFLICT` and writes
-nothing. It also refuses a changed `projectId`, a different canonical root, and
+for a no-op. It refuses active assignments, claims, pending launches and waiting
+expectations with `CONFLICT` and writes nothing. It also refuses a changed
+`projectId`, a different canonical root, removal of a live bound agent, or
 references that would strand active members, task kinds, templates, retire
 permission or launch profiles.
 
@@ -622,8 +640,8 @@ force a change.
 | `STORAGE_UNAVAILABLE` on a selected composition input or journal                                            | A selected lock/cache/clone is missing or mismatched, or a journal is pending. Repair the named input or run `/manifold profile recover`; do not delete history. |
 | `STORAGE_UNAVAILABLE` naming `/manifold profile update NAME`                                                | A `use` profile's lock/cache is missing or mismatched; run the named update.                                                  |
 | `STORAGE_UNAVAILABLE` naming `/manifold profile recover`                                                    | An interrupted catalog operation or malformed lock/journal; run recover. Preserve files and history.                          |
-| `STALE_POLICY`                                                                                              | The active configuration changed under a running session. Finish live work, run `/manifold rebind`, then restart/re-activate. |
-| `STALE_ATTEMPT` / `CONFLICT` from rebind                                                                    | Live work or a reference boundary blocks the change. Complete or stop that work; do not delete the database.                  |
+| `STALE_POLICY`                                                                                              | The active configuration changed under a running session, or this session is pinned to an older policy generation. Run `/manifold rebind` if needed, then restart/re-activate; old sessions keep reads/messages/ACKs but cannot change authority. |
+| `CONFLICT` from rebind                                                                                       | Active assignments, claims, pending launches, waiting expectations, a removed live agent or another reference boundary blocks the change. Complete that work; do not delete the database. |
 | `INVALID_REQUEST` on `add/update/use/switch/clone/remove`                                                   | The project uses inline configuration. Use `config.json` directly, or move to the catalog form first.                        |
 | `DENIED`                                                                                                    | The project is not trusted, or a path is a symlink/non-regular file outside the safe root.                                    |
 

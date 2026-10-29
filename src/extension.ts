@@ -13,7 +13,8 @@ import { Store } from './storage/store.ts';
 import { createProfileCommand } from './loader/commands/index.ts';
 import { loadActiveConfiguration } from './loader/index.ts';
 import { withOperatorLock } from './loader/lock.ts';
-import { rebindPolicyTo } from './storage/database.ts';
+import { planPolicyRebind, rebindPolicyTo } from './storage/database.ts';
+import { releaseAttemptAtRoot } from './storage/releases.ts';
 import { NotificationPump, openTransport } from './transport.ts';
 import { doctorReport } from './doctor.ts';
 import { helpFor } from './types/help.ts';
@@ -22,6 +23,7 @@ import { ISSUE_CATEGORIES } from './types/issue.ts';
 import { initProject } from './init.ts';
 import { Attention } from './sessions.ts';
 import { WatchdogPump, watchdogContent } from './watchdog.ts';
+import { LaunchPump } from './launch-pump.ts';
 import type { Expectation } from './types/org.ts';
 import { ManifoldError, requireThat, safeError } from './errors.ts';
 import { footerStatus, inspect } from './inspector.ts';
@@ -34,7 +36,8 @@ import type { MenuAction, MenuItem, MenuView } from './tui/menu.ts';
 export default function manifold(pi: ExtensionAPI,
   overrides: { connect?: typeof openTransport } = {}): void {
   let store: Store | undefined, binding: Binding | undefined, pump: NotificationPump | undefined;
-  let attention: Attention | undefined, watchdog: WatchdogPump | undefined, unsubscribeInput: (() => void) | undefined;
+  let attention: Attention | undefined, watchdog: WatchdogPump | undefined, launchPump: LaunchPump | undefined;
+  let unsubscribeInput: (() => void) | undefined;
   let activationError: ManifoldError | undefined;
   let activation: { agent: string; root: string | undefined; servers: string | undefined } | undefined;
   let ui: ExtensionContext['ui'] | undefined, lastFooter: string | undefined, inspecting = false;
@@ -55,6 +58,7 @@ export default function manifold(pi: ExtensionAPI,
   };
   const stop = async () => {
     inspectorAbort?.abort();
+    launchPump?.stop(); launchPump = undefined;
     watchdog?.stop(); watchdog = undefined;
     attention?.stop(); attention = undefined;
     unsubscribeInput?.(); unsubscribeInput = undefined;
@@ -189,7 +193,9 @@ export default function manifold(pi: ExtensionAPI,
       await pump.connectOnce(2000);
       watchdog = new WatchdogPump({ watch: now => activeStore.watchdog(activeBinding, now) }, watchdogNotice,
         { isIdle: () => ctx.isIdle() && !inspecting, onStateChange: refreshStatus });
-      refreshStatus(); pump.start(); watchdog.start();
+      launchPump = new LaunchPump({ observe: now => activeStore.observeLaunches(now) },
+        { onStateChange: refreshStatus });
+      refreshStatus(); pump.start(); watchdog.start(); launchPump.start();
     } catch (error) { activationError = safeError(error); await stop(); ui = ctx.ui; refreshStatus(); }
   };
   // One bounded retry of the last explicit activation after a cached failure (BUG-1 FIX-1).
@@ -277,10 +283,16 @@ export default function manifold(pi: ExtensionAPI,
   const releaseVerb = async (args: string, ctx: ExtensionContext) => {
     const [agentId, ...rest] = args.trim().split(/\s+/).filter(Boolean);
     const request = ReleaseRequestSchema.parse({ agentId, reason: rest.join(' ') || undefined });
-    requireThat(store, 'INACTIVE', 'Manifold is inactive; activate a trusted identity first.');
-    requireThat(!binding || binding.agentId !== request.agentId, 'DENIED',
-      'Refusing to release the currently bound agent; shut down that session instead.');
-    const released = store.releaseAgent(request);
+    requireThat(ctx.isProjectTrusted(), 'DENIED', 'Project trust is required before releasing an attempt.');
+    let released;
+    if (store) {
+      requireThat(!binding || binding.agentId !== request.agentId, 'DENIED',
+        'Refusing to release the currently bound agent; shut down that session instead.');
+      released = store.releaseAgent(request);
+    } else {
+      const root = rootOf(ctx);
+      released = await withOperatorLock(root, 'manifold-release', () => releaseAttemptAtRoot(root, request));
+    }
     refreshStatus();
     ctx.ui.notify('Released ' + released.agent + ' attempt ' + released.attempt +
       (released.replay ? ' (already released).' : '.'), 'info');
@@ -294,12 +306,27 @@ export default function manifold(pi: ExtensionAPI,
       'Rebind requires a JSON object.');
     const raw = input as Record<string, unknown>;
     const selectedRoot = raw.root === undefined ? rootOf(ctx) : raw.root;
+    const planOnly = raw.plan === true;
     const request = PolicyRebindRequestSchema.parse({ root: selectedRoot, reason: raw.reason });
     const root = projectRoot(request.root);
     const result = await withOperatorLock(root, 'manifold-rebind', () => {
       const target = loadActiveConfiguration(root);
+      const plan = planPolicyRebind(root, target);
+      if (planOnly) {
+        ctx.ui.notify(JSON.stringify(plan, null, 2), 'info');
+        return undefined;
+      }
+      if (!plan.ok) {
+        const counts = 'live attempts ' + plan.liveAttempts + ', active assignments ' + plan.activeAssignments +
+          ', claims ' + plan.activeClaims + ', pending launches ' + plan.pendingLaunches +
+          ', waiting expectations ' + plan.waitingExpectations + ', active teams ' + plan.activeTeams;
+        ctx.ui.notify('Rebind blocked (' + counts + '):\n' +
+          plan.blockers.map(blocker => blocker.code + ': ' + blocker.message).join('\n'), 'error');
+        return undefined;
+      }
       return rebindPolicyTo(root, target, request.reason);
     });
+    if (!result) return;
     ctx.ui.notify('Manifold policy rebound ' + result.fromPolicy.slice(0, 12) + ' -> ' + result.toPolicy.slice(0, 12) +
       (result.changed ? '.' : ' (already current).'), 'info');
   };
@@ -469,7 +496,7 @@ export default function manifold(pi: ExtensionAPI,
     const last = event.messages.findLast(message => message.role === 'assistant');
     if (last?.role === 'assistant' && last.stopReason === 'aborted') attention?.cancelTurn();
   });
-  pi.on('agent_settled', () => { attention?.settle(); watchdog?.tick(); });
+  pi.on('agent_settled', () => { attention?.settle(); watchdog?.tick(); launchPump?.tick(); });
 
   pi.on('session_shutdown', async () => { activation = undefined; await stop(); });
 }

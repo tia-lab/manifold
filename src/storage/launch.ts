@@ -6,8 +6,8 @@ import { seatAgents } from './seats.ts';
 import { assertTeamTransition } from '../teams.ts';
 import type { Database } from './database.ts';
 import type {
-  TeamsBlueprint, CreationIntent, Launch, LaunchProfile, LaunchPurpose, Launcher, MemberInput, PaneProvider,
-  PaneProvision, Team,
+  TeamsBlueprint, CreationIntent, Launch, LaunchObservation, LaunchProfile, LaunchPurpose, Launcher, MemberInput,
+  PaneProvider, PaneProvision, Team,
 } from '../types/org.ts';
 import { CreationIntentSchema, LaunchSchema } from '../types/org.ts';
 import type { OrgMutationResult, Request } from '../types/protocol.ts';
@@ -83,6 +83,7 @@ export class LaunchService {
     return this.env.parse(LaunchSchema, {
       id: row.id, intent: row.intent, team: row.team, agent: row.agent, purpose: row.purpose,
       profile: row.profile, name: row.name, pane: row.pane, state: row.state,
+      failureSource: row.failure_source, claimedAt: row.claimed_at,
       observedName: row.observed_name, observedPane: row.observed_pane, detail: row.detail,
       requestedAt: row.requested_at, updatedAt: row.updated_at,
     });
@@ -154,7 +155,7 @@ export class LaunchService {
       throw new LaunchError('Pane provider returned no usable pane or tab id.', false);
     }
     const changed = this.env.database.run(
-      "UPDATE launches SET pane=?,updated_at=? WHERE id=? AND pane=''", provision.pane, Date.now(), row.id);
+      "UPDATE launches SET pane=?,updated_at=? WHERE id=? AND pane='' AND state='requested'", provision.pane, Date.now(), row.id);
     requireThat(Number(changed.changes) === 1, 'CONFLICT', 'Launch pane is already recorded.');
     // 3f: append-only record of what this project created, so termination can close
     // exactly those panes/tabs and nothing else.
@@ -260,10 +261,13 @@ export class LaunchService {
       "UPDATE launches SET state='launching',updated_at=? WHERE id=? AND state='requested'", Date.now(), row.id);
     return Number(changed.changes) === 1;
   }
-  private settle(row: Launch, state: 'launched' | 'uncertain' | 'failed', detail: string,
-    observed?: { name: string; pane: string }): void {
-    this.env.database.run(`UPDATE launches SET state=?,observed_name=?,observed_pane=?,detail=?,updated_at=? WHERE id=?`,
-      state, observed?.name ?? row.observedName, observed?.pane ?? row.observedPane, detail, Date.now(), row.id);
+  private settle(row: Launch, state: 'launching' | 'launched' | 'uncertain' | 'failed', detail: string,
+    observed?: { name: string; pane: string }, expected: Launch['state'] = row.state,
+    failureSource: Launch['failureSource'] = null): boolean {
+    const changed = this.env.database.run(
+      'UPDATE launches SET state=?,failure_source=?,observed_name=?,observed_pane=?,detail=?,updated_at=? WHERE id=? AND state=?',
+      state, failureSource, observed?.name ?? row.observedName, observed?.pane ?? row.observedPane, detail, Date.now(), row.id, expected);
+    return Number(changed.changes) === 1;
   }
   private finalizeIntent(intentId: string): void {
     const intent = this.intent(intentId);
@@ -323,11 +327,20 @@ export class LaunchService {
       if (total > 1 && existing.length && profile) relabels.set(teamId,
         { total, tabs: [...new Set(existing.map(row => row.tab))], base: tabLabel(team.name, false, profile) });
     }
+    // Claim every requested row before provisioning any of them. A peer pump
+    // must not be able to age a later row while an earlier row is provisioning.
+    const claimedAt = Date.now();
+    for (const launch of result.launches) {
+      if (this.row(launch.id).state === 'requested')
+        this.env.database.run("UPDATE launches SET updated_at=?,claimed_at=? WHERE id=? AND state='requested'",
+          claimedAt, claimedAt, launch.id);
+    }
     const relabelled = new Set<string>();
     for (const launch of result.launches) {
       intents.add(launch.intent);
       const current = this.row(launch.id);
       if (current.state !== 'requested') continue;
+      let expected: Launch['state'] = 'requested';
       try {
         const profileId = current.profile;
         const profile = this.env.teamsBlueprint?.launchProfiles?.[profileId];
@@ -339,13 +352,18 @@ export class LaunchService {
         }
         const pane = current.pane || this.provision(current, profile, pages.get(current.id));
         if (!this.markLaunching(current)) continue;
+        expected = 'launching';
         const observed = this.env.launcher.launch({ name: current.name, profileId, profile, pane,
           agent: current.agent, root: this.env.root });
-        this.settle(current, 'launched', 'Launched ' + observed.status + '.', observed);
+        if (observed.status === 'launching') {
+          this.settle(current, 'launching', 'Herdr launch accepted; awaiting exact pane observation.', undefined, 'launching');
+        } else {
+          this.settle(current, 'launched', 'Launched ' + observed.status + '.', observed, 'launching');
+        }
       } catch (error) {
         const uncertain = error instanceof LaunchError && error.uncertain;
         const detail = error instanceof Error ? error.message.slice(0, 2048) : 'Launch failed.';
-        this.settle(current, uncertain ? 'uncertain' : 'failed', detail);
+        this.settle(current, uncertain ? 'uncertain' : 'failed', detail, undefined, expected, 'definite');
       }
     }
     for (const intent of intents) this.finalizeIntent(intent);
@@ -354,12 +372,74 @@ export class LaunchService {
     return { ...envelope, result: { ...result, ...(team ? { team } : {}),
       intent: intents.size === 1 ? [...intents][0] : result.intent, launches } };
   }
+  // Observe detached/ambiguous launches without making the caller wait. This is
+  // the only place that promotes a real Herdr launch to launched; a read failure
+  // leaves the row untouched for the next pump tick.
+  observeLaunches(now = Date.now()): number {
+    const observe = this.env.launcher.observe;
+    if (!observe) return 0;
+    const rows = (this.env.database.all(
+      "SELECT id FROM launches WHERE state IN ('requested','launching','uncertain') ORDER BY updated_at") as
+      Array<{ id: string }>).map(row => this.row(String(row.id)));
+    let changed = 0;
+    for (const row of rows) {
+      const profile = this.env.teamsBlueprint?.launchProfiles?.[row.profile];
+      if (!profile) continue;
+      const age = Math.max(0, now - row.updatedAt);
+      const grace = profile.timeoutMs + 5000;
+      // A requested row has no external effect yet. Do not perform a Herdr read
+      // for it; it is safe to fail only when no pane was recorded (the caller
+      // died before provisioning) and the request deadline passed. A requested
+      // row with a recorded pane belongs to finish() and is left to its owner.
+      if (row.state === 'requested') {
+        const claimedAge = row.claimedAt === null ? age : Math.max(0, now - row.claimedAt);
+        if (!row.pane && (row.claimedAt === null ? age >= grace : claimedAge >= grace * 2) && this.settle(row, 'failed',
+          'Launch request was never handed to Herdr; pane ' + row.pane + ' remains unclaimed.',
+          undefined, 'requested', 'inferred')) {
+          this.finalizeIntent(row.intent);
+          changed += 1;
+        }
+        continue;
+      }
+      let observed: LaunchObservation | undefined;
+      try {
+        observed = this.env.launcher.observe!({ name: row.name, profileId: row.profile, profile, pane: row.pane,
+          agent: row.agent, root: this.env.root });
+      } catch { continue; }
+      if (observed) {
+        if (this.settle(row, 'launched', 'Observed launched ' + observed.status + '.', observed, row.state, null)) {
+          this.finalizeIntent(row.intent);
+          changed += 1;
+        }
+        continue;
+      }
+      if (row.state === 'launching' && age >= grace) {
+        if (this.settle(row, 'uncertain',
+          'No agent observed within the launch deadline; reconcile pane ' + row.pane + ' by exact name.',
+          undefined, 'launching', 'inferred')) {
+          this.finalizeIntent(row.intent);
+          changed += 1;
+        }
+      } else if (row.state === 'uncertain' && age >= grace) {
+        // Herdr successfully reported no matching agent and the grace period has
+        // expired. This releases the intent without inventing a live process; a
+        // later manual success reconcile may still override this inferred failure.
+        if (this.settle(row, 'failed',
+          'No agent observed after the launch deadline; pane ' + row.pane + ' remains unclaimed.',
+          undefined, 'uncertain', 'inferred')) {
+          this.finalizeIntent(row.intent);
+          changed += 1;
+        }
+      }
+    }
+    return changed;
+  }
   private findReconcile(rows: Launch[], request: TeamReconcile): Launch | undefined {
     if (request.outcome === 'success') {
       requireThat(request.observedName || request.observedPane, 'INVALID_REQUEST',
         'Success reconciliation requires an observed Herdr name or pane.');
-      const matches = rows.filter(row => row.state !== 'failed' &&
-        (request.observedName ? row.name === request.observedName : row.pane === request.observedPane));
+      const matches = rows.filter(row =>
+        request.observedName ? row.name === request.observedName : row.pane === request.observedPane);
       requireThat(matches.length === 1, 'CONFLICT',
         'Observed identity must map to exactly one launch in this creation intent.');
       return matches[0];
@@ -372,14 +452,21 @@ export class LaunchService {
     const intent = this.intent(request.intent);
     const rows = this.rows(intent.id);
     requireThat(rows.length, 'CONFLICT', 'Creation intent has no launch rows to reconcile.');
-    requireThat(intent.state !== 'reconciled', 'CONFLICT', 'Creation intent is already reconciled.');
     const row = this.findReconcile(rows, request);
     requireThat(row, 'CONFLICT', 'Observed identity does not map to this creation intent.');
+    const inferredFailure = row.state === 'failed' && row.failureSource === 'inferred';
+    requireThat(intent.state !== 'reconciled' || (request.outcome === 'success' && inferredFailure),
+      'CONFLICT', 'Creation intent is already reconciled.');
     if (request.outcome === 'success') {
-      this.settle(row, 'launched', (request.evidence ?? 'Observed launch reconciled.').slice(0, 2048), {
+      requireThat(row.state !== 'failed' || inferredFailure, 'CONFLICT',
+        'A definite failed launch cannot be reconciled as success.');
+      requireThat(this.settle(row, 'launched', (request.evidence ?? 'Observed launch reconciled.').slice(0, 2048), {
         name: request.observedName ?? row.name, pane: request.observedPane ?? row.pane,
-      });
-    } else this.settle(row, 'failed', (request.evidence ?? 'Launch reconciled as failed.').slice(0, 2048));
+      }, row.state, null), 'CONFLICT', 'Launch state changed; re-read before reconciling.');
+    } else {
+      requireThat(this.settle(row, 'failed', (request.evidence ?? 'Launch reconciled as failed.').slice(0, 2048),
+        undefined, row.state, 'definite'), 'CONFLICT', 'Launch state changed; re-read before reconciling.');
+    }
     this.finalizeIntent(intent.id);
     this.env.history(intent.team, 'launch_reconciled',
       request.outcome + ' intent ' + intent.id, actor, request);

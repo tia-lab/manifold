@@ -19,7 +19,7 @@ test('doctor phase 1 reports the config in use, digests and a healthy database',
     assert.equal(JSON.stringify(report.database.matches),
       JSON.stringify({ policy: true, blueprint: true, limits: true }));
     assert.equal(report.database.present, true);
-    assert.equal(report.database.version, 4);
+    assert.equal(report.database.version, 6);
     assert.equal(report.broker, 'missing');
     assert.equal(report.session, null);
   } finally { if (previous !== undefined) process.env.MANIFOLD_TEST_NATS = previous; }

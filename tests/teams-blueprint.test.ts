@@ -136,3 +136,17 @@ test('an absent teamsBlueprint keeps communication usable and organization mutat
     feature: 'f', kind: 'implement', body: 'x' }), { code: 'DENIED' });
   assert.throws(() => store.execute(binding, { op: 'org.teams', limit: 0 }));
 });
+
+test('h Hub converger must be able to assign, and no other member role may also assign', () => {
+  const invalid = teamsBlueprint();
+  invalid.templates.hub = {
+    memberSlots: [{ role: 'lead', count: 1 }, { role: 'worker', count: 1 }],
+    topology: { mode: 'hub', convergerRole: 'worker' },
+    bounds: { minMembers: 1, maxMembers: 2, maxConcurrentAssignments: 1 },
+    acceptedTaskKinds: ['implement'], retirePolicy: { mode: 'owner' },
+  };
+  assert.throws(() => validateTeamsBlueprint(invalid), { code: 'INVALID_REQUEST',
+    message: /Hub converger role worker must have mayAssign=true/ });
+
+
+});

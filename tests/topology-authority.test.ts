@@ -95,17 +95,19 @@ test('a stored topology override governs finalize, not the template default', t 
     op: 'task.create', requestId: 'hub-task', feature: 'f1', kind: 'other', body: 'work',
   })).result.task!;
   const assignee = String(team.members.find(member => member.role === 'lead')!.agent);
+  const lead = store.bind(assignee, 'lead-binding');
   pendingMembers(store, team.id);
-  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+  assert.throws(() => store.execute(owner, {
+    op: 'assign', requestId: 'owner-a1', task: task.id, team: team.id, assignee, goal: 'probe', acceptance: 'evidence',
+  }), { code: 'DENIED', message: /converger role lead/ });
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(lead, {
     op: 'assign', requestId: 'a1', task: task.id, team: team.id, assignee, goal: 'probe', acceptance: 'evidence',
   })).result.assignment!;
-  store.execute(store.bind(assignee, 'lead-binding'), {
-    op: 'report', requestId: 'r1', assignment: assignment.id, evidence: 'done',
-  });
-  // The template says sequential; the stored team topology says hub, whose converger
-  // must be a current member — the non-member owner is refused.
-  assert.throws(() => store.execute(owner, { op: 'finalize', requestId: 'f1', assignment: assignment.id, decision: 'accept' }),
-  { code: 'DENIED' });
+  store.execute(lead, { op: 'report', requestId: 'r1', assignment: assignment.id, evidence: 'done' });
+  const finalized = OrgMutationEnvelopeSchema.parse(store.execute(lead, {
+    op: 'finalize', requestId: 'f1', assignment: assignment.id, decision: 'accept',
+  })).result.assignment!;
+  assert.equal(finalized.state, 'finalized');
   store.close();
 });
 

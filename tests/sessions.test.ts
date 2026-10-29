@@ -30,6 +30,21 @@ test('failed attention keeps the pending revision and redelivers after the failu
   fail = false; a.resume(); assert.equal(attempts, 2); assert.equal(a.state.announcedRevision, 1);
 });
 
+test('an idle notice retries without waiting for an agent settle', () => {
+  let now = 0;
+  const notices: number[] = [];
+  const a = new Attention({ isIdle: () => true, notice: n => notices.push(n), status: () => {} },
+    { clock: () => now });
+  a.observe(1);
+  assert.deepEqual(notices, [1]);
+  now = 1500; a.observe(1);
+  assert.deepEqual(notices, [1, 1], 'the pump retries a notice that did not start a turn');
+  now = 2000; a.observe(1);
+  assert.deepEqual(notices, [1, 1], 'backoff prevents a tight retry loop');
+  now = 3500; a.observe(1);
+  assert.deepEqual(notices, [1, 1, 1], 'the next retry fires after backoff');
+});
+
 test('an idle settle with unread mail re-notifies with backoff', () => {
   let now = 0;
   const notices: number[] = [];

@@ -91,8 +91,8 @@ test('version, project and root mismatches name the difference and recover once 
   mutate(f.root, 'UPDATE metadata SET version=1');
   const version = refusalOf(() => new Database(f.root, f.manifest.projectId, loadActiveConfiguration(f.root).policyDigest, loadActiveConfiguration(f.root).limitsDigest));
   assert.equal(version.code, 'STORAGE_UNAVAILABLE');
-  assert.match(version.message, /stored version 1 versus running 4/);
-  mutate(f.root, 'UPDATE metadata SET version=4');
+  assert.match(version.message, /stored version 1 versus running 6/);
+  mutate(f.root, 'UPDATE metadata SET version=6');
 
   // Foreign project and foreign root name their own difference, same refusal class.
   mutate(f.root, 'UPDATE metadata SET project=?', 'experiment_foreign');

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS policy_rebinds (
   from_policy TEXT NOT NULL, to_policy TEXT NOT NULL,
   from_blueprint TEXT NOT NULL, to_blueprint TEXT NOT NULL,
   from_limits TEXT NOT NULL DEFAULT '', to_limits TEXT NOT NULL DEFAULT '',
+  from_generation INTEGER NOT NULL DEFAULT 0, to_generation INTEGER NOT NULL DEFAULT 0,
   actor TEXT NOT NULL, request_id TEXT NOT NULL, reason TEXT NOT NULL,
   schema_version INTEGER NOT NULL,
   live_attempts INTEGER NOT NULL, active_assignments INTEGER NOT NULL,
@@ -37,7 +38,7 @@ BEGIN SELECT RAISE(ABORT,'retained policy rebind audit'); END;
 
 interface RebindMetadata {
   version?: number; project?: string; root?: string; policy?: string; blueprint?: string; limits?: string;
-  human_role?: string;
+  human_role?: string; policy_generation?: number;
 }
 
 interface RebindAuditRow {
@@ -120,6 +121,15 @@ export class Database {
   }
 }
 
+export interface RebindBlocker { code: string; message: string }
+export interface PolicyRebindPlan {
+  ok: boolean; projectId: string; changed: boolean;
+  fromPolicy: string; toPolicy: string; fromBlueprint: string; toBlueprint: string;
+  fromLimits: string; toLimits: string; fromGeneration: number; toGeneration: number;
+  liveAttempts: number; activeAssignments: number; activeClaims: number;
+  pendingLaunches: number; waitingExpectations: number; activeTeams: number;
+  blockers: RebindBlocker[];
+}
 export interface RebindTarget {
   manifest: Manifest;
   teams: TeamsBlueprint | undefined;
@@ -136,7 +146,8 @@ export interface RebindTarget {
  * already holds it.
  */
 export function rebindPolicyTo(rootInput: string, target: RebindTarget,
-  reason: string): PolicyRebindResult {
+  reason: string, options?: { dryRun?: boolean }): PolicyRebindResult {
+  const dryRun = options?.dryRun === true;
   try {
     requireThat(target && typeof target === 'object', 'INVALID_REQUEST', 'Rebind target is required.');
     const root = projectRoot(rootInput);
@@ -160,12 +171,12 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
     const database = new DatabaseSync(path, { timeout: 5000 });
     try {
       database.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;');
-      database.exec('BEGIN IMMEDIATE');
-      database.exec(POLICY_REBIND_SCHEMA);
+      database.exec(dryRun ? 'BEGIN' : 'BEGIN IMMEDIATE');
+      if (!dryRun) database.exec(POLICY_REBIND_SCHEMA);
       // Older v3 databases predate the stored owner role; add it before reading or
       // writing it, otherwise the rebind UPDATE fails on the live database.
       const columns = database.prepare('PRAGMA table_info(metadata)').all() as Array<{ name?: string }>;
-      if (!columns.some(column => column.name === 'human_role'))
+      if (!dryRun && !columns.some(column => column.name === 'human_role'))
         database.exec("ALTER TABLE metadata ADD COLUMN human_role TEXT NOT NULL DEFAULT ''");
       const metadata = database.prepare('SELECT * FROM metadata WHERE singleton=1').get() as RebindMetadata | undefined;
       requireThat(metadata, 'STORAGE_UNAVAILABLE', 'Unknown database; refusing reset/migration.');
@@ -179,6 +190,8 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       const fromBlueprint = String(metadata.blueprint ?? '');
       const fromLimits = String(metadata.limits ?? '');
       const fromHumanRole = String(metadata.human_role ?? '');
+      const fromGeneration = Number(metadata.policy_generation ?? 1);
+      const toGeneration = fromGeneration + 1;
       // One owner channel: an unrecorded role is adopted on the first rebind (the migration
       // path out of v3 databases that predate the column), and that adoption is written into
       // the audit reason. Once recorded it can never be replaced.
@@ -193,20 +206,23 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
       // The retained audit count is the history token: every genuinely new transition
       // gets a unique identity, even when A->B->A->B reuses one reason. A retry of the
       // already-current target is handled as a no-op below and never reaches the audit.
-      const history = count('SELECT COUNT(*) AS n FROM policy_rebinds WHERE project=?', manifest.projectId);
+      const hasRebindTable = Boolean(database.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='policy_rebinds'").get());
+      const history = hasRebindTable
+        ? count('SELECT COUNT(*) AS n FROM policy_rebinds WHERE project=?', manifest.projectId) : 0;
       const requestId = 'rebind-' + digest({
         fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, reason: request.reason, history,
       }).slice(0, 24);
       const changed = fromPolicy !== toPolicy || fromBlueprint !== toBlueprint || fromLimits !== toLimits;
       if (!changed) {
-        database.exec('COMMIT');
+        database.exec(dryRun ? 'ROLLBACK' : 'COMMIT');
         return PolicyRebindResultSchema.parse({
           ok: true, changed: false, projectId: manifest.projectId,
           fromPolicy, toPolicy, fromBlueprint, toBlueprint, requestId, at: Date.now(), replay: false,
         });
       }
-      const prior = database.prepare('SELECT * FROM policy_rebinds WHERE project=? AND request_id=?')
-        .get(manifest.projectId, requestId) as RebindAuditRow | undefined;
+      const prior = hasRebindTable ? database.prepare('SELECT * FROM policy_rebinds WHERE project=? AND request_id=?')
+        .get(manifest.projectId, requestId) as RebindAuditRow | undefined : undefined;
       if (prior) {
         requireThat(prior.root === root && prior.from_policy === fromPolicy && prior.to_policy === toPolicy &&
           prior.from_blueprint === fromBlueprint && prior.to_blueprint === toBlueprint &&
@@ -215,8 +231,13 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
           'Rebind audit already exists for this transition; preserve history.');
       }
       const liveAttempts = count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL');
-      requireThat(liveAttempts === 0, 'STALE_ATTEMPT',
-        'Policy rebind requires zero live attempts; release or stop all sessions first.');
+      // Idle live agents may survive a rebind under generation fencing, but the target
+      // policy must still declare every one of them or the old binding is orphaned.
+      const liveAgents = database.prepare(
+        'SELECT DISTINCT agent FROM attempts WHERE ended_at IS NULL ORDER BY agent').all() as Array<{ agent: string }>;
+      for (const live of liveAgents)
+        requireThat(manifest.agents.some(candidate => candidate.id === live.agent), 'CONFLICT',
+          'Policy rebind would remove live bound agent ' + live.agent + '; release it or keep it declared.');
       const activeAssignments = count("SELECT COUNT(*) AS n FROM assignments WHERE state IN ('assigned','reported','finalized','completion_sent')");
       requireThat(activeAssignments === 0, 'CONFLICT', 'Policy rebind requires zero active assignments.');
       const activeClaims = count('SELECT COUNT(*) AS n FROM claims WHERE released_at IS NULL');
@@ -301,13 +322,23 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         requireThat(manifest.agents.some(candidate => candidate.id === endpoint.agent), 'CONFLICT',
           'Policy rebind would strand unprocessed mail for removed agent ' + endpoint.agent + '.');
       const pendingMessages = count('SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL');
-      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=?, limits=?, human_role=? WHERE singleton=1 AND policy=? AND blueprint=? AND limits=? AND human_role=?')
-        .run(toPolicy, toBlueprint, toLimits, manifest.humanFacingRole, fromPolicy, fromBlueprint, fromLimits, fromHumanRole);
+      // A dry run validates every boundary but never writes metadata or audit history.
+      if (dryRun) {
+        database.exec('ROLLBACK');
+        return PolicyRebindResultSchema.parse({
+          ok: true, changed: true, projectId: manifest.projectId,
+          fromPolicy, toPolicy, fromBlueprint, toBlueprint, requestId, at: Date.now(), replay: false,
+        });
+      }
+      const updated = database.prepare('UPDATE metadata SET policy=?, blueprint=?, limits=?, human_role=?, policy_generation=? WHERE singleton=1 AND policy=? AND blueprint=? AND limits=? AND human_role=? AND policy_generation=?')
+        .run(toPolicy, toBlueprint, toLimits, manifest.humanFacingRole, toGeneration,
+          fromPolicy, fromBlueprint, fromLimits, fromHumanRole, fromGeneration);
       requireThat(Number(updated.changes) === 1, 'STALE_POLICY', 'Policy or blueprint changed concurrently; retry.');
       const at = Date.now();
-      database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,from_limits,to_limits,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits, 'operator', requestId, auditReason,
+      database.prepare(`INSERT INTO policy_rebinds(project,root,from_policy,to_policy,from_blueprint,to_blueprint,from_limits,to_limits,from_generation,to_generation,actor,request_id,reason,schema_version,live_attempts,active_assignments,active_claims,pending_launches,waiting_expectations,non_retired_teams,pending_messages,at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits,
+        fromGeneration, toGeneration, 'operator', requestId, auditReason,
         SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams.length, pendingMessages, at);
       database.exec('COMMIT');
       return PolicyRebindResultSchema.parse({
@@ -317,6 +348,69 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch { /* retain original diagnostic */ }
       throw error;
+    } finally { database.close(); }
+  } catch (error) { throw safeError(error); }
+}
+
+/**
+ * Read-only rebind preflight. It reports capacity blockers first, then uses the
+ * normal rebind validation in dry-run mode for topology, retained-work and target
+ * compatibility. No metadata, audit row or attempt is written.
+ */
+export function planPolicyRebind(rootInput: string, target: RebindTarget): PolicyRebindPlan {
+  try {
+    const root = projectRoot(rootInput);
+    const path = safePath(root, '.pi/manifold/state/manifold.sqlite');
+    for (const suffix of ['-wal', '-shm']) safePath(root, '.pi/manifold/state/manifold.sqlite' + suffix);
+    requireThat(existsSync(path), 'STORAGE_UNAVAILABLE', 'No existing database; activate once before planning a rebind.');
+    const database = new DatabaseSync(path, { readOnly: true });
+    try {
+      const metadata = database.prepare('SELECT * FROM metadata WHERE singleton=1').get() as RebindMetadata | undefined;
+      requireThat(metadata, 'STORAGE_UNAVAILABLE', 'Unknown database; refusing reset/migration.');
+      requireThat(metadata.version === SCHEMA_VERSION, 'STORAGE_UNAVAILABLE',
+        'Incompatible database version; migrate before planning a rebind.');
+      const fromPolicy = String(metadata.policy ?? '');
+      const fromBlueprint = String(metadata.blueprint ?? '');
+      const fromLimits = String(metadata.limits ?? '');
+      const toPolicy = String(target.policyDigest ?? '');
+      const toBlueprint = String(target.blueprintDigest ?? '');
+      const toLimits = String(target.limitsDigest ?? '');
+      const changed = fromPolicy !== toPolicy || fromBlueprint !== toBlueprint || fromLimits !== toLimits;
+      const fromGeneration = Number(metadata.policy_generation ?? 1);
+      const count = (sql: string) => Number((database.prepare(sql).get() as { n: number }).n);
+      const liveAttempts = count('SELECT COUNT(*) AS n FROM attempts WHERE ended_at IS NULL');
+      const activeAssignments = count("SELECT COUNT(*) AS n FROM assignments WHERE state IN ('assigned','reported','finalized','completion_sent')");
+      const activeClaims = count('SELECT COUNT(*) AS n FROM claims WHERE released_at IS NULL');
+      const pendingLaunches = count("SELECT COUNT(*) AS n FROM launches WHERE state IN ('requested','launching','uncertain')");
+      const waitingExpectations = count("SELECT COUNT(*) AS n FROM expectations WHERE state='waiting'");
+      const activeTeams = count("SELECT COUNT(*) AS n FROM teams WHERE state IN ('proposed','forming','active','draining')");
+      const blockers: RebindBlocker[] = [];
+      if (changed) {
+        if (activeAssignments > 0) blockers.push({ code: 'CONFLICT',
+          message: 'Policy rebind requires zero active assignments (' + activeAssignments + ').' });
+        if (activeClaims > 0) blockers.push({ code: 'CONFLICT',
+          message: 'Policy rebind requires zero unreleased claims (' + activeClaims + ').' });
+        if (pendingLaunches > 0) blockers.push({ code: 'CONFLICT',
+          message: 'Policy rebind requires zero pending or uncertain launches (' + pendingLaunches + ').' });
+        if (waitingExpectations > 0) blockers.push({ code: 'CONFLICT',
+          message: 'Policy rebind requires zero waiting expectations (' + waitingExpectations + ').' });
+      }
+      // Even an unchanged target is validated: a no-op still must be the same
+      // manifest, blueprint and limits that the caller supplied.
+      if (!blockers.length) {
+        try { rebindPolicyTo(root, target, 'plan', { dryRun: true }); }
+        catch (error) {
+          const safe = safeError(error);
+          blockers.push({ code: safe.code, message: safe.message });
+        }
+      }
+      return {
+        ok: blockers.length === 0, projectId: String(metadata.project ?? ''), changed,
+        fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits,
+        fromGeneration, toGeneration: changed ? fromGeneration + 1 : fromGeneration,
+        liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams,
+        blockers,
+      };
     } finally { database.close(); }
   } catch (error) { throw safeError(error); }
 }

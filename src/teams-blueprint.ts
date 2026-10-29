@@ -76,6 +76,27 @@ export function validateTopology(
 	for (const phase of Object.values(topology.phases ?? {}))
 		validateTopology(phase, slots, capRounds)
 }
+function validateHubAssignability(
+	teamsBlueprint: TeamsBlueprint,
+	topology: Topology,
+	slots: MemberSlot[]
+): void {
+	if (topology.mode === 'hub') {
+		const converger = topology.convergerRole
+		requireThat(
+			converger,
+			'INVALID_REQUEST',
+			'Hub topology requires an explicit convergerRole.'
+		)
+		requireThat(
+			teamsBlueprint.permissions[converger!]?.mayAssign === true,
+			'INVALID_REQUEST',
+			'Hub converger role ' + converger + ' must have mayAssign=true; otherwise reported work can never be finalized.'
+		)
+	}
+	for (const phase of Object.values(topology.phases ?? {}))
+		validateHubAssignability(teamsBlueprint, phase, slots)
+}
 function mergeTemplate(
 	teamsBlueprint: TeamsBlueprint,
 	id: string,
@@ -169,6 +190,7 @@ function mergeTemplate(
 	requireThat(slotCeiling >= bounds.minMembers, 'INVALID_REQUEST',
 		'Template member slots cannot reach its minimum size.')
 	validateTopology(topology, slots, teamsBlueprint.caps.meshMaxRounds)
+	validateHubAssignability(teamsBlueprint, topology, slots)
 	return {
 		id,
 		...(definition.extends ? { extends: definition.extends } : {}),
