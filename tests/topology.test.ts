@@ -148,6 +148,8 @@ test('mixed topology applies the phase override instead of the base shape', t =>
   const lead = store.bind('lead1', 'lead'), worker = store.bind('worker1', 'worker');
   const team = createTeam(store, lead, 'mixed', 'team');
   const task = createTask(store, owner, 'mixed', 'task');
+  assert.throws(() => assign(store, owner, 'assign-owner', task.id, team.id, 'worker1'),
+    { code: 'DENIED', message: /converger role lead/ });
   const assignment = assign(store, lead, 'assign', task.id, team.id, 'worker1');
   const reported = OrgMutationEnvelopeSchema.parse(store.execute(worker, {
     op: 'report', requestId: 'worker-report', assignment: assignment.id, evidence: 'phase hub allows member',
