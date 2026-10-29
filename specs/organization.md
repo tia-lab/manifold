@@ -124,8 +124,8 @@ the original result; changed input rejects. Reads never acknowledge or mutate.
 - mesh: each round of team messages increments `rounds`; beyond `rounds` cap the
   phase closes only via the `convergerRole` decision record; non-converger closure
   is DENIED.
-- hub: workers may send only to the hub (already enforced by routing); hub
-  aggregation ops are exclusive to the hub role.
+- hub: workers may send only to the hub; hub aggregation ops are exclusive to
+  the hub role; its converger must have mayAssign and only it may assign to the team.
 - relay: successor sends must carry the predecessor correlation (as in the
   benchmark chains); broken chains reject at the phase op.
 - mixed: `phases` overrides apply per assignment phase; the guard always uses the

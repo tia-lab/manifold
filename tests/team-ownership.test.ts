@@ -86,7 +86,7 @@ test('the database refuses a team row without a creator', t => {
   } finally { database.close(); }
 });
 
-test('a composer that is not the converger may compose the team but cannot finalize', t => {
+test('a composer that is not the converger cannot assign unclosable hub work', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
   const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
     op: 'team.compose', requestId: 'crew-1', template: 'crew', size: 2,
@@ -98,13 +98,18 @@ test('a composer that is not the converger may compose the team but cannot final
     op: 'task.create', requestId: 'crew-task', feature: 'crew', kind: 'check', body: 'work',
   })).result.task!;
   pendingMembers(store, team.id);
-  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+  assert.throws(() => store.execute(owner, {
+    op: 'assign', requestId: 'crew-assign-owner', task: task.id, team: team.id,
+    assignee: pmAgent, goal: 'converger probe', acceptance: 'evidence',
+  }), { code: 'DENIED', message: /converger role pm/ });
+  const pm = store.bind(pmAgent, 'pm-crew');
+  const assignment = OrgMutationEnvelopeSchema.parse(store.execute(pm, {
     op: 'assign', requestId: 'crew-assign', task: task.id, team: team.id,
     assignee: pmAgent, goal: 'converger probe', acceptance: 'evidence',
   })).result.assignment!;
-  const pm = store.bind(pmAgent, 'pm-crew');
   store.execute(pm, { op: 'report', requestId: 'crew-report', assignment: assignment.id, evidence: 'done' });
-  assert.throws(() => store.execute(owner, {
+  const finalized = OrgMutationEnvelopeSchema.parse(store.execute(pm, {
     op: 'finalize', requestId: 'crew-final', assignment: assignment.id, decision: 'accept',
-  }), { code: 'DENIED' }, 'the assigner must hold the converger role');
+  })).result.assignment!;
+  assert.equal(finalized.state, 'finalized');
 });

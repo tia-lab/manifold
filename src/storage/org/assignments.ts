@@ -21,6 +21,11 @@ const evidenceText = (value: string | Record<string, unknown>): string =>
 function createAssignment(host: OrgCore, actor: string, request: Extract<Request, { op: 'assign' }> | Dispatch,
   team: Team, override?: string): Assignment {
   const task = host.task(request.task)
+  if (team.topology.mode === 'hub') {
+    requireThat(host.agentRole(actor) === team.topology.convergerRole, 'DENIED',
+      'Hub team ' + team.name + ' can only be assigned by its converger role ' +
+      String(team.topology.convergerRole) + '; another assigner could never finalize this work.')
+  }
   const pending = task.state === 'pending'
   requireThat(task.state === 'ready' || pending, 'CONFLICT',
     'Only a ready task or a dependency-waiting task can be assigned.')

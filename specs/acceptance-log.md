@@ -280,3 +280,11 @@ and historical probes.
   `createProfileCommand` path, so trust, live-binding, journal, lock and rebind
   guards remain authoritative. Tests cover status, switch confirmation and Back.
   Full suite/check passed.
+
+- 2026-10-28 MAN-1 hub liveness (implemented, deterministic): hub templates now
+  require the converger role to have `mayAssign`; assignment to a hub team is
+  refused unless the actor holds the converger role, so an assigner can never
+  create work it cannot finalize. The guard applies to stored/phase hub topologies;
+  existing PM and hub fixtures were updated to conform. Regression tests cover
+  invalid converger permission, non-converger assignment refusal, and valid
+  converger assignment/finalization. Full suite/check passed.

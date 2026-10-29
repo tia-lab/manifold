@@ -39,7 +39,8 @@ function teamsBlueprint() {
     caps: { maxTeams: 4, maxMembersPerTeam: 2, maxActiveAssignments: 4, maxClaimsPerAssignment: 4, meshMaxRounds: 2 },
     permissions: {
       owner: { mayAssign: true, mayDispatch: true, compose: { templates: ['pipeline', 'crew'] }, scale: { templates: ['pipeline', 'crew'], scope: 'all' }, retireOwn: 'all' },
-      lead: { mayAssign: false, mayDispatch: false, retireOwn: 'none' },
+      lead: { mayAssign: true, mayDispatch: false, retireOwn: 'none' },
+      worker: { mayAssign: false },
     },
   };
 }
@@ -420,6 +421,7 @@ test('rebind refuses a team whose stored topology the target template cannot sat
   const targetTeams = teamsBlueprint();
   targetTeams.templates.crew.memberSlots = [{ role: 'worker', count: 2 }];
   targetTeams.templates.crew.topology = { mode: 'hub', convergerRole: 'worker' };
+  targetTeams.permissions.worker = { mayAssign: true };
   const target = writeUseProfile(f.root, f.manifest.projectId, compactProfile(f, targetTeams));
   assert.throws(() => rebindPolicyTo(f.root, target, 'stored topology'),
     { code: 'CONFLICT', message: /stored topology/ });

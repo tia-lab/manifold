@@ -112,18 +112,13 @@ test('mesh round cap requires the converger closure and denies a non-converger a
 
 test('hub aggregation is exclusive to the hub role while workers may report', t => {
   const f = orgFixture(t), store = f.open(), owner = store.bind('human', 'owner');
-  const lead = store.bind('lead1', 'lead');
+  const lead = store.bind('lead1', 'lead'), worker = store.bind('worker1', 'worker');
   const team = createTeam(store, lead, 'hub', 'team');
   const task = createTask(store, owner, 'aggregate', 'task');
-  const ownerAssign = assign(store, owner, 'assign-owner', task.id, team.id);
-  store.execute(lead, { op: 'report', requestId: 'report-owner', assignment: ownerAssign.id, evidence: 'worker' });
-  assert.throws(() => store.execute(owner, {
-    op: 'finalize', requestId: 'finalize-owner', assignment: ownerAssign.id, decision: 'accept',
-  }), { code: 'DENIED' });
-  fail(store, owner, 'fail-owner', ownerAssign.id);
-  const task2 = createTask(store, owner, 'aggregate', 'task2');
-  const hubAssign = assign(store, lead, 'assign-hub', task2.id, team.id);
-  store.execute(lead, { op: 'report', requestId: 'report-hub', assignment: hubAssign.id, evidence: 'worker' });
+  assert.throws(() => assign(store, owner, 'assign-owner', task.id, team.id, 'worker1'),
+    { code: 'DENIED', message: /converger role lead/ });
+  const hubAssign = assign(store, lead, 'assign-hub', task.id, team.id, 'worker1');
+  store.execute(worker, { op: 'report', requestId: 'report-hub', assignment: hubAssign.id, evidence: 'worker' });
   const finalized = OrgMutationEnvelopeSchema.parse(store.execute(lead, {
     op: 'finalize', requestId: 'finalize-hub', assignment: hubAssign.id, decision: 'accept',
   })).result.assignment!;

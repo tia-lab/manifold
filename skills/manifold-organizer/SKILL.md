@@ -53,7 +53,7 @@ outcome, reconcile the original intent first; never blind-duplicate a team or me
 
 Match member slots and topology to the work. Use sequential for ordered handoff,
 mesh only with a converger and bounded rounds, hub when one aggregator is the only
-decision owner, and relay when correlation chaining is required. Mixed phases exist
+decision owner and that converger has mayAssign, and relay when correlation chaining is required. Mixed phases exist
 for genuinely different phases, not for decoration.
 
 ## Elasticity playbook (compose vs scale)
