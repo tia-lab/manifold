@@ -9,6 +9,8 @@ import type { Limits } from '../types/limits.ts';
 import { ManifoldError, requireThat } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import { seatAgents } from './seats.ts';
+import { processIsAlive, processStartMs } from '../process.ts';
+import { RELEASES_SCHEMA } from './releases.ts';
 import { RoomService } from './rooms.ts';
 import { pruneMessages } from './retention.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
@@ -42,19 +44,6 @@ const serverReference = (value: string): boolean => {
     } catch { return false; }
   });
 };
-// Operator-only reconcile audit: append-only, one row per released attempt.
-const RELEASES_SCHEMA = `
-CREATE TABLE IF NOT EXISTS releases (
-  agent TEXT NOT NULL, attempt TEXT NOT NULL, released_by TEXT NOT NULL,
-  request_id TEXT NOT NULL, reason TEXT, at INTEGER NOT NULL,
-  PRIMARY KEY(agent, request_id)
-) STRICT;
-CREATE INDEX IF NOT EXISTS releases_agent ON releases(agent,at);
-CREATE TRIGGER IF NOT EXISTS immutable_releases BEFORE UPDATE ON releases
-BEGIN SELECT RAISE(ABORT,'immutable release audit'); END;
-CREATE TRIGGER IF NOT EXISTS retain_releases BEFORE DELETE ON releases
-BEGIN SELECT RAISE(ABORT,'retained release audit'); END;
-`;
 // Coordinator retirement audit: append-only, distinct from the operator release table.
 const COORDINATOR_RELEASES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS coordinator_releases (
@@ -192,8 +181,36 @@ export class Store {
     const binding = BindingSchema.parse({ agentId, sessionId, attemptId: randomUUID() });
     return this.database.transaction(() => {
       this.currentPolicy(); findAgent(this.policy, agentId);
-      requireThat(!this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agentId),
-        'CONFLICT', 'Agent already bound; reconcile its old attempt before retrying.');
+      const live = this.database.get(
+        'SELECT id,session,pid,pid_started_at FROM attempts WHERE agent=? AND ended_at IS NULL', agentId) as
+        | { id: string; session: string; pid?: number | null; pid_started_at?: number | null }
+        | undefined;
+      if (live) {
+        const pid = live.pid === null || live.pid === undefined ? null : Number(live.pid);
+        const startedAt = live.pid_started_at === null || live.pid_started_at === undefined
+          ? null : Number(live.pid_started_at);
+        // A reloaded extension keeps the same Pi session and must reclaim its own
+        // attempt. Refresh its process identity so a later session cannot mistake
+        // the old pid for a live binding. Refuse if another live process holds the
+        // same session id.
+        if (String(live.session) === sessionId) {
+          requireThat(pid === null || pid === process.pid || !processIsAlive(pid, startedAt), 'CONFLICT',
+            'This session is already bound by another live process; reconcile before retrying.');
+          this.database.run('UPDATE attempts SET pid=?,pid_started_at=? WHERE id=? AND ended_at IS NULL',
+            process.pid, processStartMs(process.pid), live.id);
+          return BindingSchema.parse({ agentId, sessionId, attemptId: String(live.id) });
+        }
+        // A new session may reclaim only a definitively dead process.
+        requireThat(pid !== null && !processIsAlive(pid, startedAt), 'CONFLICT',
+          'Agent already bound; reconcile its old attempt before retrying.');
+        // The recorded process is gone. End its attempt and retain an append-only
+        // reason; this is not a peer release and does not affect another agent.
+        const at = Date.now();
+        this.database.run('UPDATE attempts SET ended_at=? WHERE id=? AND ended_at IS NULL', at, live.id);
+        this.database.run('INSERT OR IGNORE INTO releases(agent,attempt,released_by,request_id,reason,at) VALUES(?,?,?,?,?,?)',
+          agentId, live.id, 'startup-reaper', 'reap-' + live.id,
+          'Previous process was not alive at bind.', at);
+      }
       // Binding consumes this agent's own held seat (its launched row), so the projection
       // excludes it while still counting every other live, in-flight or uncertain seat.
       const seats = seatAgents(this.database);
@@ -201,8 +218,8 @@ export class Store {
       requireThat(seats.size < this.attemptCeiling(agentId), 'LIMIT', 'Active-attempt limit reached.');
       const generation = Number((this.database.get(
         'SELECT policy_generation FROM metadata WHERE singleton=1') as { policy_generation?: number }).policy_generation ?? 0);
-      this.database.run('INSERT INTO attempts(id,agent,session,started_at,policy_generation) VALUES(?,?,?,?,?)',
-        binding.attemptId, agentId, sessionId, Date.now(), generation);
+      this.database.run('INSERT INTO attempts(id,agent,session,started_at,policy_generation,pid,pid_started_at) VALUES(?,?,?,?,?,?,?)',
+        binding.attemptId, agentId, sessionId, Date.now(), generation, process.pid, processStartMs(process.pid));
       return binding;
     });
   }
@@ -222,7 +239,8 @@ export class Store {
       findAgent(this.policy, request.agentId);
       const live = this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', request.agentId);
       if (!live) {
-        const prior = this.database.get('SELECT * FROM releases WHERE agent=? ORDER BY at DESC LIMIT 1', request.agentId);
+        const prior = this.database.get(
+          "SELECT * FROM releases WHERE agent=? AND released_by='operator' ORDER BY at DESC LIMIT 1", request.agentId);
         requireThat(prior, 'STALE_ATTEMPT', 'No live attempt for this agent; nothing to reconcile.');
         return ReleaseResultSchema.parse({ ok: true, agent: prior.agent, attempt: prior.attempt,
           requestId: prior.request_id, at: Number(prior.at), reason: prior.reason ?? undefined, replay: true });
@@ -445,6 +463,16 @@ export class Store {
     });
     const dmRevision = Number(this.database.get(REVISION_QUERY, binding.agentId)!.revision ?? 0);
     return dmRevision + this.rooms.observe(binding.agentId);
+  }
+  // Launch observation is project-level recovery; it runs only for the current
+  // policy generation and never needs a second binding.
+  observeLaunches(now = Date.now()): number {
+    // Avoid a per-second configuration read when there is nothing to observe.
+    const pending = this.database.get(
+      "SELECT 1 AS pending FROM launches WHERE state IN ('requested','launching','uncertain') LIMIT 1");
+    if (!pending) return 0;
+    this.currentPolicy();
+    return this.org.observeLaunches(now);
   }
   // Watchdog read/escalation is SQLite-only: no broker, model or manifest reload.
   watchdog(binding: Binding, now: number): Expectation[] {

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import manifold from '../src/extension.ts';
+import { createHerdrLauncher } from '../src/herdr.ts';
+import { LaunchError } from '../src/errors.ts';
 import { Store } from '../src/storage/store.ts';
 import { OrgMutationEnvelopeSchema } from '../src/types/protocol.ts';
 import type { LaunchInput, Launcher, PaneProvider } from '../src/types/org.ts';
@@ -60,8 +62,10 @@ const roster = [{ agent: 'lead1', role: 'lead', profile: 'provisioned' },
 
 class FakePanes implements PaneProvider {
   calls: Array<Readonly<Record<string, string>> | undefined> = [];
+  onProvide?: () => void;
   provide(_team: string, _label: string, options?: { env?: Readonly<Record<string, string>> }) {
     this.calls.push(options?.env);
+    this.onProvide?.();
     return { pane: 'w9:p' + (90 + this.calls.length), tab: 'w9:t90' };
   }
   renameTab() {}
@@ -71,6 +75,24 @@ class FakeLaunch implements Launcher {
     return { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'idle' };
   }
 }
+class DefiniteFailureLaunch implements Launcher {
+  launch(): { name: string; pane: string; status: string } {
+    throw new LaunchError('definite launch failure', false);
+  }
+}
+class DeferredLaunch implements Launcher {
+  observing = true;
+  onObserve?: (input: LaunchInput) => void;
+  launch(input: LaunchInput) {
+    return { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'launching' };
+  }
+  observe(input: LaunchInput) {
+    this.onObserve?.(input);
+    return this.observing
+      ? { name: input.name, pane: input.pane ?? input.profile.pane ?? '', status: 'idle' }
+      : undefined;
+  }
+}
 
 function createTeam(store: Store, owner: ReturnType<Store['bind']>) {
   return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
@@ -78,6 +100,148 @@ function createTeam(store: Store, owner: ReturnType<Store['bind']>) {
     reason: 'launch environment probe', launch: true,
   })).result;
 }
+function createSolo(store: Store, owner: ReturnType<Store['bind']>, id = 'create-solo') {
+  return OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: id, template: 'solo', size: 1,
+    reason: 'launch liveness probe', launch: true,
+  })).result;
+}
+
+test('a detached launch is observed and settled by the launch pump', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner'), created = createTeam(store, owner);
+  assert.ok(created.launches?.length);
+  assert.ok(created.launches!.every(row => row.state === 'launching'));
+  const first = created.launches![0];
+  assert.equal(store.observeLaunches(Date.now()), created.launches!.length);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', first.id) as any).state), 'launched');
+  const intent = String((store.database.get('SELECT state FROM creation_intents WHERE id=?', first.intent) as any).state);
+  assert.equal(intent, 'reconciled');
+});
+
+test('an unobserved launch becomes uncertain and then self-heals to failed', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner');
+  launcher.observing = false;
+  const created = createTeam(store, owner);
+  const first = created.launches![0];
+  const deadline = Date.now() + 35_000;
+  assert.equal(store.observeLaunches(deadline), created.launches!.length);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', first.id) as any).state), 'uncertain');
+  const updated = Number((store.database.get('SELECT updated_at FROM launches WHERE id=?', first.id) as any).updated_at);
+  assert.equal(store.observeLaunches(updated + 40_000), created.launches!.length);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', first.id) as any).state), 'failed');
+});
+
+test('all requested rows are claimed before multi-row provisioning starts', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  launcher.observing = false;
+  panes.onProvide = () => { store.observeLaunches(Date.now() + 40_000); };
+  const owner = store.bind('human', 'owner'), created = createTeam(store, owner);
+  assert.equal(created.launches!.length, 2);
+  assert.ok(created.launches!.every(row => row.state !== 'failed'));
+});
+
+test('a stale pump tick cannot overwrite a completed manual reconcile', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner'), created = createSolo(store, owner);
+  const launch = created.launches![0];
+  launcher.observing = false;
+  launcher.onObserve = input => {
+    if (input.name !== launch.name) return;
+    store.execute(owner, { op: 'team.reconcile', requestId: 'manual-success', intent: launch.intent,
+      outcome: 'success', observedName: launch.name, observedPane: launch.pane, evidence: 'manual observed' });
+  };
+  store.observeLaunches(Date.now());
+  const row = store.database.get('SELECT state,detail FROM launches WHERE id=?', launch.id) as any;
+  assert.equal(String(row.state), 'launched');
+  assert.doesNotMatch(String(row.detail), /No agent observed/);
+  assert.equal(String((store.database.get('SELECT state FROM creation_intents WHERE id=?', launch.intent) as any).state), 'reconciled');
+});
+
+test('an inferred launch failure can be corrected by an exact manual reconcile', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner');
+  launcher.observing = false;
+  const created = createSolo(store, owner, 'create-inferred');
+  const launch = created.launches![0];
+  assert.equal(store.observeLaunches(Date.now() + 35_000), 1);
+  const updated = Number((store.database.get('SELECT updated_at FROM launches WHERE id=?', launch.id) as any).updated_at);
+  assert.equal(store.observeLaunches(updated + 40_000), 1);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', launch.id) as any).state), 'failed');
+  const repaired = store.execute(owner, { op: 'team.reconcile', requestId: 'repair-inferred',
+    intent: launch.intent, outcome: 'success', observedName: launch.name, observedPane: launch.pane });
+  assert.equal(repaired.ok, true);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', launch.id) as any).state), 'launched');
+  assert.equal(String((store.database.get('SELECT reconciled_outcome FROM creation_intents WHERE id=?', launch.intent) as any).reconciled_outcome), 'success');
+});
+
+test('a requested row left by a dead caller self-heals to failed', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DeferredLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner');
+  launcher.observing = false;
+  const team = OrgMutationEnvelopeSchema.parse(store.execute(owner, {
+    op: 'team.compose', requestId: 'create-requested', template: 'solo', size: 1,
+    reason: 'pre-spawn row', launch: false,
+  })).result;
+  assert.ok(team.intent);
+  assert.ok(team.id);
+  const at = Date.now() - 40_000;
+  store.database.run(
+    'INSERT INTO launches(id,intent,team,agent,purpose,profile,name,pane,state,requested_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    'requested-row', team.intent, team.id, 'worker1', 'create', 'provisioned', 'requested-worker', '', 'requested', at, at);
+  assert.equal(store.observeLaunches(Date.now()), 1);
+  assert.equal(String((store.database.get('SELECT state FROM launches WHERE id=?', 'requested-row') as any).state), 'failed');
+});
+
+test('a definite launch failure cannot be reversed by success reconcile', t => {
+  const f = orgFixture(t), panes = new FakePanes(), launcher = new DefiniteFailureLaunch();
+  const store = new Store(f.root, { launcher, paneProvider: panes });
+  t.after(() => store.close());
+  const owner = store.bind('human', 'owner'), created = createSolo(store, owner, 'create-definite');
+  const launch = created.launches![0];
+  const row = store.database.get('SELECT state,failure_source FROM launches WHERE id=?', launch.id) as any;
+  assert.equal(String(row.state), 'failed');
+  assert.equal(String(row.failure_source), 'definite');
+  assert.throws(() => store.execute(owner, { op: 'team.reconcile', requestId: 'definite-repair',
+    intent: launch.intent, outcome: 'success', observedName: launch.name, observedPane: launch.pane }), { code: 'CONFLICT' });
+});
+
+test('the real launcher detaches Herdr and observes the exact pane and name', t => {
+  const f = orgFixture(t);
+  const profile = teamsBlueprint(realpathSync(f.root)).launchProfiles.provisioned;
+  const calls: Array<{ command: string; args: string[]; detached: boolean }> = [];
+  const launcher = createHerdrLauncher({
+    run: args => args[0] === 'pane' && args[1] === 'get'
+      ? { result: { pane: { pane_id: args[2], foreground_cwd: realpathSync(f.root), agent: null } } }
+      : { result: { agents: [{ name: 'worker-1', pane_id: 'w9:p1', agent_status: 'idle' }] } },
+    spawn: (command, args, options) => {
+      calls.push({ command, args, detached: options.detached });
+      return { on: () => {}, unref: () => {} };
+    },
+  });
+  const input: LaunchInput = { name: 'worker-1', profileId: 'provisioned', profile, pane: 'w9:p1',
+    agent: 'worker1', root: realpathSync(f.root) };
+  assert.deepEqual(launcher.launch(input), { name: 'worker-1', pane: 'w9:p1', status: 'launching' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, 'herdr');
+  assert.equal(calls[0].detached, true);
+  assert.equal(calls[0].args[0], 'agent');
+  assert.equal(calls[0].args[1], 'start');
+  assert.deepEqual(launcher.observe!(input), { name: 'worker-1', pane: 'w9:p1', status: 'idle' });
+});
 
 test('an explicitly activated servers value reaches the launch environment', t => {
   const previous = process.env.MANIFOLD_TEST_NATS;
@@ -182,14 +346,16 @@ test('activation carries an explicit servers value to the real launch seam and a
   try {
     await activate('nats://127.0.0.1:1');
     const created = await createSolo('activation-env');
-    assert.ok(created.launches?.every(row => row.state === 'launched'));
+    assert.ok(created.launches?.length);
+    assert.ok(created.launches!.every(row => row.state === 'launching' || row.state === 'launched'));
     assert.ok(calls().some(args => args[0] === 'tab' && args[1] === 'create' &&
       args.includes('MANIFOLD_TEST_NATS=nats://127.0.0.1:1')), 'explicit servers value must reach pane creation');
     writeFileSync(log, '');
     delete process.env.MANIFOLD_TEST_NATS;
     await activate();
     const absent = await createSolo('activation-absent');
-    assert.ok(absent.launches?.every(row => row.state === 'launched'));
+    assert.ok(absent.launches?.length);
+    assert.ok(absent.launches!.every(row => row.state === 'launching' || row.state === 'launched'));
     assert.ok(calls().some(args => args[0] === 'tab' && args[1] === 'create'));
     assert.equal(calls().some(args => args.some(arg => arg.startsWith('MANIFOLD_TEST_NATS='))), false,
       'absent servers value must stay absent from pane creation');

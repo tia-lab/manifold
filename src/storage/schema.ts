@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 // Force the bounded partial indexes: SQLite may otherwise choose retained history.
 export const INBOX_QUERY = 'SELECT * FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL AND seq>? ORDER BY seq LIMIT ?';
 export const OUTBOX_QUERY = 'SELECT * FROM messages INDEXED BY outbox_pending WHERE sender=? AND published_at IS NULL AND processed_at IS NULL ORDER BY seq LIMIT 20';
@@ -9,6 +9,8 @@ export const TEAMS_BLUEPRINT_COLUMN = "ALTER TABLE metadata ADD COLUMN blueprint
 export const HUMAN_ROLE_COLUMN = "ALTER TABLE metadata ADD COLUMN human_role TEXT NOT NULL DEFAULT ''";
 export const POLICY_GENERATION_COLUMN = 'ALTER TABLE metadata ADD COLUMN policy_generation INTEGER NOT NULL DEFAULT 1';
 export const ATTEMPT_GENERATION_COLUMN = 'ALTER TABLE attempts ADD COLUMN policy_generation INTEGER NOT NULL DEFAULT 1';
+export const ATTEMPT_PID_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid INTEGER';
+export const ATTEMPT_PID_STARTED_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid_started_at INTEGER';
 
 export const ORG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS teams (
@@ -85,6 +87,8 @@ CREATE TABLE IF NOT EXISTS launches (
   purpose TEXT NOT NULL CHECK(purpose IN ('create','scale')),
   profile TEXT NOT NULL, name TEXT NOT NULL, pane TEXT NOT NULL,
   state TEXT NOT NULL CHECK(state IN ('requested','launching','launched','uncertain','failed')),
+  failure_source TEXT CHECK(failure_source IS NULL OR failure_source IN ('inferred','definite')),
+  claimed_at INTEGER,
   observed_name TEXT, observed_pane TEXT, detail TEXT,
   requested_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   UNIQUE(intent,agent)
@@ -175,7 +179,8 @@ CREATE TABLE metadata (
 CREATE TABLE attempts (
   id TEXT PRIMARY KEY, agent TEXT NOT NULL, session TEXT NOT NULL,
   started_at INTEGER NOT NULL, ended_at INTEGER,
-  policy_generation INTEGER NOT NULL DEFAULT 1
+  policy_generation INTEGER NOT NULL DEFAULT 1,
+  pid INTEGER, pid_started_at INTEGER
 ) STRICT;
 CREATE UNIQUE INDEX live_agent ON attempts(agent) WHERE ended_at IS NULL;
 CREATE TABLE messages (

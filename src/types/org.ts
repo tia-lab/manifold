@@ -166,7 +166,9 @@ export const LaunchStateSchema = z.enum(['requested', 'launching', 'launched', '
 export const LaunchSchema = z.strictObject({
   id: Id, intent: Id, team: Id, agent: Id, purpose: LaunchPurposeSchema,
   profile: Id, name: z.string().min(1).max(64), pane: z.string().max(128),
-  state: LaunchStateSchema, observedName: z.string().min(1).max(64).nullable(),
+  state: LaunchStateSchema, failureSource: z.enum(['inferred', 'definite']).nullable(),
+  claimedAt: Milliseconds.nullable(),
+  observedName: z.string().min(1).max(64).nullable(),
   observedPane: z.string().min(1).max(128).nullable(), detail: z.string().min(1).max(2048).nullable(),
   requestedAt: Milliseconds, updatedAt: Milliseconds,
 });
@@ -301,6 +303,9 @@ export interface LaunchObservation {
 }
 export interface Launcher {
   launch(input: LaunchInput): LaunchObservation;
+  // Optional non-blocking completion observation. Real Herdr launch returns
+  // 'launching' and this method decides when the exact pane/agent is ready.
+  observe?(input: LaunchInput): LaunchObservation | undefined;
 }
 
 export interface ResolvedTemplate {

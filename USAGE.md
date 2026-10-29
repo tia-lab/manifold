@@ -424,7 +424,7 @@ It writes a minimal, schema-validated `.pi/manifold/config.json` (same shape as
 | `/manifold rebind {"reason":"..."}`                      | Reconcile the database policy/blueprint with the active configuration at a safe boundary. Shows a read-only preflight and refuses named blockers before writing. |
 | `/manifold rebind {"reason":"...","plan":true}`         | Read-only rebind preflight: show blockers, live attempts, generation and target digests without changing metadata. |
 | `/manifold pause`, `/manifold resume`                    | Pause/resume attention only; they do not reload configuration.                            |
-| `/manifold release AGENT [reason]`                       | End one crashed agent's live attempt, audited.                                            |
+| `/manifold release AGENT [reason]`                       | End one crashed agent's live attempt, audited; also works before activation or schema migration. |
 | `/manifold reconcile {...}`                              | Map an observed Herdr launch identity to its recorded intent.                             |
 
 `/manifold profile migrate` no longer exists. A pre-existing journal whose
@@ -575,6 +575,15 @@ rebind boundary.
   role is used; if the slot has none, the request is refused with the field named.
 - `team.launch` `{requestId, intent}`.
 - `team.reconcile` `{requestId, intent, outcome, observedName?, observedPane?, agent?, evidence?}`.
+
+`launch:true` is **asynchronous**. The tool call returns the team and launch rows in
+`launching`; it does not wait for agent startup. Short pane-provisioning reads remain
+bounded synchronous. The launch pump observes the exact name and
+pane and settles `launched`; after `profile.timeoutMs + 5s` without observation it
+settles `uncertain`, then `failed` after another grace period. Use `org.launches` to
+watch the transition. `team.reconcile` remains the manual exact-identity path. A
+same-session extension reload adopts its existing attempt; a definitively dead
+process is reaped with an audit row, while another live process gets `CONFLICT`.
 - `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
 - `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it; the grantee receives one durable control notice.
 - `room.request` `{requestId, room, reason}` — a non-member asks the team principal for read access; both requester and principal receive control messages. It does not grant access.

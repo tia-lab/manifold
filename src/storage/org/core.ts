@@ -69,6 +69,7 @@ export class OrgCore {
     return Boolean(this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent))}
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
+  observeLaunches(now: number): number { return this.launchService.observeLaunches(now) }
   assertCurrent(): void {
     const current = loadActiveConfiguration(this.root)
     requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash

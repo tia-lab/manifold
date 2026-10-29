@@ -328,3 +328,49 @@ and historical probes.
   the real Manifold project was not modified. Limits: one idle agent, no active
   assignment, no Manifold-managed launch, no native-tool channel, and no v3->v5
   migration of the real project.
+
+- 2026-10-29 MAN-2 launch liveness (implemented, deterministic): schema v6 adds
+  nullable `attempts.pid` and `attempts.pid_started_at`. The real Herdr launcher
+  now starts a detached, unreferenced child and returns `launching`; the launch
+  pump observes the exact name+pane, settles `launched`, or moves a missing launch
+  to `uncertain` and then `failed` after grace. A reload with the same Pi session
+  adopts its attempt; a new session reaps only a definitively dead recorded
+  process with a `startup-reaper` audit row; a different live process still gets
+  `CONFLICT`. Manual `team.reconcile` remains the exact-identity fallback.
+  Evidence: `node --test tests/launch-environment.test.ts
+  tests/attempt-recovery.test.ts tests/launch-pump.test.ts` passed 15/15; full
+  `npm test` passed 475 with 1 opt-in NATS skip and 0 failures; `npm run check`
+  passed strict TypeScript and the 700-line gate. A bounded runtime probe with a
+  deliberately slow fake Herdr returned `launching` in 10 ms; the detached child
+  finished after the caller exited. A real Herdr probe on a disposable `/tmp`
+  project then returned from `team.compose launch:true` in 81 ms with state
+  `launching`; the launch pump observed pane `w9:pHQ` and settled `launched`.
+  A second real probe exited the caller immediately after compose; the detached
+  worker started and its own launch pump settled the row `launched` (pane
+  `w9:pHR`), while a new Store process reaped the dead caller's attempt with a
+  `startup-reaper` audit. The disposable tabs were closed and no real project was
+  modified. Limits: the live caller was a Node Store process, not Fabric; one
+  worker, no active assignment and no Manifold-managed team launch.
+
+- 2026-10-29 MAN-2 independent review fixes (implemented, deterministic): an
+  independent reviewer returned REJECT on two executed blocking defects. D1: the
+  launch pump could overwrite a completed manual reconcile because `settle` was
+  unconditional; it is now a compare-and-set on the observed state, and intent
+  finalization runs only for a winning update. D2: same-session adoption kept the
+  dead pid; adoption now refreshes `pid`/`pid_started_at` and refuses another live
+  process holding that session. High-priority findings were also closed: inferred
+  pump failures can be corrected by an exact success reconcile while definite
+  failures cannot; `requested` rows left by a killed caller age to `failed`;
+  `manifold release` now has a raw pre-migration path that ends a stranded attempt
+  with the same audit; release replay ignores reaper rows; `launching` does not
+  populate observed name/pane; repeated pump diagnostics are deduplicated. Docs
+  now state that pane provisioning still performs bounded synchronous Herdr reads.
+  Evidence: focused recovery tests 19/19; full `npm test` passed 482 with 1
+  opt-in NATS skip and 0 failures (483 total); `npm run check` passed. Limits:
+  no second live Fabric-deadline probe was run; short synchronous pane reads and
+  persistent Herdr observation failures remain bounded-but-blocking. The second
+  independent review then returned APPROVE WITH RISKS; its inferred-vs-definite
+  finding is addressed by stored `failure_source`, and requested-row provisioning
+  is guarded by `claimed_at` plus pane/state checks. A final re-review returned
+  APPROVE after the multi-row claim fix; its only remaining item was a stale
+  launch-state diagram, now corrected.

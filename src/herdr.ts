@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { LaunchError, ManifoldError, requireThat } from './errors.ts';
@@ -62,6 +62,9 @@ export function launchCommand(name: string, profile: LaunchProfile, pane: string
 
 // Parsed Herdr CLI envelope (`herdr ...` prints {"id":...,"result":{...}}).
 type HerdrOutput = { result?: Record<string, unknown> } | undefined;
+type HerdrRunner = (args: string[]) => HerdrOutput;
+interface SpawnedChild { on(event: 'error', listener: (error: Error) => void): void; unref(): void }
+type HerdrSpawn = (command: string, args: string[], options: { detached: boolean; stdio: 'ignore' }) => SpawnedChild;
 
 function runHerdr(args: string[], timeout: number, uncertainOnFailure: boolean): HerdrOutput {
   try {
@@ -86,31 +89,29 @@ function runHerdr(args: string[], timeout: number, uncertainOnFailure: boolean):
   }
 }
 
-function agentIdentity(output: unknown, fallback: { name: string; pane: string }): LaunchObservation {
-  const envelope = output as { result?: Record<string, unknown> } | undefined;
-  const result = (envelope?.result ?? envelope) as Record<string, unknown> | undefined;
-  if (result?.type === 'agent_not_ready') return { ...fallback, status: 'not_ready' };
-  const started = result?.agent_started as { agent?: Record<string, unknown> } | undefined;
-  const agent = (result?.agent ?? started?.agent) as Record<string, unknown> | undefined;
-  const observed = {
-    name: typeof agent?.name === 'string' ? agent.name : fallback.name,
-    pane: typeof agent?.pane_id === 'string' ? agent.pane_id : fallback.pane,
-    status: typeof agent?.agent_status === 'string' ? agent.agent_status : 'unknown',
-  };
-  if (!agent || !observed.name || !observed.pane) {
-    throw new LaunchError('Herdr did not return a launched agent identity.', true);
-  }
-  return observed;
+function observeHerdr(input: LaunchInput, run: HerdrRunner): LaunchObservation | undefined {
+  const output = run(['agent', 'list']);
+  const result = (output?.result ?? output) as Record<string, unknown> | undefined;
+  const agents = result?.agents;
+  if (!Array.isArray(agents)) throw new LaunchError('Herdr agent list returned no agents.', false);
+  const match = agents.find(row => {
+    if (!row || typeof row !== 'object') return false;
+    const agent = row as Record<string, unknown>;
+    return agent.name === input.name && agent.pane_id === input.pane;
+  }) as Record<string, unknown> | undefined;
+  if (!match) return undefined;
+  return { name: input.name, pane: String(input.pane),
+    status: typeof match.agent_status === 'string' ? match.agent_status : 'observed' };
 }
 
-function herdrLaunch(input: LaunchInput): LaunchObservation {
+function herdrLaunch(input: LaunchInput, run: HerdrRunner, spawnProcess: HerdrSpawn): LaunchObservation {
   const profile = input.profile;
   const paneId = input.pane ?? profile.pane;
   if (!paneId) throw new LaunchError('Launch profile has no pane and none was provisioned.', false);
   let cwd: string;
   try { cwd = realpathSync(profile.cwd); }
   catch { throw new LaunchError('Launch profile cwd is not readable.', false); }
-  const paneOutput = runHerdr(['pane', 'get', paneId], 5000, false) as
+  const paneOutput = run(['pane', 'get', paneId]) as
     { result?: { pane?: Record<string, unknown> } } | undefined;
   const pane = paneOutput?.result?.pane;
   if (!pane) throw new LaunchError('Herdr did not return the launch pane.', false);
@@ -123,18 +124,32 @@ function herdrLaunch(input: LaunchInput): LaunchObservation {
   try { mkdirSync(sessionDir(input.root, input.agent), { recursive: true, mode: 0o700 }); }
   catch { throw new LaunchError('Per-agent session directory is not writable.', false); }
   const identity = { agent: input.agent, root: input.root };
-  const output = runHerdr(launchCommand(input.name, profile, paneId, identity), profile.timeoutMs + 5000, true);
-  return agentIdentity(output, { name: input.name, pane: paneId });
+  let child: SpawnedChild;
+  try {
+    child = spawnProcess('herdr', launchCommand(input.name, profile, paneId, identity),
+      { detached: true, stdio: 'ignore' });
+  } catch {
+    throw new LaunchError('Herdr launch could not be started.', false);
+  }
+  // A detached child owns the Herdr launch; the tool call never waits for its
+  // 125-second profile timeout. The launch pump observes the exact pane/name.
+  child.on('error', () => { /* The pump records failure after the profile deadline. */ });
+  child.unref();
+  return { name: input.name, pane: paneId, status: 'launching' };
 }
 
-export function createHerdrLauncher(): Launcher {
-  return { launch: herdrLaunch };
+export function createHerdrLauncher(options?: { run?: HerdrRunner; spawn?: HerdrSpawn }): Launcher {
+  const run = options?.run ?? ((args: string[]) => runHerdr(args, 5000, false));
+  const spawnProcess = options?.spawn ?? (spawn as HerdrSpawn);
+  return {
+    launch: input => herdrLaunch(input, run, spawnProcess),
+    observe: input => observeHerdr(input, run),
+  };
 }
 
 // --- Slice 3e pane provisioning -------------------------------------------------
 // One free pane per call: reuse a free pane in the label series, split inside the
 // 2x2 cap, else create the next tab of the series (label, label-1, label-2 ...).
-type HerdrRunner = (args: string[]) => HerdrOutput;
 const PANE_ID = /^[A-Za-z0-9]+:p[A-Za-z0-9]+$/;
 
 function herdrResult(output: HerdrOutput): Record<string, unknown> | undefined {

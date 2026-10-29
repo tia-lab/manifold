@@ -4,7 +4,7 @@
 
 | ID | Decision |
 | --- | --- |
-| D8.28 | Schema v5 pins every attempt to a policy generation. Idle live attempts no longer block rebind; old-generation sessions keep reads/messages/ACKs but authority mutations fail `STALE_POLICY`. Active assignments, claims, launches and waiting expectations still block. Full immutable policy revisions for active-work rolling rebind are future work, not implied by v5. |
+| D8.28 | Schema v5 pins every attempt to a policy generation. Idle live attempts no longer block rebind; old-generation sessions keep reads/messages/ACKs but authority mutations fail `STALE_POLICY`. Active assignments, claims, launches and waiting expectations still block. Full immutable policy revisions for active-work rolling rebind are future work, not implied by v5. Schema v6 adds attempt process identity for reload adoption and dead-process recovery; see [launch-liveness.md](launch-liveness.md). |
 
 ## Contract
 
@@ -54,7 +54,7 @@ Deterministic coverage lives in:
   `STALE_POLICY`, the new binding starts on the new generation, the audit records
   the transition, and an active assignment blocks the rebind with a plan blocker.
 - `tests/team-migration-v3.test.ts`: v2 upgrades add generation columns to
-  metadata, attempts and the retained rebind audit; a fresh database is v5.
+  metadata, attempts and the retained rebind audit; a fresh database is v6.
 - `tests/profile-commands.test.ts`: a rebind that would remove a live bound agent
   fails `CONFLICT` and rolls back the profile pointer, lock and journal.
 - `tests/rebind-blueprint.test.ts` and `tests/policy-rebind.test.ts`: existing

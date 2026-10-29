@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Database } from '../database.ts'
-import { ATTEMPT_GENERATION_COLUMN, HUMAN_ROLE_COLUMN, ORG_SCHEMA, POLICY_GENERATION_COLUMN, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
+import { ATTEMPT_GENERATION_COLUMN, ATTEMPT_PID_COLUMN, ATTEMPT_PID_STARTED_COLUMN, HUMAN_ROLE_COLUMN, ORG_SCHEMA, POLICY_GENERATION_COLUMN, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
 import { reconcileBoundary } from '../../coordination.ts'
 import { ManifoldError, requireThat, safeError } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
@@ -65,7 +65,14 @@ function addV5Columns(database: DatabaseSync): void {
   ensureColumn(database, 'metadata', 'policy_generation', POLICY_GENERATION_COLUMN)
   ensureColumn(database, 'attempts', 'policy_generation', ATTEMPT_GENERATION_COLUMN)
   ensureColumn(database, 'policy_rebinds', 'from_generation', 'ALTER TABLE policy_rebinds ADD COLUMN from_generation INTEGER NOT NULL DEFAULT 0')
-  ensureColumn(database, 'policy_rebinds', 'to_generation', 'ALTER TABLE policy_rebinds ADD COLUMN to_generation INTEGER NOT NULL DEFAULT 0')}
+  ensureColumn(database, 'policy_rebinds', 'to_generation', 'ALTER TABLE policy_rebinds ADD COLUMN to_generation INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(database, 'launches', 'failure_source', "ALTER TABLE launches ADD COLUMN failure_source TEXT")
+  ensureColumn(database, 'launches', 'claimed_at', "ALTER TABLE launches ADD COLUMN claimed_at INTEGER")}
+// v6: process identity lets a reload adopt its own attempt and lets a dead
+// caller's attempt be reaped without an operator guessing.
+function addV6Columns(database: DatabaseSync): void {
+  ensureColumn(database, 'attempts', 'pid', ATTEMPT_PID_COLUMN)
+  ensureColumn(database, 'attempts', 'pid_started_at', ATTEMPT_PID_STARTED_COLUMN)}
 // The creator must be evidence, never a guess: backfill from the immutable create event and
 // refuse the whole migration when a team has no attributable actor.
 function backfillCreator(database: DatabaseSync): void {
@@ -108,7 +115,7 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     const row = database.prepare('SELECT * FROM metadata WHERE singleton=1')
       .get() as | { version?: number; project?: string; root?: string; policy?: string } | undefined
     if (!row || row.version === SCHEMA_VERSION) return
-    requireThat(row.version === 1 || row.version === 2 || row.version === 3 || row.version === 4,
+    requireThat(row.version === 1 || row.version === 2 || row.version === 3 || row.version === 4 || row.version === 5,
       'STORAGE_UNAVAILABLE', 'Incompatible database (stored version ' +
         String(row.version) + ' versus running ' + SCHEMA_VERSION + '); do not reset history.')
     requireThat(row.project === project && row.root === root, 'STORAGE_UNAVAILABLE', 'Incompatible database (stored project/root ' +
@@ -132,6 +139,7 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     addTeamsBlueprintColumn(database)
     addV3Columns(database)
     addV5Columns(database)
+    addV6Columns(database)
     database.exec(ORG_SCHEMA)
     database.exec(ROOM_SCHEMA)
     backfillCreator(database)
@@ -152,6 +160,7 @@ export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string
   addTeamsBlueprintColumn(database)
   addHumanRoleColumn(database)
   addV5Columns(database.db)
+  addV6Columns(database.db)
   rebuildRetentionTriggers(database.db)
   // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
   // durable release intent available to every open, not only to the migration path.

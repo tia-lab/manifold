@@ -113,9 +113,9 @@ test('a closed room refuses posts but remains readable', t => {
   store.close();
 });
 
-test('fresh stores are schema v4 and expose the room tables', t => {
+test('fresh stores are schema v6 and expose the room tables', t => {
   const { store } = roomFixture(t);
-  assert.equal(Number((store.database.get('SELECT version FROM metadata') as any).version), 5);
+  assert.equal(Number((store.database.get('SELECT version FROM metadata') as any).version), 6);
   for (const table of ['rooms', 'room_messages', 'room_deliveries', 'room_readers', 'room_operations'])
     assert.equal(String((store.database.get('SELECT name FROM sqlite_master WHERE type=? AND name=?', 'table', table) as any)?.name), table);
   store.close();
