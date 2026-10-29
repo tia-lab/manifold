@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.0] - 2026-10-29
+
+### Features
+
+- show paused notification delivery with yellow half dot
+- add interactive profile submenu to the TUI
+- make system map filterable and scrollable
+
+### Other
+
+- Merge pull request #2 from tia-lab:tui
 ## [0.0.2] - 2026-10-28
 
 ### Other
