@@ -13,7 +13,7 @@ import { Store } from './storage/store.ts';
 import { createProfileCommand } from './loader/commands/index.ts';
 import { loadActiveConfiguration } from './loader/index.ts';
 import { withOperatorLock } from './loader/lock.ts';
-import { rebindPolicyTo } from './storage/database.ts';
+import { planPolicyRebind, rebindPolicyTo } from './storage/database.ts';
 import { NotificationPump, openTransport } from './transport.ts';
 import { doctorReport } from './doctor.ts';
 import { helpFor } from './types/help.ts';
@@ -294,12 +294,27 @@ export default function manifold(pi: ExtensionAPI,
       'Rebind requires a JSON object.');
     const raw = input as Record<string, unknown>;
     const selectedRoot = raw.root === undefined ? rootOf(ctx) : raw.root;
+    const planOnly = raw.plan === true;
     const request = PolicyRebindRequestSchema.parse({ root: selectedRoot, reason: raw.reason });
     const root = projectRoot(request.root);
     const result = await withOperatorLock(root, 'manifold-rebind', () => {
       const target = loadActiveConfiguration(root);
+      const plan = planPolicyRebind(root, target);
+      if (planOnly) {
+        ctx.ui.notify(JSON.stringify(plan, null, 2), 'info');
+        return undefined;
+      }
+      if (!plan.ok) {
+        const counts = 'live attempts ' + plan.liveAttempts + ', active assignments ' + plan.activeAssignments +
+          ', claims ' + plan.activeClaims + ', pending launches ' + plan.pendingLaunches +
+          ', waiting expectations ' + plan.waitingExpectations + ', active teams ' + plan.activeTeams;
+        ctx.ui.notify('Rebind blocked (' + counts + '):\n' +
+          plan.blockers.map(blocker => blocker.code + ': ' + blocker.message).join('\n'), 'error');
+        return undefined;
+      }
       return rebindPolicyTo(root, target, request.reason);
     });
+    if (!result) return;
     ctx.ui.notify('Manifold policy rebound ' + result.fromPolicy.slice(0, 12) + ' -> ' + result.toPolicy.slice(0, 12) +
       (result.changed ? '.' : ' (already current).'), 'info');
   };

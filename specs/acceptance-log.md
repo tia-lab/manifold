@@ -288,3 +288,43 @@ and historical probes.
   existing PM and hub fixtures were updated to conform. Regression tests cover
   invalid converger permission, non-converger assignment refusal, and valid
   converger assignment/finalization. Full suite/check passed.
+
+- 2026-10-29 policy generations and rebind preflight (implemented, deterministic):
+  schema v5 adds `metadata.policy_generation`, `attempts.policy_generation` and
+  `policy_rebinds.from_generation/to_generation` through the additive v1-v4
+  migration path. A rebind may now proceed with idle live attempts when there are
+  no active assignments, unreleased claims, pending/uncertain launches or waiting
+  expectations, and every live bound agent remains declared. Old-generation
+  sessions keep reads, messages, ACKs and room transport; authority mutations
+  fail `STALE_POLICY` until restart. Added a read-only `planPolicyRebind` preflight
+  and `/manifold rebind {"reason":"...","plan":true}`; normal rebind runs the
+  same preflight and refuses named blockers before writing. Evidence:
+  `node --test tests/policy-rebind.test.ts tests/rebind-blueprint.test.ts
+  tests/team-migration-v3.test.ts` passed 30/30; `node --test
+  tests/dependency-failure.test.ts tests/profile-commands.test.ts
+  tests/experiment-prepare.test.ts` passed 13/13; full `npm test` passed 467 with
+  1 opt-in NATS skip and 0 failures; `npm run check` passed strict TypeScript and
+  the 700-line gate. Coverage includes idle-generation rebind, old-session
+  messaging plus authority denial, new-binding generation, audit generations,
+  active-assignment plan blockers, removed-live-agent rollback, v2->v5 migration
+  columns and the bounded query count. Limitation: no live Pi/Herdr rebind probe
+  was run; active-work rebind still requires the zero-work boundary, and immutable
+  policy snapshots plus sharding remain out of scope for large live fleets.
+
+- 2026-10-29 live generation rebind (executed, passed, bounded): one real Pi
+  session was started under Herdr in disposable
+  `/tmp/manifold-live/14-rebind-generation` (pane `w9:pHP`, agent `lead`, attempt
+  `1319ac39-5d5e-4dcb-9e93-75b80b07919f`). The session exposed Manifold through
+  Fabric and used `extensions.manifold` inside `fabric_exec`; there was no native
+  `manifold` tool channel in that session. The preflight reported generation 1 ->
+  2, `liveAttempts=1`, all capacity counts zero and no blockers. Rebind succeeded
+  with `changed=true`. The old session then returned successful `status` and
+  `send` (`messageId 26f253b0-f28e-4f30-a5b3-e9085d9c8910`), while `task.create`
+  returned `STALE_POLICY`: "This session is pinned to policy generation 1 but
+  generation 2 is active; restart the session to receive its authority." After
+  closing the pane, the database showed schema v5, metadata generation 2, one
+  attempt with generation 1, one durable message, no tasks and one audit row with
+  `from_generation=1`, `to_generation=2`, `live_attempts=1`. The pane was closed;
+  the real Manifold project was not modified. Limits: one idle agent, no active
+  assignment, no Manifold-managed launch, no native-tool channel, and no v3->v5
+  migration of the real project.

@@ -33,6 +33,8 @@ function createV2(f: ReturnType<typeof fixture>, options: { live?: boolean; team
   database.exec('DROP INDEX teams_created_by');
   database.exec('ALTER TABLE teams DROP COLUMN created_by');
   database.exec('ALTER TABLE metadata DROP COLUMN limits');
+  database.exec('ALTER TABLE metadata DROP COLUMN policy_generation');
+  database.exec('ALTER TABLE attempts DROP COLUMN policy_generation');
   for (const column of ['release_requested_at', 'release_actor', 'release_request', 'release_state', 'release_lease_until',
     'release_attempt'])
     database.exec('ALTER TABLE provisioned_panes DROP COLUMN ' + column);
@@ -57,11 +59,15 @@ function scalar(f: ReturnType<typeof fixture>, sql: string): unknown {
   try { return database.prepare(sql).get()!; } finally { database.close(); }
 }
 
-test('v2 upgrades to v4, backfills the creator from history and retains every row', t => {
+test('v2 upgrades to v5, backfills the creator from history and retains every row', t => {
   const f = fixture(t);
   createV2(f, { teams: [{ id: 'team-a', actor: 'lead' }] });
   const store = f.open();
-  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 4);
+  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 5);
+  assert.equal(columns(f, 'metadata').includes('policy_generation'), true);
+  assert.equal(columns(f, 'attempts').includes('policy_generation'), true);
+  assert.equal(columns(f, 'policy_rebinds').includes('from_generation'), true);
+  assert.equal(Number((scalar(f, 'SELECT policy_generation FROM metadata') as { policy_generation: number }).policy_generation), 1);
   assert.equal(String(store.database.get('SELECT created_by FROM teams WHERE id=?', 'team-a')!.created_by), 'lead');
   assert.deepEqual(columns(f, 'teams').includes('created_by'), true);
   assert.deepEqual(columns(f, 'metadata').includes('limits'), true);
@@ -97,12 +103,14 @@ test('a live attempt blocks the v4 migration without changing the version', t =>
   assert.equal(columns(f, 'teams').includes('created_by'), false);
 });
 
-test('a fresh database is created at v4 with empty limits and the creator column', t => {
+test('a fresh database is created at v5 with limits, creator and generation columns', t => {
   const f = fixture(t);
   const store = f.open();
-  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 4);
+  assert.equal(Number(store.database.get('SELECT version FROM metadata')!.version), 5);
   assert.equal(String(store.database.get('SELECT limits FROM metadata')!.limits), loadActiveConfiguration(f.root).limitsDigest);
   assert.equal(columns(f, 'teams').includes('created_by'), true);
+  assert.equal(columns(f, 'metadata').includes('policy_generation'), true);
+  assert.equal(columns(f, 'attempts').includes('policy_generation'), true);
   store.close();
 });
 
@@ -116,7 +124,7 @@ test('a policy change migrates at the zero-work boundary and then requires a reb
   // The upgrade is allowed because nothing is in flight, but the open then refuses:
   // the stored policy no longer matches the running configuration.
   assert.throws(f.open, { code: 'STALE_POLICY' });
-  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 4);
+  assert.equal(Number((scalar(f, 'SELECT version FROM metadata') as { version: number }).version), 5);
   assert.equal(String((scalar(f, 'SELECT policy FROM metadata') as { policy: string }).policy), fake);
   // Rebinding at the same boundary completes the cutover.
   rebindPolicyTo(f.root, loadActiveConfiguration(f.root), 'policy change at the release boundary');

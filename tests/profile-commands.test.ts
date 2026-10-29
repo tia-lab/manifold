@@ -206,7 +206,9 @@ test('failed mutating commands release the operator lock', async t => {
 test('a rebind failure rolls back and releases the operator lock', async t => {
   const root = tempRoot(t);
   writeInitial(root, 'base', profile(), 'base');
-  const otherBytes = Buffer.from(JSON.stringify(profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT3', auth: { mode: 'none' } } })));
+  const otherProfile = profile({ connection: { serversEnv: 'MANIFOLD_TEST_NATS_ALT3', auth: { mode: 'none' } } });
+  otherProfile.agents = (otherProfile.agents as Array<{ id: string }>).filter(agent => agent.id !== 'worker');
+  const otherBytes = Buffer.from(JSON.stringify(otherProfile));
   const otherSha = writeCachedProfile(root, otherBytes);
   const pointer = readJson(root, '.pi/manifold/config.json');
   pointer.profiles.other = { mode: 'use', source: SOURCE, version: 'v1' };
@@ -218,9 +220,9 @@ test('a rebind failure rolls back and releases the operator lock', async t => {
   const beforePointer = readFileSync(join(root, '.pi/manifold/config.json'));
   const beforeLock = readFileSync(join(root, '.pi/manifold/lock.json'));
   const store = new Store(root);
-  const binding = store.bind('lead', 'other-session');
+  const binding = store.bind('worker', 'other-session');
   try {
-    await assert.rejects(() => run(root, 'switch other'), { code: 'STALE_ATTEMPT' });
+    await assert.rejects(() => run(root, 'switch other'), { code: 'CONFLICT' });
     assert.equal(existsSync(join(root, '.pi/manifold/operator.lock')), false);
     assert.deepEqual(readFileSync(join(root, '.pi/manifold/config.json')), beforePointer);
     assert.deepEqual(readFileSync(join(root, '.pi/manifold/lock.json')), beforeLock);
