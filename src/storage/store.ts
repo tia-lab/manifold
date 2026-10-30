@@ -539,7 +539,9 @@ export class Store {
     }
     if (request.op === 'room.read') {
       this.guard(binding);
-      return this.rooms.read(binding.agentId, request);
+      const read = this.rooms.read(binding.agentId, request);
+      // Pillar 3 (3b): reuse the ONE projection rule; no fields means the untouched read.
+      return 'fields' in request && request.fields ? this.project(read, request.fields) : read;
     }
     if (request.op === 'send' || request.op === 'ack') {
       const result = request.op === 'send'

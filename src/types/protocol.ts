@@ -58,6 +58,9 @@ export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room:
   // re-orienting is stateless. Absent/false keeps today's caller-supplied after exactly.
   unreadOnly: z.boolean().default(false)
     .describe('Return only messages after your durable cursor for this room, then advance it.'),
+  // Pillar 3 (3b): the same optional projection every other list read accepts, so a metadata-only
+  // room read can omit bodies. Omitted fields means the full item, exactly as today.
+  ...projection,
   ...page });
 export const RoomMessageSchema = z.strictObject({
   id: Id, sequence, sender: Id, conversationId: Id, correlationId: Id.nullable(),
