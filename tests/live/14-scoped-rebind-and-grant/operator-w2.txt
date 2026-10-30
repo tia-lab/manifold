@@ -1,0 +1,5 @@
+LIVE TEST 14 — post-rebind authority as w2. Use only the manifold tool. Do this, then stop.
+The operator has just performed an ADDITIVE policy rebind (one new agent was declared). Your
+session was not fenced by it: do not restart and do not rebind.
+1) Report your open assignment: {"op":"report","requestId":"t14-r2","assignment":"<your assignment id>","evidence":"post-rebind report from w2"}
+A STALE_POLICY refusal means the scoped fence was wrong. Print every exact result and stop.

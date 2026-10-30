@@ -1,0 +1,7 @@
+LIVE TEST 16 — read the room efficiently. Use only the manifold tool. Do this in order, then stop.
+1) Only-new read: {"op":"room.read","room":"<room id>","unreadOnly":true}
+2) The same read again (it must return no new items): {"op":"room.read","room":"<room id>","unreadOnly":true}
+3) Digest: {"op":"room.digest","room":"<room id>"}
+4) Metadata-only read, no bodies: {"op":"room.read","room":"<room id>","fields":["sequence","sender","createdAt"]}
+5) Full read from the start, to prove nothing is hidden: {"op":"room.read","room":"<room id>","after":0}
+Do not ack, do not post, do not retry. Print every exact result (including empty page) and stop.

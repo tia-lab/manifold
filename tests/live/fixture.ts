@@ -19,6 +19,9 @@ export interface FixtureOptions {
   hub?: boolean;
   delegateLead?: boolean;
   teams?: boolean;
+  // Additive (Pillar 1 live test 15): give the lead role the canInterrupt capability. Default
+  // false, so every existing live test emits exactly the config it emitted before.
+  canInterrupt?: boolean;
 }
 
 const role = (sendTo: Array<{ role: string; scope: 'same-team' | 'project' }>) => ({ sendTo });
@@ -77,7 +80,8 @@ export function writeProject(root: string, options: FixtureOptions): string {
     caps: { maxTeams: 8, maxMembersPerTeam: 3, maxActiveAssignments: 16, maxTeamsPerOwner: options.perOwnerQuota ?? 4,
       maxClaimsPerAssignment: 4, meshMaxRounds: 3 },
     permissions: {
-      lead: { mayAssign: true, mayDispatch: true, compose: { templates: [...['pipeline'], ...(options.crew ? ['crew'] : []), ...(options.hub ? ['hub'] : [])] },
+      lead: { mayAssign: true, mayDispatch: true, ...(options.canInterrupt ? { canInterrupt: true } : {}),
+        compose: { templates: [...['pipeline'], ...(options.crew ? ['crew'] : []), ...(options.hub ? ['hub'] : [])] },
         scale: { templates: [...['pipeline'], ...(options.crew ? ['crew'] : []), ...(options.hub ? ['hub'] : [])], scope: 'all' }, retireOwn: 'all' },
       ...(options.pm ? { pm: { mayAssign: true, mayDispatch: true,
         compose: { templates: ['crew'] }, scale: { templates: ['crew'], scope: 'own' }, retireOwn: 'own' } } : {}),

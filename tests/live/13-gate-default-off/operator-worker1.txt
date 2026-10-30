@@ -1,0 +1,5 @@
+LIVE TEST 13 — a permission refusal. Use only the manifold tool. Do this, then stop.
+Your role is worker and it holds no compose permission. Attempt exactly one operation your role
+does not permit, and nothing else:
+1) {"op":"team.compose","requestId":"t13-denied","template":"pipeline","size":2,"reason":"a worker must not compose"}
+The refusal must be DENIED and name the missing permission. Print every exact result and stop.
