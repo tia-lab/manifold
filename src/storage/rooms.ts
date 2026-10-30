@@ -6,6 +6,9 @@ import type { Manifest } from '../types/policy.ts';
 import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRequestSchema, RoomRevokeSchema } from '../types/protocol.ts';
 import type { Ack } from '../types/protocol.ts';
 import type { Database } from './database.ts';
+import { GateRunner, applyExternal, gateTransaction, identityVerdict } from './gate.ts';
+import { GATE_DECISION_INSERT } from './schema.ts';
+import type { AuthorityView, GateRecord, GateStage } from '../types/gate.ts';
 
 export type RoomPost = import('zod').infer<typeof RoomPostSchema>;
 export type RoomRead = import('zod').infer<typeof RoomReadSchema>;
@@ -32,6 +35,8 @@ export class RoomService {
   private readonly database: Database;
   private readonly policy: Manifest;
   private readonly limits: Limits;
+  /** The one gate runner; `post` is this front door's mutation. */
+  private readonly gate = new GateRunner();
 
   constructor(database: Database, policy: Manifest, limits: Limits) {
     this.database = database;
@@ -117,31 +122,33 @@ export class RoomService {
     return result;
   }
 
-  post(actor: string, request: RoomPost): RoomPostResult {
+  post(actor: string, request: RoomPost, authority: AuthorityView): RoomPostResult {
     const room = this.room(request.room);
     requireThat(room.closed_at === null, 'CONFLICT', 'Room is closed; no new messages.');
     requireThat(room.team_state !== 'retired' && room.team_state !== 'archived', 'CONFLICT',
       'Room team is retired or archived.');
-    requireThat(this.member(room.team, actor), 'DENIED', 'Only an active team member may post to its room.');
-    const prior = this.database.get('SELECT digest, result FROM room_operations WHERE actor=? AND request_id=?',
-      actor, request.requestId) as { digest?: string; result?: string } | undefined;
-    if (prior) {
-      requireThat(prior.digest === digest(request), 'CONFLICT',
-        'Request ID already has different canonical input.');
-      try { return JSON.parse(String(prior.result)) as RoomPostResult; }
-      catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt room receipt; preserve history.'); }
-    }
-    const recipients = this.database.all('SELECT agent FROM team_members WHERE team=? AND left_at IS NULL' +
-      ' AND agent<>? ORDER BY agent', room.team, actor).map(row => String(row.agent));
-    for (const recipient of recipients) {
-      const pending = Number((this.database.get(
-        'SELECT (SELECT COUNT(*) FROM messages WHERE recipient=? AND processed_at IS NULL)' +
-        ' + (SELECT COUNT(*) FROM room_deliveries WHERE recipient=? AND processed_at IS NULL) AS n',
-        recipient, recipient) as { n?: number } | undefined)?.n ?? 0);
-      requireThat(pending < ROOM_CAPACITY, 'LIMIT',
-        'Room delivery capacity reached for ' + recipient + '; recipients can ACK to drain it.');
-    }
-    return this.database.transaction(() => {
+    // The budget stage resolves the recipient set once; the effect writes exactly those rows.
+    const recipients: string[] = [];
+    // Bound to the service, not to the budget literal the getter lives in.
+    const pendingFor = (recipient: string) => this.pendingFor(recipient);
+    // Identity (band A) ran outside, at the store front door; the runner re-reads only facts.
+    return gateTransaction(this.gate, this.database, {
+      stages: [this.budgetStage(room, actor, recipients), this.qualityStage()],
+      identity: this.identityStage(), actor, request,
+      context: () => ({ actor, op: 'room.post', requestId: request.requestId, now: Date.now(), authority,
+        budget: {
+          // Mail capacity belongs to the send front door; the room count is live per post.
+          peerPending: 0, controlPending: 0,
+          get roomPending() {
+            let pending = 0;
+            for (const recipient of recipients) pending = Math.max(pending, pendingFor(recipient));
+            return pending;
+          } } }),
+      permissionHook: () => requireThat(this.member(room.team, actor), 'DENIED',
+        'Only an active team member may post to its room.'),
+      replay: () => this.postReplay(actor, request),
+      record: decision => this.recordGate(decision),
+    }, () => {
       const id = randomUUID(), now = Date.now();
       this.database.run(
         'INSERT INTO room_messages(id,room,sender,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
@@ -162,6 +169,49 @@ export class RoomService {
         actor, request.requestId, digest(request), JSON.stringify(result), id);
       return result;
     });
+  }
+  // Phase 25: the receipt probe. A retry returns the stored result and records nothing.
+  private postReplay(actor: string, request: RoomPost): RoomPostResult | undefined {
+    const prior = this.database.get('SELECT digest, result FROM room_operations WHERE actor=? AND request_id=?',
+      actor, request.requestId) as { digest?: string; result?: string } | undefined;
+    if (!prior) return undefined;
+    requireThat(prior.digest === digest(request), 'CONFLICT',
+      'Request ID already has different canonical input.');
+    try { return JSON.parse(String(prior.result)) as RoomPostResult; }
+    catch { throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt room receipt; preserve history.'); }
+  }
+  // Phase 30: one live count per post; the per-recipient refusal still names the recipient.
+  private budgetStage(room: RoomRow, actor: string, recipients: string[]): GateStage {
+    return { id: 'budget', phase: 30, fail: 'closed', check: ({ context }) => {
+      recipients.push(...this.database.all('SELECT agent FROM team_members WHERE team=? AND left_at IS NULL' +
+        ' AND agent<>? ORDER BY agent', room.team, actor).map(row => String(row.agent)));
+      const pending = context.budget ? context.budget.roomPending : 0;
+      if (pending < ROOM_CAPACITY) return { kind: 'allow' };
+      for (const recipient of recipients)
+        requireThat(this.pendingFor(recipient) < ROOM_CAPACITY, 'LIMIT',
+          'Room delivery capacity reached for ' + recipient + '; recipients can ACK to drain it.');
+      return { kind: 'allow' };
+    } };
+  }
+  private pendingFor(recipient: string): number {
+    return Number((this.database.get(
+      'SELECT (SELECT COUNT(*) FROM messages WHERE recipient=? AND processed_at IS NULL)' +
+      ' + (SELECT COUNT(*) FROM room_deliveries WHERE recipient=? AND processed_at IS NULL) AS n',
+      recipient, recipient) as { n?: number } | undefined)?.n ?? 0);
+  }
+  private identityStage(): GateStage {
+    return { id: 'identity.binding', phase: 10, fail: 'closed',
+      check: ({ request, context }) => identityVerdict(request.op, context.authority) };
+  }
+  private qualityStage(): GateStage {
+    return { id: 'quality.alignment', phase: 40, fail: 'open-recorded',
+      check: ({ request, context }) => applyExternal(context.external?.['quality.alignment'], context,
+        { stage: 'quality.alignment', subjectDigest: digest({ op: request.op, actor: context.actor, request }),
+          fail: 'open-recorded' }) };
+  }
+  private recordGate(decision: GateRecord): void {
+    this.database.run(GATE_DECISION_INSERT, decision.actor, decision.stage, decision.verdict, decision.code,
+      decision.reason, decision.op, decision.requestId, decision.subjectDigest, decision.at);
   }
 
   read(actor: string, request: RoomRead): RoomReadResult {

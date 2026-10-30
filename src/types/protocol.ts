@@ -3,8 +3,9 @@ import { AgentSchema, Id } from './policy.ts';
 import { ISSUE_CATEGORIES } from './issue.ts';
 import { BindingSchema } from './storage.ts';
 import {
-  AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
-  PlanTaskSchema, RetirePolicySchema, RoomPolicySchema, RoomSummarySchema, TaskSchema, TeamSchema, TeamViewSchema, TopologySchema,
+  AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, GrantCapabilitySchema, GrantScopeSchema, LaunchSchema,
+  MemberGrantViewSchema, MemberInputSchema, MemberSlotSchema, PlanTaskSchema, RetirePolicySchema, RoomPolicySchema,
+  RoomSummarySchema, TaskSchema, TeamSchema, TeamViewSchema, TopologySchema,
 } from './org.ts';
 
 export const ErrorCodeSchema = z.enum([
@@ -121,6 +122,23 @@ export const DispatchSchema = z.strictObject({
   claims: z.array(ClaimRequestSchema).max(8).default([]),
   assignee: Id.optional(), parent: Id.optional(),
 });
+// Pillar 2 (§2.5): per-member permission grants. Both are authority mutations: a fenced
+// session cannot grant itself authority, and a grant may only add what the blueprint lacks.
+export const MemberGrantSchema = z.strictObject({
+  op: z.literal('member.grant'), requestId: Id, agent: Id,
+  capability: GrantCapabilitySchema,
+  scope: GrantScopeSchema.optional()
+    .describe('Required for compose and scale (templates); retireOwn is always "own"; omit for boolean capabilities.'),
+  expiresAt: z.number().int().min(0).optional()
+    .describe('Absolute epoch milliseconds. Omit for a grant that does not expire.'),
+  reason,
+});
+export const MemberRevokeSchema = z.strictObject({
+  op: z.literal('member.revoke'), requestId: Id, agent: Id,
+  capability: GrantCapabilitySchema,
+  scope: GrantScopeSchema.optional().describe('The same scope the grant was made with; omit for boolean capabilities.'),
+  reason,
+});
 export const ReportSchema = z.strictObject({ op: z.literal('report'), requestId: Id, assignment: Id, evidence });
 export const FinalizeSchema = z.strictObject({
   op: z.literal('finalize'), requestId: Id, assignment: Id, decision: z.enum(['accept', 'rework']),
@@ -213,7 +231,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   TeamLaunchSchema, TeamReconcileSchema, TeamRoomSchema,
   RoomGrantSchema, RoomRevokeSchema, RoomRequestSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
-  AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
+  AssignSchema, MemberGrantSchema, MemberRevokeSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);
 export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
@@ -222,7 +240,7 @@ export const OrgMutationOpSchema = z.enum([
   'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.archive',
   'team.launch', 'team.reconcile', 'team.room',
   'task.create', 'task.deps', 'feature.plan', 'dispatch',
-  'assign', 'report', 'finalize', 'complete', 'fail',
+  'assign', 'report', 'finalize', 'complete', 'fail', 'member.grant', 'member.revoke',
 ]);
 export const OrgMutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: OrgMutationOpSchema, id: Id,
@@ -231,6 +249,7 @@ export const OrgMutationResultSchema = z.strictObject({
   assignment: AssignmentSchema.optional(), claims: z.array(ClaimSchema).optional(),
   room: RoomSummarySchema.nullable().optional(), intent: Id.optional(),
   launches: z.array(LaunchSchema).max(64).optional(),
+  grant: MemberGrantViewSchema.optional(),
 });
 export const MessageSchema = z.strictObject({
   id: Id, sequence, projectId: Id, sender: Id, recipient: Id, conversationId: Id,

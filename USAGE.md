@@ -586,6 +586,22 @@ same-session extension reload adopts its existing attempt; a definitively dead
 process is reaped with an audit row, while another live process gets `CONFLICT`.
 - `team.room` `{requestId, team, enabled, reason}` — principal or owner opens or closes an optional room; required cannot be closed, forbidden cannot be opened.
 - `room.grant` / `room.revoke` `{requestId, room, agent, reason}` — principal or owner grants read-only observer access (max 8 active grants per agent) or revokes it; the grantee receives one durable control notice.
+- `member.grant` `{requestId, agent, capability, scope?, expiresAt?, reason}` — adds one
+  capability to one member with **no rebind and no restart**. Grantable capabilities are exactly
+  the blueprint permission fields: `mayAssign`, `mayDispatch`, `compose {templates}`,
+  `scale {templates, scope?}`, `retireOwn`, `readProjectAssignments`. `retireOwn` may be
+  granted only as `own`, never `all`. A grant may only ADD what the role's blueprint permission
+  does not already give — the blueprint stays the only owner of removal, so a grant can never
+  weaken or revoke a blueprint capability (that is a fenced blueprint edit). Who may grant: the
+  owner, or an actor whose effective permission already holds that capability and who created the
+  target's team; nobody delegates authority they lack. The grantee must be a declared member.
+  Limit: 16 active grants per agent. `expiresAt` is absolute epoch milliseconds; omit it for a
+  grant that does not expire. The grantee receives one durable control notice and the capability
+  applies on its next operation.
+- `member.revoke` `{requestId, agent, capability, scope?, reason}` — revokes that exact grant
+  (same capability and scope), effective immediately for the next operation, and writes the same
+  kind of control notice. Revoking needs the same authority as granting. Both ops are authority
+  mutations, so a session fenced by a rebind cannot use them.
 - `room.request` `{requestId, room, reason}` — a non-member asks the team principal for read access; both requester and principal receive control messages. It does not grant access.
 - `team.drain` / `team.retire` / `team.archive` `{requestId, team}` — retire and archive close the room; drain leaves it open for wrap-up.
 

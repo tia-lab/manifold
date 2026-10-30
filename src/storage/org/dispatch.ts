@@ -1,4 +1,5 @@
 import type { Request } from '../../types/protocol.ts'
+import type { AuthorityView } from '../../types/gate.ts'
 import { ManifoldError } from '../../errors.ts'
 import { OrgCore } from './core.ts'
 import { assignmentPage, phasePage } from './assignment-reads.ts'
@@ -7,11 +8,20 @@ import * as teams from './teams.ts'
 import * as tasks from './tasks.ts'
 import * as assignments from './assignments.ts'
 import * as compose from './compose.ts'
+import * as grants from './grants.ts'
 
 
 export class OrgStorage extends OrgCore {
-  execute(actor: string, request: Request) {
+  execute(actor: string, request: Request, authority?: AuthorityView) {
+    // Pillar 5 band A already resolved identity OUTSIDE the mutation transaction; mutate()
+    // consumes these facts, and a view from an earlier call is never left behind. It is set
+    // before assertCurrent so the carried fence set, not a digest comparison, decides §2.3.
+    this.setAuthority(authority)
     this.assertCurrent()
+    try { return this.route(actor, request) } finally { this.setAuthority(undefined) }
+  }
+
+  private route(actor: string, request: Request) {
     switch (request.op) {
       case 'whoami': return { ok: true, ...reads.whoami(this, actor) }
       case 'org.status': return { ok: true, ...reads.status(this) }
@@ -41,6 +51,8 @@ export class OrgStorage extends OrgCore {
       case 'finalize': return { ok: true, result: assignments.finalize(this, actor, request) }
       case 'complete': return { ok: true, result: assignments.complete(this, actor, request) }
       case 'fail': return { ok: true, result: assignments.fail(this, actor, request) }
+      case 'member.grant': return { ok: true, result: grants.grant(this, actor, request) }
+      case 'member.revoke': return { ok: true, result: grants.revoke(this, actor, request) }
       default: throw new ManifoldError('INVALID_REQUEST', 'Not an organization operation.')}
   }
 

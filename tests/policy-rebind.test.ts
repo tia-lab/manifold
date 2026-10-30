@@ -167,16 +167,31 @@ test('rebind with an idle live attempt advances generation and keeps messaging a
   const sent = store.execute(live, { op: 'send', requestId: 'after-rebind', to: 'worker', conversationId: 'c', body: 'alive' });
   assert.equal((sent as { ok: boolean }).ok, true);
   assert.equal((store.execute(live, { op: 'status' }) as { ok: boolean }).ok, true);
-  // Authority mutation is revoked until the session restarts.
+  // R2 additive (.dev/phase0-arch.md §2.4): adding one agent changes nothing an existing
+  // session relies on, so the classifier fences only the added id and this session KEEPS
+  // authority — the fence no longer refuses it. The fixture has no teams blueprint, so the
+  // org layer refuses the mutation instead: only the fence decision changed.
   assert.throws(() => store.execute(live, {
     op: 'task.create', requestId: 'stale-authority', feature: 'f', kind: 'implement', body: 'work',
-  }), { code: 'STALE_POLICY' });
+  }), { code: 'DENIED', message: /No owner blueprint/ });
   store.release(live); store.close();
 
   // A new binding starts on the new generation.
   const reopened = f.open(), fresh = reopened.bind('human', 'fresh');
   assert.equal(Number(rows(f.root, 'SELECT policy_generation FROM attempts WHERE id=?', fresh.attemptId)[0].policy_generation), 2);
   reopened.release(fresh); reopened.close();
+
+  // Sibling assertion added for Pillar 2 slice 2b: the R2 narrowing above must not be read as
+  // "a rebind no longer revokes authority". A limits change is R1, which fences every live
+  // attempt, so the very same operation is refused again.
+  const limits = f.open(), fenced = limits.bind('human', 'fenced');
+  f.limits.maxActiveAttempts = 9;
+  f.save();
+  rebind(f.root, 'limits change fences everyone');
+  assert.throws(() => limits.execute(fenced, {
+    op: 'task.create', requestId: 'stale-authority-r1', feature: 'f', kind: 'implement', body: 'work',
+  }), { code: 'STALE_POLICY', message: /Project limits changed \(R1\)/ });
+  limits.release(fenced); limits.close();
 });
 
 test('rebind refuses an active assignment', t => {

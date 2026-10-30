@@ -69,6 +69,8 @@ Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,ro
 Do not assume `launched` in the first response. Use `team.reconcile` for an
 `uncertain` row only after observing the exact name and pane.
 `team.room {requestId,team,enabled,reason}`; `room.grant {requestId,room,agent,reason}`; `room.revoke {requestId,room,agent,reason}`;
+`member.grant {requestId,agent,capability,scope?,expiresAt?,reason}` adds one capability to one member with no restart (owner, or a grantor whose effective permission already holds it and who created the target team; `compose/scale` need `{templates}`, `retireOwn` is always `own`, max 16 active);
+`member.revoke {requestId,agent,capability,scope?,reason}` removes that exact grant immediately;
 `room.request {requestId,room,reason}` asks the principal, without granting access.
 `team.launch {requestId,intent}`;
 `team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;
