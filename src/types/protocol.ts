@@ -267,7 +267,9 @@ export const MessageSchema = z.strictObject({
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
 export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable(),
   roomItems: z.array(RoomDeliveryItemSchema).optional() });
-export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
+export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence,
+  /** Pillar 1 (§3.3): unread priority mail for this recipient; absent when zero, as today. */
+  priorityPending: sequence.optional() });
 export const PeerSchema = AgentSchema.extend({
   canSend: z.boolean(), canReceive: z.boolean(),
   canSendTo: z.boolean(), canReceiveFrom: z.boolean(), bindingRegistered: z.boolean(),

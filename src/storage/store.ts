@@ -583,18 +583,28 @@ export class Store {
       }
       const { ok: _ok, ...identity } = who;
       const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n);
+      // Pillar 1 (§3.3): priority mail lists first and stays stable on `seq` inside each group.
+      // Per-recipient pending is already bounded (peer + priority + control rations), so the sort
+      // is trivial; the `priority` key appears only on a priority row, which keeps an inbox with
+      // no priority mail byte-identical to today.
       const pendingMessages = this.database.all(
-        'SELECT id, sender, conversation, created_at FROM messages INDEXED BY inbox_pending' +
-        ' WHERE recipient=? AND processed_at IS NULL ORDER BY seq LIMIT 5', binding.agentId)
+        'SELECT id, sender, conversation, created_at, priority FROM messages INDEXED BY inbox_pending' +
+        ' WHERE recipient=? AND processed_at IS NULL ORDER BY priority DESC, seq LIMIT 5', binding.agentId)
         .map(row => ({ id: row.id, sender: row.sender, conversationId: row.conversation,
-          kind: 'note', createdAt: row.created_at }));
+          kind: 'note', createdAt: row.created_at, ...(Number(row.priority) === 1 ? { priority: true } : {}) }));
       const pendingRooms = this.rooms.pending(binding.agentId, 5);
       return { ok: true, whoami: identity, assignments: page.items, next: page.next,
         pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms };
     }
-    if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
-      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n)
-        + this.rooms.pendingCount(binding.agentId) };
+    if (request.op === 'status') {
+      // Pillar 1 (§3.3): the receiver marker is one bounded count on the priority partial index,
+      // reported only when non-zero so a project with no priority mail keeps today's bytes.
+      const priorityPending = Number(this.database.get(PRIORITY_PENDING, binding.agentId)!.n);
+      return { ok: true, projectId: this.policy.projectId, binding,
+        pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n)
+          + this.rooms.pendingCount(binding.agentId),
+        ...(priorityPending ? { priorityPending } : {}) };
+    }
     if (request.op === 'peers') {
       const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)

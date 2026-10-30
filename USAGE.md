@@ -501,6 +501,7 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `send` `{requestId, to, conversationId, body, correlationId?}` — `conversationId` is yours to
   choose for a new thread; reuse it for replies.
 - `ack` `{requestId, messageId}` — the exact id; reading does not ack.
+- `send` with `{priority: true, reason: "…"}` interrupts: only a role holding `canInterrupt` (blueprint field or `member.grant`) may send it, it draws on its own per-recipient ration of 8 unread items and writes one append-only `priority_sends` audit row with the mandatory reason, and it surfaces a marked follow-up notice that lists priority mail first — it cannot force a stopped session to run.
 
 ### Planning and assignment
 - `task.create` `{requestId, feature, kind, deps?, body}` — creates an unassigned task. `feature` is a free-form project label, not a foreign key; there is no feature create/list registry. Reuse the label for related tasks. `assign` remains the authoritative owner operation; `org.tasks` returns the active assignment's `assignee` (or `null`).
