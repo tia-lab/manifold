@@ -133,13 +133,15 @@ export const PermissionSchema = z.strictObject({
   retireOwn: z.enum(['none', 'own', 'all']).default('none'),
   /** Opt-in read-only project assignment summary; never exposes goals, acceptance or evidence. */
   readProjectAssignments: z.boolean().default(false),
+  /** Pillar 1 (§3.3): may this role interrupt a recipient with a priority send? */
+  canInterrupt: z.boolean().default(false),
 });
 
 // Pillar 2 (§2.5): per-member grants. A grant is a durable permission DELTA read at check
 // time; it may only add a capability the blueprint does not give that role, never remove or
 // weaken one. Grantable capabilities are exactly PermissionSchema's fields.
 export const GrantCapabilitySchema = z.enum([
-  'mayAssign', 'mayDispatch', 'compose', 'scale', 'retireOwn', 'readProjectAssignments',
+  'mayAssign', 'mayDispatch', 'compose', 'scale', 'retireOwn', 'readProjectAssignments', 'canInterrupt',
 ]);
 export type GrantCapability = z.infer<typeof GrantCapabilitySchema>;
 export const GrantScopeSchema = z.union([

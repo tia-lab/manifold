@@ -37,6 +37,13 @@ export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
   body: z.string().min(1).max(65536).refine(s => Buffer.byteLength(JSON.stringify(s), 'utf8') <= 65536),
   correlationId: Id.optional(),
+  // Pillar 1 (§3.3): a priority send is a normal message row plus a flag, so both fields stay
+  // optional and a request without them parses exactly as it did before (no default is
+  // materialised, so the retry digest of an unflagged send is unchanged).
+  priority: z.boolean().optional()
+    .describe('Interrupt the recipient: requires canInterrupt, a reason, and the per-recipient priority ration.'),
+  reason: z.string().min(1).max(4096).optional()
+    .describe('Why the recipient must stop and read now; required with priority, audited on accept.'),
 });
 export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,

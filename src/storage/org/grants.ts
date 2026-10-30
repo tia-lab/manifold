@@ -20,10 +20,12 @@ import type { OrgCore } from './core.ts'
 
 const GRANT_CAP = 16
 const LIVE_TEAMS = "('proposed','forming','active','draining')"
-const BOOLEAN_CAPABILITIES: ReadonlySet<GrantCapability> = new Set(['mayAssign', 'mayDispatch', 'readProjectAssignments'])
+const BOOLEAN_CAPABILITIES: ReadonlySet<GrantCapability> =
+  new Set(['mayAssign', 'mayDispatch', 'readProjectAssignments', 'canInterrupt'])
 
 /** The permission a role has with no blueprint entry: exactly PermissionSchema's defaults. */
-const NO_PERMISSION: Permission = { mayAssign: false, mayDispatch: false, retireOwn: 'none', readProjectAssignments: false }
+const NO_PERMISSION: Permission = {
+  mayAssign: false, mayDispatch: false, retireOwn: 'none', readProjectAssignments: false, canInterrupt: false }
 
 export interface ActiveGrant {
   readonly capability: GrantCapability
@@ -67,6 +69,7 @@ export function effectivePermission(blueprint: Permission | undefined, grants: r
   if (granted('mayAssign')) effective.mayAssign = true
   if (granted('mayDispatch')) effective.mayDispatch = true
   if (granted('readProjectAssignments')) effective.readProjectAssignments = true
+  if (granted('canInterrupt')) effective.canInterrupt = true
   const compose = [...new Set([...(base.compose?.templates ?? []), ...templatesOf('compose')])]
   if (compose.length) effective.compose = { ...(base.compose ?? {}), templates: compose }
   const scale = [...new Set([...(base.scale?.templates ?? []), ...templatesOf('scale')])]
@@ -85,6 +88,7 @@ export function holds(effective: Permission, capability: GrantCapability, scope:
   if (capability === 'mayAssign') return effective.mayAssign
   if (capability === 'mayDispatch') return effective.mayDispatch
   if (capability === 'readProjectAssignments') return effective.readProjectAssignments
+  if (capability === 'canInterrupt') return effective.canInterrupt
   if (capability === 'retireOwn') return effective.retireOwn !== 'none'
   if (scope === null || typeof scope !== 'object') return false
   const templates = scope.templates

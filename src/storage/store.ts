@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
-import { ATTEMPT_AUTHORITY_QUERY, GATE_DECISION_INSERT, INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY,
-  POLICY_REVISION_EXISTS, REVISION_QUERY } from './schema.ts';
+import { ATTEMPT_AUTHORITY_QUERY, GATE_DECISION_INSERT, INBOX_QUERY, MESSAGES_PRIORITY_COLUMN,
+  OUTBOX_QUERY, OBSERVATION_QUERY, POLICY_REVISION_EXISTS, PRIORITY_AUDIT_INSERT, PRIORITY_PENDING,
+  PRIORITY_SCHEMA, REVISION_QUERY } from './schema.ts';
+import { ensureColumn } from './org/schema.ts';
 import { CONTROL_SENDER, canSend, digest, findAgent, permitSend, projectRoot } from '../policy.ts';
 import { loadActiveConfiguration } from '../loader/index.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org/index.ts';
@@ -28,11 +30,16 @@ import type { Ack, Message, MutationResult, OrgMutationResult, Request, Send } f
 // routing and uses its own bounded budget instead of the 64-message peer budget.
 const PEER_CAPACITY = 64;
 const CONTROL_CAPACITY = 64;
+// Pillar 1 (3.3, D-P0-20): the priority ration is a code constant in this slice, counted per
+// recipient, and separate from both 64-message budgets above.
+const PRIORITY_CAPACITY = 8;
 interface AttemptAuthorityRow {
   attempt_generation?: number; policy?: string; blueprint?: string; limits?: string; active_generation?: number;
   fence_generation?: number | null; fence_scope?: string | null; fence_reason?: string | null;
 }
-const PEER_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender<>?';
+// A priority row spends the priority ration only, so it is not counted against peer capacity
+// (3.3(3)); with no priority rows present this is exactly the query it has always been.
+const PEER_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender<>? AND priority=0';
 const CONTROL_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender=?';
 // Mirrors transport.connectionOptions' server refinement; keep them in sync.
 const serverReference = (value: string): boolean => {
@@ -117,6 +124,10 @@ export class Store {
       }
     }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
+    // Pillar 1 (3.3): the flag column is additive, so an existing database gains it here,
+    // before the ration index and the append-only audit table that name it.
+    ensureColumn(this.database.db, 'messages', 'priority', MESSAGES_PRIORITY_COLUMN);
+    this.database.db.exec(PRIORITY_SCHEMA);
     // Steady state is one read; a write happens only when the table is over the cap.
     this.pruneStoredMessages();
     this.rooms.prune();
@@ -219,15 +230,33 @@ export class Store {
   private permissionStage(): GateStage {
     return { id: 'permission', phase: 20, fail: 'closed',
       check: ({ actor, request }) => {
-        if (request.op === 'send') permitSend(this.policy, actor, request.to);
+        if (request.op !== 'send') return { kind: 'allow' };
+        permitSend(this.policy, actor, request.to);
+        // Pillar 1 (3.3(2), 3.3(4)): interrupting is an explicit capability - blueprint field
+        // OR member grant, read through the EFFECTIVE permission - and it always carries a
+        // reason. Both refusals happen here, inside the send transaction, before any insert.
+        if (request.priority !== true) return { kind: 'allow' };
+        requireThat(typeof request.reason === 'string' && request.reason.trim().length > 0, 'INVALID_REQUEST',
+          'A priority send requires a reason: state why this recipient must stop and read now.');
+        requireThat(this.org.effectivePermissionOf(actor).canInterrupt, 'DENIED',
+          'Role(s) without canInterrupt may not send priority mail; the owner can grant it with member.grant.');
         return { kind: 'allow' };
       } };
   }
   // Phase 30: rationing is cheap and numeric, and must work with no model reachable.
   private budgetStage(op: 'send' | 'ack'): GateStage {
     return { id: 'budget', phase: 30, fail: 'closed',
-      check: ({ context }) => {
+      check: ({ context, request }) => {
         if (op !== 'send') return { kind: 'allow' };
+        // Pillar 1 (3.3(3)): a priority send is rationed per recipient from its own small
+        // budget; it never spends, and is never spent by, the 64-message peer budget.
+        if (request.op === 'send' && request.priority === true) {
+          const priorityPending = Number((this.database.get(PRIORITY_PENDING, request.to) as { n: number }).n);
+          requireThat(priorityPending < PRIORITY_CAPACITY, 'LIMIT',
+            'Priority ration reached for this recipient (' + PRIORITY_CAPACITY +
+            ' unread); they can still ACK to drain it.');
+          return { kind: 'allow' };
+        }
         const pending = context.budget ? context.budget.peerPending : 0;
         requireThat(pending < PEER_CAPACITY, 'LIMIT', 'Peer inbox capacity reached; recipients can still ACK to drain it.');
         return { kind: 'allow' };
@@ -396,10 +425,17 @@ export class Store {
       replay: () => this.replay(binding.agentId, request),
       record: decision => this.recordGate(decision),
     }, () => {
-      const id = randomUUID();
+      const id = randomUUID(), at = Date.now();
+      // 3.3(1): the flag rides the normal immutable row, so ordering stays exactly seq.
+      const priority = request.priority === true;
       const inserted = this.database.run(
-        'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
-        id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, Date.now());
+        'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at,priority) VALUES(?,?,?,?,?,?,?,?)',
+        id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, at,
+        priority ? 1 : 0);
+      // 3.3(4): one append-only audit row per ACCEPTED priority send, with its reason, in the
+      // same transaction as the message and its receipt. Unflagged sends write no such row.
+      if (priority)
+        this.database.run(PRIORITY_AUDIT_INSERT, binding.agentId, request.to, id, String(request.reason), at);
       return this.record(binding.agentId, request, { accepted: true, op: 'send', messageId: id, sequence: Number(inserted.lastInsertRowid) });
     });
   }

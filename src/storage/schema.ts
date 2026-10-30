@@ -16,6 +16,29 @@ export const ATTEMPT_PID_STARTED_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid_s
 // because the column is ensured on every open, before the claim indexes are created.
 export const CLAIM_ROOT_COLUMN = "ALTER TABLE claims ADD COLUMN root_name TEXT NOT NULL DEFAULT 'primary'";
 
+// Pillar 1 (.dev/phase0-arch.md §3.3): a priority send is a NORMAL immutable messages row that
+// carries a flag, plus one append-only audit row per accepted priority send. The column is
+// additive with a default, so every existing row and every unflagged send keeps exactly the
+// order, contents and accounting it has today; unread priority mail is never a prune candidate.
+export const MESSAGES_PRIORITY_COLUMN = 'ALTER TABLE messages ADD COLUMN priority INTEGER NOT NULL DEFAULT 0';
+// The separate ration: unread priority mail for ONE recipient. It never touches the 64-message
+// peer count and the peer count never counts a priority row (see PEER_PENDING in store.ts).
+export const PRIORITY_PENDING = 'SELECT COUNT(*) AS n FROM messages INDEXED BY priority_pending' +
+  ' WHERE recipient=? AND priority=1 AND processed_at IS NULL';
+export const PRIORITY_AUDIT_INSERT = 'INSERT INTO priority_sends(sender,recipient,message,reason,at) VALUES(?,?,?,?,?)';
+export const PRIORITY_SCHEMA = `
+CREATE INDEX IF NOT EXISTS priority_pending ON messages(recipient) WHERE priority=1 AND processed_at IS NULL;
+CREATE TABLE IF NOT EXISTS priority_sends (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+  message TEXT NOT NULL UNIQUE, reason TEXT NOT NULL CHECK(length(trim(reason)) > 0), at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS priority_sends_sender ON priority_sends(sender,at);
+CREATE TRIGGER IF NOT EXISTS immutable_priority_sends BEFORE UPDATE ON priority_sends
+BEGIN SELECT RAISE(ABORT,'immutable priority send'); END;
+CREATE TRIGGER IF NOT EXISTS retain_priority_sends BEFORE DELETE ON priority_sends
+BEGIN SELECT RAISE(ABORT,'retained priority send audit'); END;
+`;
+
 // Pillar 2 (.dev/phase0-arch.md §2.2, §2.8): one retained row per configuration revision that
 // actually came into force, and the durable per-transition affected-agent fence set. Additive
 // tables only, so no version bump: an older runtime still compares generation equality, which
@@ -293,7 +316,8 @@ CREATE TABLE messages (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
   sender TEXT NOT NULL, recipient TEXT NOT NULL, conversation TEXT NOT NULL,
   correlation TEXT, body TEXT NOT NULL, created_at INTEGER NOT NULL,
-  published_at INTEGER, observed_at INTEGER, processed_at INTEGER
+  published_at INTEGER, observed_at INTEGER, processed_at INTEGER,
+  priority INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX inbox_pending ON messages(recipient,seq) WHERE processed_at IS NULL;
 CREATE INDEX observation_pending ON messages(recipient,seq) WHERE observed_at IS NULL AND processed_at IS NULL;
