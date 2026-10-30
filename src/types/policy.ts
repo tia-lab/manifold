@@ -28,6 +28,20 @@ export const ManifestSchema = z.strictObject({
   /** Optional agent feedback channel; absent means disabled. */
   issue: IssueConfigSchema.optional(),
 });
+// Optional project-level multi-root workspace declaration. Absent keeps the
+// single-root contract: the primary root stays the only config/state/DB owner.
+export const WorkspaceRootSchema = z.strictObject({
+  name: Id,
+  path: z.string().min(1).max(4096).refine(
+    value => !/[\u0000-\u001f\u007f]/.test(value),
+    'Workspace root path must not contain control characters.'
+  ),
+});
+export const WorkspaceSchema = z.strictObject({
+  roots: z.array(WorkspaceRootSchema).min(1).max(16),
+});
 export type Agent = z.infer<typeof AgentSchema>;
 export type Manifest = z.infer<typeof ManifestSchema>;
 export type ConnectionProfile = z.infer<typeof ConnectionSchema>;
+export type WorkspaceRoot = z.infer<typeof WorkspaceRootSchema>;
+export type Workspace = z.infer<typeof WorkspaceSchema>;

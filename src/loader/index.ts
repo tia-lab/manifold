@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { Id } from '../types/policy.ts'
+import { Id, WorkspaceSchema } from '../types/policy.ts'
 import type { Manifest } from '../types/policy.ts'
 import { InlineProjectSchema } from '../types/profile.ts'
 import { LimitsSchema } from '../types/limits.ts'
@@ -179,6 +179,7 @@ export const PointerSchema = z
 		allow_multi_profile: z.boolean().optional(),
 		active_profiles: z.array(Id).min(1).max(32).optional(),
 		limits: LimitsSchema,
+		workspace: WorkspaceSchema.optional(),
 		profiles: z
 			.record(Id, ProfileEntrySchema)
 			.refine(
@@ -233,7 +234,12 @@ export const PointerSchema = z
 				})
 		}
 	})
-export const ProjectFileSchema = z.union([InlineProjectSchema, PointerSchema])
+// The inline project file accepts the same optional project-level workspace
+// block as the pointer; absent means the default single-root contract.
+export const InlineProjectFileSchema = InlineProjectSchema.extend({
+	workspace: WorkspaceSchema.optional()
+})
+export const ProjectFileSchema = z.union([InlineProjectFileSchema, PointerSchema])
 const ResolvedSchema = z.strictObject({
 	commit: z
 		.string()

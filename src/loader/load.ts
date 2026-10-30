@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import type { ZodType } from 'zod';
 import { ManifoldError, requireThat } from '../errors.ts';
-import { digest, projectRoot } from '../policy.ts';
+import { digest, projectRoot, resolveWorkspaceRoots } from '../policy.ts';
 import { teamsBlueprintDigest } from '../teams-blueprint.ts';
 import type { InlineProject } from '../types/profile.ts';
 import type { Limits } from '../types/limits.ts';
@@ -190,6 +190,9 @@ export function createLoader(schemas: LoaderSchemas): (rootInput: string) => Loa
     requireThat(project, 'STORAGE_UNAVAILABLE',
       '.pi/manifold/config.json is required; provide an inline profile or profile catalog, ' +
       'or run /manifold init to create a minimal project.');
+    // A declared workspace is validated eagerly so an invalid root fails closed at
+    // load time, before any claim or launch could target it. Absent means no change.
+    if (project.value.workspace) resolveWorkspaceRoots({ root, workspace: project.value.workspace });
     if ('profiles' in project.value) {
       if (journal.present && (journal.affectsActive || project.value.allow_multi_profile)) {
         throw new ManifoldError('STORAGE_UNAVAILABLE',

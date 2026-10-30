@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
+import type { Stats } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { ManifestSchema } from './types/policy.ts';
-import type { Agent, Manifest } from './types/policy.ts';
-import { requireThat } from './errors.ts';
+import type { Agent, Manifest, Workspace } from './types/policy.ts';
+import { ManifoldError, requireThat } from './errors.ts';
 
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -37,6 +38,91 @@ export function safePath(root: string, path: string): string {
   }
   return target;
 }
+// Reserved workspace root name for the primary project root. Declared roots may
+// not reuse it: the primary stays the sole owner of config, state and the DB.
+export const PRIMARY_ROOT_NAME = 'primary';
+const WORKSPACE_STATE_DIR = '.pi/manifold';
+const TRAVERSAL = /(^|[\\/])\.\.([\\/]|$)/;
+
+export interface WorkspaceConfig {
+  /** Primary project root; the only location of config, state and the database. */
+  root: string;
+  /** Optional multi-root declaration; absent keeps single-root behavior. */
+  workspace?: Workspace | undefined;
+}
+
+export interface WorkspaceRoots {
+  /** Realpath of the primary project root. */
+  readonly primary: string;
+  /** Realpath'd root paths by name; it always includes PRIMARY_ROOT_NAME. */
+  readonly roots: ReadonlyMap<string, string>;
+}
+
+function contains(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
+}
+
+function resolveExisting(path: string): string {
+  try { return realpathSync(path); }
+  catch { return path; }
+}
+
+// Validate one declared root directory, failing closed with INVALID_REQUEST.
+function workspaceDirectory(path: string, declared: string): string {
+  let stat: Stats | undefined;
+  try { stat = statSync(path, { throwIfNoEntry: false }); }
+  catch { stat = undefined; }
+  requireThat(stat, 'INVALID_REQUEST', 'Workspace root does not exist: ' + declared + '.');
+  requireThat(stat.isDirectory(), 'INVALID_REQUEST', 'Workspace root is not a directory: ' + declared + '.');
+  try { return realpathSync(path); }
+  catch { throw new ManifoldError('INVALID_REQUEST', 'Workspace root cannot be resolved: ' + declared + '.'); }
+}
+
+/**
+ * Resolve the declared workspace roots once, relative to the primary project
+ * root. With no workspace block this returns the primary root alone, so the
+ * default single-root contract is unchanged. Secondary roots are claim/launch
+ * targets only; the primary remains the sole authority.
+ */
+export function resolveWorkspaceRoots(config: WorkspaceConfig): WorkspaceRoots {
+  let primary: string;
+  try { primary = projectRoot(config.root); }
+  catch { throw new ManifoldError('INVALID_REQUEST', 'Primary project root is not resolvable.'); }
+  const primaryStat = statSync(primary, { throwIfNoEntry: false });
+  requireThat(primaryStat?.isDirectory(), 'INVALID_REQUEST', 'Primary project root is not a directory.');
+  const roots = new Map<string, string>([[PRIMARY_ROOT_NAME, primary]]);
+  if (!config.workspace) return { primary, roots };
+  const stateDir = resolveExisting(join(primary, WORKSPACE_STATE_DIR));
+  for (const declared of config.workspace.roots) {
+    requireThat(declared.name !== PRIMARY_ROOT_NAME, 'INVALID_REQUEST',
+      'Workspace root name ' + PRIMARY_ROOT_NAME + ' is reserved for the primary root.');
+    requireThat(!roots.has(declared.name), 'INVALID_REQUEST',
+      'Duplicate workspace root name: ' + declared.name + '.');
+    requireThat(!TRAVERSAL.test(declared.path), 'INVALID_REQUEST',
+      'Workspace root path must not contain a traversal segment: ' + declared.path + '.');
+    const candidate = isAbsolute(declared.path) ? declared.path : resolve(primary, declared.path);
+    const resolved = workspaceDirectory(candidate, declared.path);
+    requireThat(!contains(resolved, stateDir) && !contains(stateDir, resolved), 'INVALID_REQUEST',
+      'Workspace root must not overlap the Manifold state directory: ' + declared.path + '.');
+    roots.set(declared.name, resolved);
+  }
+  return { primary, roots };
+}
+
+/**
+ * Apply the safePath containment check to a path inside a named workspace root.
+ * Unknown root names fail closed with INVALID_REQUEST; escapes and symlink
+ * components are refused exactly as safePath refuses them.
+ */
+export function safeWorkspacePath(roots: WorkspaceRoots, rootName: string, relPath: string): string {
+  const root = roots.roots.get(rootName);
+  requireThat(root !== undefined, 'INVALID_REQUEST', 'Unknown workspace root: ' + rootName + '.');
+  requireThat(typeof relPath === 'string' && relPath.length > 0, 'INVALID_REQUEST',
+    'Workspace path must be a non-empty string.');
+  return safePath(root, relPath);
+}
+
 export function validatePolicy(input: unknown): Manifest {
   const policy = ManifestSchema.parse(input);
   requireThat(!Object.hasOwn(policy.roles, CONTROL_SENDER), 'INVALID_REQUEST',
