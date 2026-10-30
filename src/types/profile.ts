@@ -17,8 +17,15 @@ const RelativeLaunchCwd = z.string().min(1).max(4096).default('.').refine(
 export const PortableLaunchProfileSchema = z.strictObject({
   ...LaunchProfileSchema.shape,
   cwd: RelativeLaunchCwd,
+  /** Optional declared workspace root; omitted means the primary project root. */
+  root: Id.optional(),
 }).refine(value => !(value.pane && (value.tab || value.newTab)),
-  'A launch profile either pins a pane or provisions one, never both.');
+  'A launch profile either pins a pane or provisions one, never both.')
+  // A root-scoped profile launches inside that named root. The portable cwd stays
+  // relative to the primary root during expansion, so only "." can express it
+  // without a phantom primary-side directory; subpaths await root-aware expansion.
+  .refine(value => !(value.root && value.cwd !== '.'),
+    'A root-scoped launch profile must use cwd "."; the named workspace root is the launch cwd.');
 
 export const PortableLaunchProfilesSchema = z.record(Id, PortableLaunchProfileSchema)
   .refine(value => Object.keys(value).length <= 64, 'At most 64 launch profiles.');

@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ZodType } from 'zod';
-import { digest } from '../policy.ts';
+import { digest, PRIMARY_ROOT_NAME } from '../policy.ts';
+import type { WorkspaceRoots } from '../policy.ts';
+import { WorkspaceSchema } from '../types/policy.ts';
+import type { Workspace } from '../types/policy.ts';
 import { LaunchError, ManifoldError, requireThat } from '../errors.ts';
 import { seatAgents } from './seats.ts';
 import { assertTeamTransition } from '../teams.ts';
@@ -19,6 +24,8 @@ type LaunchPage = Extract<Request, { op: 'org.launches' }>;
 export interface LaunchEnvironment {
   database: Database;
   root: string;
+  /** Declared workspace roots; a root-scoped profile launches inside its named root. */
+  workspaceRoots: WorkspaceRoots;
   humanFacingRole: string;
   teamsBlueprint: TeamsBlueprint | undefined;
   parse<T>(schema: ZodType<T>, value: unknown): T;
@@ -39,6 +46,30 @@ export interface LaunchEnvironment {
 export const NO_LAUNCHER: Launcher = {
   launch: () => { throw new LaunchError('No launch adapter is configured.', false); },
 };
+const CONFIG_PATH = '.pi/manifold/config.json';
+const CONFIG_LIMIT = 64 * 1024;
+/**
+ * Read the optional workspace block from the active project config. Absent (or an
+ * unreadable file) means the default single-root contract: the loader owns config
+ * presence, and a project without one has no secondary roots. A present but
+ * invalid block is refused rather than silently ignored.
+ */
+export function readWorkspaceBlock(root: string): Workspace | undefined {
+  let text: string;
+  try { text = readFileSync(join(root, CONFIG_PATH), 'utf8') }
+  catch { return undefined }
+  requireThat(text.length <= CONFIG_LIMIT, 'INVALID_REQUEST', 'config.json is too large.')
+  let value: unknown;
+  try { value = JSON.parse(text) } catch {
+    throw new ManifoldError('INVALID_REQUEST', 'config.json is not valid JSON.')}
+  const raw = value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as { workspace?: unknown }).workspace
+    : undefined
+  if (raw === undefined) return undefined
+  const parsed = WorkspaceSchema.safeParse(raw)
+  requireThat(parsed.success, 'INVALID_REQUEST', 'Invalid workspace block in config.json.')
+  return parsed.data}
+
 export const NO_PANE_PROVIDER: PaneProvider = {
   provide: () => {
     throw new LaunchError('No pane provider is configured; this profile needs a pinned pane.', false);
@@ -77,6 +108,14 @@ export class LaunchService {
   private readonly env: LaunchEnvironment;
   constructor(env: LaunchEnvironment) { this.env = env; }
   private isHumanFacing(role: string | undefined): boolean { return role === this.env.humanFacingRole; }
+  // A root-scoped profile launches inside its named workspace root. The portable
+  // schema pins cwd to ".", so the named root itself is the only launch directory.
+  private resolveProfile(profile: LaunchProfile): LaunchProfile {
+    if (profile.root === undefined || profile.root === PRIMARY_ROOT_NAME) return profile
+    const target = this.env.workspaceRoots.roots.get(profile.root)
+    requireThat(target, 'INVALID_REQUEST',
+      'Launch profile names an undeclared workspace root: ' + profile.root + '.')
+    return { ...profile, cwd: target }}
   private row(id: string): Launch {
     const row = this.env.database.get('SELECT * FROM launches WHERE id=?', id) as Record<string, unknown> | undefined;
     requireThat(row, 'INVALID_REQUEST', 'Unknown launch.');
@@ -142,11 +181,12 @@ export class LaunchService {
     let provision: PaneProvision;
     try {
       const team = this.env.team(row.team);
-      const base = tabLabel(team.name, this.isHumanFacing(this.role(row.team, row.agent)), profile);
+      const effective = this.resolveProfile(profile);
+      const base = tabLabel(team.name, this.isHumanFacing(this.role(row.team, row.agent)), effective);
       const label = page && page.total > 1 ? base + '-' + (page.page + 1) + '-of-' + page.total : base;
       provision = this.env.paneProvider.provide(row.team, label,
-        { newTab: profile.newTab || Boolean(page && page.page > 0 && page.first),
-          cwd: profile.cwd, env: this.env.launchEnv });
+        { newTab: effective.newTab || Boolean(page && page.page > 0 && page.first),
+          cwd: effective.cwd, env: this.env.launchEnv });
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'unknown provisioning error';
       throw new LaunchError('Pane provisioning failed: ' + detail.slice(0, 512), false);
@@ -350,10 +390,11 @@ export class LaunchService {
           this.relabelPages(relabel);
           relabelled.add(current.team);
         }
-        const pane = current.pane || this.provision(current, profile, pages.get(current.id));
+        const effective = this.resolveProfile(profile);
+        const pane = current.pane || this.provision(current, effective, pages.get(current.id));
         if (!this.markLaunching(current)) continue;
         expected = 'launching';
-        const observed = this.env.launcher.launch({ name: current.name, profileId, profile, pane,
+        const observed = this.env.launcher.launch({ name: current.name, profileId, profile: effective, pane,
           agent: current.agent, root: this.env.root });
         if (observed.status === 'launching') {
           this.settle(current, 'launching', 'Herdr launch accepted; awaiting exact pane observation.', undefined, 'launching');

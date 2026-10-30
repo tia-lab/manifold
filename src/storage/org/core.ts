@@ -2,7 +2,8 @@ import { posix } from 'node:path'
 import type { SQLInputValue } from 'node:sqlite'
 import type { ZodType } from 'zod'
 import { Database } from '../database.ts'
-import { digest, findAgent, safePath } from '../../policy.ts'
+import { digest, findAgent, PRIMARY_ROOT_NAME, resolveWorkspaceRoots, safeWorkspacePath } from '../../policy.ts'
+import type { WorkspaceRoots } from '../../policy.ts'
 import { loadActiveConfiguration } from '../../loader/index.ts'
 import { ManifoldError, requireThat } from '../../errors.ts'
 import type { Manifest } from '../../types/policy.ts'
@@ -15,7 +16,7 @@ import { activeMembers } from '../../teams.ts'
 import { coordinationSignal, dependenciesDone, resolveDeadlines } from '../../coordination.ts'
 import type { OrgMutationResult } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
-import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER } from '../launch.ts'
+import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER, readWorkspaceBlock } from '../launch.ts'
 import { reachable } from '../seats.ts'
 import { ExpectationStore } from '../expectations.ts'
 import { readAssignment } from './assignment-reads.ts'
@@ -33,6 +34,8 @@ export class OrgCore {
   readonly database: Database
   readonly root: string
   readonly policy: Manifest
+  /** Declared workspace roots, resolved once from the active config (primary included). */
+  readonly workspaceRoots: WorkspaceRoots
   readonly teamsBlueprint: TeamsBlueprint | undefined
   readonly hash: string
   readonly limits: Limits
@@ -46,12 +49,15 @@ export class OrgCore {
     notifyAssignment: NotifyAssignment = () => {}) {
     this.database = database
     this.root = root
+    // Resolve the declared roots once: absent workspace => the primary root alone.
+    this.workspaceRoots = resolveWorkspaceRoots({ root, workspace: readWorkspaceBlock(root) })
     this.policy = policy
     this.teamsBlueprint = teamsBlueprint
     this.hash = hash
     this.limits = limits
     this.launchService = new LaunchService({
       database, root, humanFacingRole: policy.humanFacingRole, teamsBlueprint, launcher, paneProvider, launchEnv,
+      workspaceRoots: this.workspaceRoots,
       parse: (schema, value) => this.parse(schema, value),
       team: (id) => this.team(id), requireCompose: (actor, template) => this.requireCompose(actor, template),
       requireScale: (actor, team) => this.requireScale(actor, team), isOwner: (actor) => this.isOwner(actor),
@@ -221,7 +227,17 @@ export class OrgCore {
   reportRound(assignment: string): number {
     const boundary = this.database.get("SELECT MAX(rowid) AS row FROM assignment_phases WHERE assignment=? AND phase='rework'", assignment) as { row?: number } | undefined; return Number((this.database.get('SELECT COUNT(*) AS n FROM assignment_phases WHERE assignment=? AND phase=? AND rowid>?',
           assignment, 'reported', Number(boundary?.row ?? 0)) as { n: number }).n)}
-  private scope(kind: 'path' | 'shared-resource', scope: string): string {
+  // A claim path is relative to its named workspace root; the primary root is the
+  // default and resolves through the same containment check as before.
+  private claimRoot(claim: ClaimInput): string {
+    const name = claim.root ?? PRIMARY_ROOT_NAME
+    requireThat(this.workspaceRoots.roots.has(name), 'INVALID_REQUEST',
+      'Claim root is not a declared workspace root: ' + name + '.')
+    return name}
+  private rootLabel(root: string | undefined): string {
+    const name = root ?? PRIMARY_ROOT_NAME
+    return name === PRIMARY_ROOT_NAME ? '' : ' root ' + name}
+  private scope(kind: 'path' | 'shared-resource', scope: string, rootName: string = PRIMARY_ROOT_NAME): string {
     if (kind === 'shared-resource') {
       requireThat(SHARED_RESOURCES.includes(scope), 'INVALID_REQUEST', 'Unknown shared resource scope.')
       return scope}
@@ -232,29 +248,38 @@ export class OrgCore {
     requireThat(normalized && normalized !== '.' && normalized !== '..' &&
         !normalized.startsWith('../'), 'INVALID_REQUEST',
       'Claim path is outside the canonical project; use a path relative to the project root, for example "src/queue.ts".')
-    safePath(this.root, normalized)
+    safeWorkspacePath(this.workspaceRoots, rootName, normalized)
     return normalized}
   claimScopes(input: ClaimInput[]): ClaimInput[] {
     const scopes = new Map<string, ClaimInput>()
     for (const claim of input) {
+      const root = this.claimRoot(claim)
       const normalized = {
-        kind: claim.kind, scope: this.scope(claim.kind, claim.scope)}
-      requireThat(!scopes.has(normalized.kind + ':' + normalized.scope), 'INVALID_REQUEST', 'Duplicate claim scope.')
-      scopes.set(normalized.kind + ':' + normalized.scope, normalized)}
+        kind: claim.kind, scope: this.scope(claim.kind, claim.scope, root), root}
+      const key = normalized.kind + ':' + root + ':' + normalized.scope
+      requireThat(!scopes.has(key), 'INVALID_REQUEST', 'Duplicate claim scope.')
+      scopes.set(key, normalized)}
     return [...scopes.values()]}
-  private conflict(a: { kind: string; scope: string }, b: { kind: string; scope: string }): boolean {
+  // Shared resources stay project-global; a path claim only collides inside its own root.
+  private conflict(a: { kind: string; scope: string; root?: string },
+    b: { kind: string; scope: string; root?: string }): boolean {
     if (a.kind !== b.kind) return false
     if (a.kind === 'shared-resource') return a.scope === b.scope
+    if ((a.root ?? PRIMARY_ROOT_NAME) !== (b.root ?? PRIMARY_ROOT_NAME)) return false
     return (a.scope === b.scope || a.scope.startsWith(b.scope + '/') || b.scope.startsWith(a.scope + '/'))}
   assertClaims(claims: ClaimInput[], ignore?: string): void {
-    const active = this.database.all('SELECT * FROM claims WHERE released_at IS NULL') as Array<Record<string, SQLInputValue>>
+    const active = this.database.all(
+      'SELECT assignment,kind,scope,root_name FROM claims WHERE released_at IS NULL') as Array<Record<string, SQLInputValue>>
     for (const claim of claims)
       for (const row of active) {
         if (row.assignment === ignore) continue
+        const rowRoot = String(row.root_name ?? PRIMARY_ROOT_NAME)
         requireThat(!this.conflict(claim, {
-            kind: String(row.kind), scope: String(row.scope)}), 'CONFLICT',
-          'Claim ' + claim.kind + ':' + claim.scope + ' conflicts with active assignment ' + row.assignment +
-          ' (claim ' + row.kind + ':' + row.scope + '). Choose a non-overlapping scope.')}}
+            kind: String(row.kind), scope: String(row.scope), root: rowRoot}), 'CONFLICT',
+          'Claim ' + claim.kind + ':' + claim.scope + this.rootLabel(claim.root) +
+          ' conflicts with active assignment ' + row.assignment +
+          ' (claim ' + row.kind + ':' + row.scope + this.rootLabel(rowRoot) +
+          '). Choose a non-overlapping scope.')}}
   release(assignment: string): void {
     this.database.run('UPDATE claims SET released_at=? WHERE assignment=? AND released_at IS NULL', Date.now(), assignment)}
   deps(task: Task, deps: string[]): void {

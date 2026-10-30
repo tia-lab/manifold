@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Database } from '../database.ts'
-import { ATTEMPT_GENERATION_COLUMN, ATTEMPT_PID_COLUMN, ATTEMPT_PID_STARTED_COLUMN, HUMAN_ROLE_COLUMN, ORG_SCHEMA, POLICY_GENERATION_COLUMN, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
+import { ATTEMPT_GENERATION_COLUMN, ATTEMPT_PID_COLUMN, ATTEMPT_PID_STARTED_COLUMN, CLAIM_ROOT_COLUMN, HUMAN_ROLE_COLUMN, ORG_SCHEMA, POLICY_GENERATION_COLUMN, ROOM_SCHEMA, SCHEMA_VERSION, TEAMS_BLUEPRINT_COLUMN } from '../schema.ts'
 import { reconcileBoundary } from '../../coordination.ts'
 import { ManifoldError, requireThat, safeError } from '../../errors.ts'
 import { safePath } from '../../policy.ts'
@@ -73,6 +73,10 @@ function addV5Columns(database: DatabaseSync): void {
 function addV6Columns(database: DatabaseSync): void {
   ensureColumn(database, 'attempts', 'pid', ATTEMPT_PID_COLUMN)
   ensureColumn(database, 'attempts', 'pid_started_at', ATTEMPT_PID_STARTED_COLUMN)}
+// Multi-root claims: the workspace root a path claim is relative to. Additive and
+// default-equivalent — every existing claim row reads back as the primary root.
+function addClaimRoot(database: DatabaseSync): void {
+  ensureColumn(database, 'claims', 'root_name', CLAIM_ROOT_COLUMN)}
 // The creator must be evidence, never a guess: backfill from the immutable create event and
 // refuse the whole migration when a team has no attributable actor.
 function backfillCreator(database: DatabaseSync): void {
@@ -140,6 +144,8 @@ function prepare(root: string, project: string, policy: string, teamsBlueprintDi
     addV3Columns(database)
     addV5Columns(database)
     addV6Columns(database)
+    // The claim-root column must exist before ORG_SCHEMA creates claims_root_active.
+    addClaimRoot(database)
     database.exec(ORG_SCHEMA)
     database.exec(ROOM_SCHEMA)
     backfillCreator(database)
@@ -161,6 +167,7 @@ export function ensureOrgSchema(database: Database, teamsBlueprintDigest: string
   addHumanRoleColumn(database)
   addV5Columns(database.db)
   addV6Columns(database.db)
+  addClaimRoot(database.db)
   rebuildRetentionTriggers(database.db)
   // Existing databases predate the release columns; adding them before ORG_SCHEMA keeps the
   // durable release intent available to every open, not only to the migration path.

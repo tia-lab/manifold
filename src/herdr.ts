@@ -2,6 +2,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { LaunchError, ManifoldError, requireThat } from './errors.ts';
+import { resolveWorkspaceRoots, safeWorkspacePath } from './policy.ts';
+import type { WorkspaceRoots } from './policy.ts';
+import { readWorkspaceBlock } from './storage/launch.ts';
 import { LaunchProfileSchema, LaunchProfilesSchema } from './types/org.ts';
 import type {
   TeamsBlueprint, LaunchInput, LaunchObservation, LaunchProfile, Launcher, PaneProvider, SessionTerminator,
@@ -13,7 +16,13 @@ import type { TabSnapshot } from './panes.ts';
 // blueprint can validate it without importing this runtime module.
 export { LaunchProfileSchema, LaunchProfilesSchema };
 
-export function validateLaunchProfiles(root: string, teamsBlueprint: TeamsBlueprint): void {
+export function validateLaunchProfiles(root: string, teamsBlueprint: TeamsBlueprint,
+  roots?: WorkspaceRoots): void {
+  // Resolve declared roots lazily: a profile without a named root keeps today's
+  // single-root path and never reads the workspace block.
+  let resolved: WorkspaceRoots | undefined;
+  const workspaceRoots = (): WorkspaceRoots =>
+    (resolved ??= roots ?? resolveWorkspaceRoots({ root, workspace: readWorkspaceBlock(root) }));
   for (const [id, profile] of Object.entries(teamsBlueprint.launchProfiles ?? {})) {
     let cwd: string;
     try {
@@ -24,9 +33,19 @@ export function validateLaunchProfiles(root: string, teamsBlueprint: TeamsBluepr
       if (error instanceof ManifoldError) throw error;
       throw new ManifoldError('INVALID_REQUEST', 'Launch profile ' + id + ' cwd is not readable.');
     }
-    const rel = relative(root, cwd);
-    requireThat(rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)), 'INVALID_REQUEST',
-      'Launch profile ' + id + ' cwd is outside the canonical project.');
+    if (profile.root === undefined) {
+      const rel = relative(root, cwd);
+      requireThat(rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)), 'INVALID_REQUEST',
+        'Launch profile ' + id + ' cwd is outside the canonical project.');
+      continue;
+    }
+    // A root-scoped profile launches inside its named root. Expansion leaves cwd at
+    // the primary root (the portable cwd is "."), so that placeholder and a path
+    // already contained by the named root are the only accepted forms.
+    requireThat(workspaceRoots().roots.get(profile.root), 'INVALID_REQUEST',
+      'Launch profile ' + id + ' names an undeclared workspace root: ' + profile.root + '.');
+    if (relative(root, cwd) === '') continue;
+    safeWorkspacePath(workspaceRoots(), profile.root, cwd);
   }
 }
 

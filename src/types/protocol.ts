@@ -28,7 +28,10 @@ const projection = {
   fields: z.array(z.string().min(1).max(64)).min(1).max(32).optional()
     .describe('Return only these item keys from a list read; omit for the full item.'),
 };
-const ClaimRequestSchema = z.strictObject({ kind: z.enum(['path', 'shared-resource']), scope: z.string().min(1).max(1024) });
+const ClaimRequestSchema = z.strictObject({
+  kind: z.enum(['path', 'shared-resource']), scope: z.string().min(1).max(1024),
+  root: Id.optional().describe('Declared workspace root name; omit for the primary root.'),
+});
 export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
   body: z.string().min(1).max(65536).refine(s => Buffer.byteLength(JSON.stringify(s), 'utf8') <= 65536),

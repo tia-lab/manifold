@@ -11,6 +11,10 @@ export const POLICY_GENERATION_COLUMN = 'ALTER TABLE metadata ADD COLUMN policy_
 export const ATTEMPT_GENERATION_COLUMN = 'ALTER TABLE attempts ADD COLUMN policy_generation INTEGER NOT NULL DEFAULT 1';
 export const ATTEMPT_PID_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid INTEGER';
 export const ATTEMPT_PID_STARTED_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid_started_at INTEGER';
+// Multi-root claims: a claim scope is relative to a named workspace root. Additive and
+// default-equivalent (existing rows read back as 'primary'); no version bump is needed
+// because the column is ensured on every open, before the claim indexes are created.
+export const CLAIM_ROOT_COLUMN = "ALTER TABLE claims ADD COLUMN root_name TEXT NOT NULL DEFAULT 'primary'";
 
 export const ORG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS teams (
@@ -61,9 +65,11 @@ CREATE INDEX IF NOT EXISTS assignment_phases_assignment ON assignment_phases(ass
 CREATE TABLE IF NOT EXISTS claims (
   id TEXT PRIMARY KEY, assignment TEXT NOT NULL REFERENCES assignments(id),
   kind TEXT NOT NULL CHECK(kind IN ('path','shared-resource')), scope TEXT NOT NULL,
+  root_name TEXT NOT NULL DEFAULT 'primary',
   acquired_at INTEGER NOT NULL, released_at INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS claims_scope_active ON claims(scope) WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS claims_root_active ON claims(root_name,scope) WHERE released_at IS NULL;
 CREATE INDEX IF NOT EXISTS claims_assignment ON claims(assignment,released_at);
 CREATE TABLE IF NOT EXISTS expectations (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL,

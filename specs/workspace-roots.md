@@ -1,10 +1,11 @@
-# Workspace roots — opt-in multi-root foundation
+# Workspace roots — opt-in multi-root workspace
 
 ## Status
 
-Implemented slice: project-config parsing, validation and path resolution only.
-Claims, the database schema/migrations and launches are **not** changed by this
-slice; they consume these roots in a later slice.
+Implemented: project-config parsing, validation and path resolution (slice 1),
+plus root-scoped path claims, the additive `claims.root_name` column and
+root-scoped launch profiles (slice 2). Secondary roots remain claim/launch
+targets only: config, state and the database stay on the primary root.
 
 ## Scope
 
@@ -101,9 +102,75 @@ refusals; non-existent roots, roots overlapping `.pi/manifold/`, duplicate
 names, the reserved name and the Zod shape; and loader-level refusal for an
 invalid declaration in both inline and profile-pointer configs.
 
+## Claims (slice 2)
+
+A claim names its target root explicitly; omitting it means the primary root, so
+existing requests and all existing rows behave exactly as before.
+
+```json
+{ "op": "assign", "requestId": "a1", "task": "...", "team": "...",
+  "claims": [ { "kind": "path", "scope": "src/queue.ts", "root": "praxis" } ] }
+```
+
+- `ClaimInputSchema`/`ClaimSchema` and the assign/dispatch claim request accept
+  an optional `root: Id`. An undeclared name is `INVALID_REQUEST`.
+- `OrgCore` resolves the declared roots once at construction
+  (`resolveWorkspaceRoots({ root, workspace })`) and resolves every path claim
+  through `safeWorkspacePath(roots, rootName, scope)`, so all existing
+  normalization, traversal, absolute-path and symlink refusals still apply —
+  now inside the named root.
+- Conflict rules: `shared-resource` claims stay project-global and
+  root-agnostic; `path` claims conflict only when the roots match, and then
+  with the unchanged prefix-containment test. `praxis:src/foo` and
+  `primary:src/foo` never collide; `primary:src` still blocks
+  `primary:src/foo`.
+- Persistence: `claims.root_name TEXT NOT NULL DEFAULT 'primary'` with an index
+  on `(root_name, scope) WHERE released_at IS NULL`. The migration is additive
+  via `ensureColumn`, so pre-existing rows read back as `primary` and conflict
+  exactly as before. No schema-version bump: the column is ensured on every open
+  before the claim indexes are created, and the existing version-gated migration
+  chain is untouched.
+- The claim root is never updated, so the existing immutability trigger keeps its
+  column list; a claim's root is fixed at insert.
+
+## Launch profiles (slice 2)
+
+A launched profile may target a named root; omitting it keeps today's behavior.
+
+```json
+{ "launchProfiles": { "scoped": { "kind": "pi", "executable": "pi",
+    "model": "model/id", "cwd": ".", "root": "praxis" } } }
+```
+
+- `LaunchProfileSchema` and the portable compact profile accept an optional
+  `root: Id`. An undeclared name is `INVALID_REQUEST`.
+- `launchProfiles.<id>.cwd` is interpreted relative to that named root. Because
+  compact-profile cwd expansion still happens against the primary root (see the
+  limitation below), a root-scoped profile must use `cwd: "."`, and that
+  requirement is enforced by the portable schema rather than silently ignored.
+- Validation: `validateLaunchProfiles` rejects a cwd that is neither the
+  expansion placeholder (the primary root) nor contained by the named root, using
+  `safeWorkspacePath` semantics, so traversal, absolute escapes and symlink
+  components are refused per root. The realpath and directory checks are
+  unchanged.
+- Launch: `LaunchService` re-bases the profile cwd onto the named root before
+  pane provisioning and before `launcher.launch`, so the pane cwd and the
+  `agent start` cwd are the secondary root, never the primary root.
+
+## Known limitation
+
+Compact-profile `cwd` is still expanded against the primary root by
+`src/loader/expand.ts` before the named root is applied. A root-scoped profile
+therefore expresses its cwd as `"."` (the named root itself); subpaths such as
+`"src/app"` are refused rather than silently resolved into a phantom
+primary-side directory. Supporting subpaths needs root-aware cwd expansion in
+the loader (one function: `expandCwd`/`expandLaunchProfiles`), which is outside
+this dispatch's write scope.
+
 ## Open questions for the next slice
 
-- How a claim or launch names its target root (field on the request versus a
-  per-agent binding) is not decided here.
-- Database schema and migrations for a per-assignment root are not part of this
-  slice; claims currently remain primary-root only.
+- Whether a claim root should be visible in the assignment read model
+  (`ClaimSchema.root` is currently optional and omitted by the legacy reader).
+- Root-aware launch cwd subpaths, which depend on the loader change above.
+- Whether a workspace block change should count as a policy generation change;
+  today only policy, blueprint and limits digests gate a rebind.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ManifoldError } from '../../errors.ts'
-import { digest } from '../../policy.ts'
+import { digest, PRIMARY_ROOT_NAME } from '../../policy.ts'
 import { requireThat } from '../../errors.ts'
 import { effectiveTopology, taskTemplate } from '../../teams-blueprint.ts'
 import type { Assignment, Team } from '../../types/org.ts'
@@ -82,8 +82,8 @@ function createAssignment(host: OrgCore, actor: string, request: Extract<Request
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, request.parent ?? null, task.id, revision, actor, assignee, team.id,
     request.goal, JSON.stringify(request.exclusions), request.acceptance, 'assigned', now, now)
   for (const claim of claims)
-    host.database.run('INSERT INTO claims(id,assignment,kind,scope,acquired_at) VALUES(?,?,?,?,?)', randomUUID(), id,
-      claim.kind, claim.scope, now)
+    host.database.run('INSERT INTO claims(id,assignment,kind,scope,root_name,acquired_at) VALUES(?,?,?,?,?,?)',
+      randomUUID(), id, claim.kind, claim.scope, claim.root ?? PRIMARY_ROOT_NAME, now)
   host.database.run("UPDATE tasks SET state='assigned' WHERE id=?", task.id)
   host.phase(id, waiting ? 'waiting' : 'assigned', waiting ? 'Waiting for task dependencies.' : request.goal, actor, request)
   host.expectations.onAssign(actor, id, now, deadlineMs)

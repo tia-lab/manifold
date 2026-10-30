@@ -73,6 +73,8 @@ export const LaunchProfileSchema = z.strictObject({
   model: z.string().min(1).max(256)
     .refine(value => !/\s/.test(value) && noLaunchSecret(value), 'Model must be a non-secret identifier.'),
   cwd: z.string().min(1).max(4096).refine(value => value.startsWith('/'), 'Launch cwd must be absolute.'),
+  /** Optional declared workspace root the launch cwd is based on; omitted means the primary root. */
+  root: Id.optional(),
   arguments: z.array(z.string().min(1).max(1024)
     .refine(value => noLaunchSecret(value), 'Launch arguments must not contain credentials.')
     .refine(value => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(value), 'Launch arguments must not contain environment assignments.')
@@ -147,9 +149,15 @@ export const TeamsBlueprintSchema = z.strictObject({
 
 export const ClaimKindSchema = z.enum(['path', 'shared-resource']);
 export type ClaimKind = z.infer<typeof ClaimKindSchema>;
-export const ClaimInputSchema = z.strictObject({ kind: ClaimKindSchema, scope: z.string().min(1).max(1024) });
+export const ClaimInputSchema = z.strictObject({
+  kind: ClaimKindSchema, scope: z.string().min(1).max(1024),
+  /** Optional declared workspace root; omitted means the primary root. */
+  root: Id.optional(),
+});
 export const ClaimSchema = z.strictObject({
   id: Id, assignment: Id, kind: ClaimKindSchema, scope: z.string(),
+  /** Workspace root the scope is relative to; omitted means the primary root. */
+  root: Id.optional(),
   acquiredAt: Milliseconds, releasedAt: Milliseconds.nullable(),
 });
 
