@@ -383,6 +383,15 @@ CREATE TABLE IF NOT EXISTS room_readers (
   revoked_at INTEGER,
   PRIMARY KEY (room, agent)
 ) STRICT;
+-- Pillar 3 (3a): the durable per-member-per-room read position behind room.read {unreadOnly}.
+-- Mutable bookkeeping, so no immutability trigger; the advance itself is monotonic (MAX).
+CREATE TABLE IF NOT EXISTS room_cursors (
+  room TEXT NOT NULL REFERENCES rooms(id),
+  agent TEXT NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (room, agent)
+) STRICT;
 CREATE TABLE IF NOT EXISTS room_operations (
   actor TEXT NOT NULL,
   request_id TEXT NOT NULL,

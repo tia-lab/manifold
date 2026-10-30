@@ -222,10 +222,15 @@ export class RoomService {
       'Use org.teams[].room.id for room ids; team names are not room ids.');
     type Row = { seq?: number; id?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
+    // Pillar 3 (3a): with unreadOnly the durable cursor replaces the caller's after, and this
+    // read advances it. That write is read-side bookkeeping — a read stays off the gate — and it
+    // is monotonic (MAX), so a re-read or a stale caller can never rewind the position.
+    const after = request.unreadOnly ? this.cursor(room.id, actor) : request.after;
     const rows = this.database.all('SELECT seq,id,sender,conversation,correlation,body,created_at' +
       ' FROM room_messages WHERE room=? AND seq>? ORDER BY seq LIMIT ?',
-      room.id, request.after, request.limit + 1) as Row[];
+      room.id, after, request.limit + 1) as Row[];
     const window = rows.slice(0, request.limit);
+    if (request.unreadOnly && window.length) this.advanceCursor(room.id, actor, Number(window.at(-1)?.seq ?? after));
     return { ok: true, items: window.map(row => ({ id: String(row.id), sequence: Number(row.seq),
       sender: String(row.sender), conversationId: String(row.conversation),
       correlationId: row.correlation == null ? null : String(row.correlation),
@@ -320,6 +325,34 @@ export class RoomService {
   private reader(room: string, actor: string): boolean {
     return Boolean(this.database.get('SELECT 1 AS ok FROM room_readers' +
       ' WHERE room=? AND agent=? AND revoked_at IS NULL', room, actor));
+  }
+  /** This member's durable read position in one room; 0 until the first unreadOnly read. */
+  private cursor(room: string, actor: string): number {
+    const row = this.database.get('SELECT seq FROM room_cursors WHERE room=? AND agent=?', room, actor) as
+      { seq?: number } | undefined;
+    return Number(row?.seq ?? 0);
+  }
+  /** Monotonic and idempotent: MAX keeps a later position even if an older one is offered. */
+  private advanceCursor(room: string, actor: string, seq: number): void {
+    this.database.run('INSERT INTO room_cursors(room,agent,seq,updated_at) VALUES(?,?,?,?)' +
+      ' ON CONFLICT(room,agent) DO UPDATE SET seq=MAX(seq,excluded.seq), updated_at=excluded.updated_at',
+      room, actor, seq, Date.now());
+  }
+  /**
+   * Pillar 3 (3a): per-room unread counts for every room this identity can read (active member,
+   * active read grant, or the owner), so an agent can skip rooms with nothing new. Bounded by
+   * limit and empty when caught up, so a settled inbox adds nothing to the view.
+   */
+  unreadByRoom(actor: string, limit = 20): Array<{ room: string; unread: number }> {
+    const rows = this.database.all(
+      'SELECT r.id AS room, COUNT(m.seq) AS unread FROM rooms r' +
+      ' JOIN room_messages m ON m.room=r.id AND m.seq > COALESCE(' +
+      '  (SELECT c.seq FROM room_cursors c WHERE c.room=r.id AND c.agent=?), 0)' +
+      ' WHERE (EXISTS (SELECT 1 FROM team_members t WHERE t.team=r.team AND t.agent=? AND t.left_at IS NULL)' +
+      '  OR EXISTS (SELECT 1 FROM room_readers g WHERE g.room=r.id AND g.agent=? AND g.revoked_at IS NULL)' +
+      '  OR ?) GROUP BY r.id ORDER BY r.id LIMIT ?',
+      actor, actor, actor, this.isOwner(actor) ? 1 : 0, limit) as Array<{ room?: string; unread?: number }>;
+    return rows.map(row => ({ room: String(row.room), unread: Number(row.unread) }));
   }
   private isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole;

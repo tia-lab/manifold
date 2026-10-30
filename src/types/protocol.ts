@@ -53,7 +53,12 @@ export const RoomPostSchema = z.strictObject({
   op: z.literal('room.post'), requestId: Id, room: Id, conversationId: Id,
   body: roomBody, correlationId: Id.optional(),
 });
-export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id, ...page });
+export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id,
+  // Pillar 3 (3a): resolve the window from this member's durable cursor and advance it, so
+  // re-orienting is stateless. Absent/false keeps today's caller-supplied after exactly.
+  unreadOnly: z.boolean().default(false)
+    .describe('Return only messages after your durable cursor for this room, then advance it.'),
+  ...page });
 export const RoomMessageSchema = z.strictObject({
   id: Id, sequence, sender: Id, conversationId: Id, correlationId: Id.nullable(),
   body: z.string(), createdAt: sequence,

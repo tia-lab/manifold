@@ -593,8 +593,12 @@ export class Store {
         .map(row => ({ id: row.id, sender: row.sender, conversationId: row.conversation,
           kind: 'note', createdAt: row.created_at, ...(Number(row.priority) === 1 ? { priority: true } : {}) }));
       const pendingRooms = this.rooms.pending(binding.agentId, 5);
+      // Pillar 3 (3a): per-room unread cursors, so an agent skips rooms with nothing new. Only
+      // rooms with unread mail appear, so a caught-up view is exactly today's shape.
+      const roomUnread = this.rooms.unreadByRoom(binding.agentId);
       return { ok: true, whoami: identity, assignments: page.items, next: page.next,
-        pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms };
+        pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms,
+        ...(roomUnread.length ? { roomUnread } : {}) };
     }
     if (request.op === 'status') {
       // Pillar 1 (§3.3): the receiver marker is one bounded count on the priority partial index,
