@@ -54,6 +54,7 @@ the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
 `org.launches {after?,limit?,intent?}`.
 Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.
 Priority: `send {…,priority:true,reason:"…"}` needs `canInterrupt`, draws on its own ration of 8 unread items per recipient, is audited, and only marks the follow-up notice (it never forces a stopped session to run).
+Rooms: `room.read {room, unreadOnly?:true, fields?:[…]}` reads only-new or metadata-only; `room.digest {room}` is a bounded deterministic summary (participants, count, your unread, last-10 previews) that does not move your cursor.
 Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {requestId,task,deps}`;
 `feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`. `feature` is a
 free-form label, not a feature registry; reuse it for related tasks. No feature

@@ -501,6 +501,7 @@ Template policy: room is forbidden, optional or required (absent means optional)
 - `send` `{requestId, to, conversationId, body, correlationId?}` — `conversationId` is yours to
   choose for a new thread; reuse it for replies.
 - `ack` `{requestId, messageId}` — the exact id; reading does not ack.
+- `room.digest` `{room}` — a deterministic, bounded re-orientation summary: capped distinct participants, total message count, your unread count against the durable cursor (never advanced by a digest), and the last 10 message headers with a truncated literal body preview. Same access as `room.read`.
 - `send` with `{priority: true, reason: "…"}` interrupts: only a role holding `canInterrupt` (blueprint field or `member.grant`) may send it, it draws on its own per-recipient ration of 8 unread items and writes one append-only `priority_sends` audit row with the mandatory reason, and it surfaces a marked follow-up notice that lists priority mail first — it cannot force a stopped session to run.
 
 ### Planning and assignment

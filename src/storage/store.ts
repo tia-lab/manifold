@@ -537,8 +537,10 @@ export class Store {
       const authority = this.admit(binding, request);
       return { ok: true, result: this.rooms.post(binding.agentId, request, authority) };
     }
-    if (request.op === 'room.read') {
+    if (request.op === 'room.read' || request.op === 'room.digest') {
       this.guard(binding);
+      // Pillar 3 (3c): a digest is a read too — off the gate, same access check, no cursor move.
+      if (request.op === 'room.digest') return this.rooms.digest(binding.agentId, request);
       const read = this.rooms.read(binding.agentId, request);
       // Pillar 3 (3b): reuse the ONE projection rule; no fields means the untouched read.
       return 'fields' in request && request.fields ? this.project(read, request.fields) : read;

@@ -3,7 +3,9 @@ import { ManifoldError, requireThat } from '../errors.ts';
 import { CONTROL_SENDER, digest, findAgent } from '../policy.ts';
 import type { Limits } from '../types/limits.ts';
 import type { Manifest } from '../types/policy.ts';
-import { RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema, RoomRequestSchema, RoomRevokeSchema } from '../types/protocol.ts';
+import { ROOM_DIGEST_PARTICIPANTS, ROOM_DIGEST_PREVIEW, ROOM_DIGEST_RECENT, RoomDigestResultSchema,
+  RoomDigestSchema, RoomGrantSchema, RoomPostResultSchema, RoomPostSchema, RoomReadSchema,
+  RoomRequestSchema, RoomRevokeSchema } from '../types/protocol.ts';
 import type { Ack } from '../types/protocol.ts';
 import type { Database } from './database.ts';
 import { GateRunner, applyExternal, gateTransaction, identityVerdict } from './gate.ts';
@@ -12,6 +14,8 @@ import type { AuthorityView, GateRecord, GateStage } from '../types/gate.ts';
 
 export type RoomPost = import('zod').infer<typeof RoomPostSchema>;
 export type RoomRead = import('zod').infer<typeof RoomReadSchema>;
+export type RoomDigest = import('zod').infer<typeof RoomDigestSchema>;
+export type RoomDigestResult = import('zod').infer<typeof RoomDigestResultSchema>;
 export type RoomPostResult = import('zod').infer<typeof RoomPostResultSchema>;
 export type RoomGrant = import('zod').infer<typeof RoomGrantSchema>;
 export type RoomRevoke = import('zod').infer<typeof RoomRevokeSchema>;
@@ -216,10 +220,7 @@ export class RoomService {
 
   read(actor: string, request: RoomRead): RoomReadResult {
     const room = this.room(request.room);
-    requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'ROOM_NOT_GRANTED',
-      'Room exists, but this identity has no active membership or room read grant. ' +
-      'A grant is announced by a control message in inbox/now.pendingMessages; ACK it and retry. ' +
-      'Use org.teams[].room.id for room ids; team names are not room ids.');
+    this.requireReadable(room, actor);
     type Row = { seq?: number; id?: string; sender?: string; conversation?: string;
       correlation?: string | null; body?: string; created_at?: number };
     // Pillar 3 (3a): with unreadOnly the durable cursor replaces the caller's after, and this
@@ -325,6 +326,35 @@ export class RoomService {
   private reader(room: string, actor: string): boolean {
     return Boolean(this.database.get('SELECT 1 AS ok FROM room_readers' +
       ' WHERE room=? AND agent=? AND revoked_at IS NULL', room, actor));
+  }
+  /** The ONE access rule for room reads: active member, active read grant, or the owner. */
+  private requireReadable(room: RoomRow, actor: string): void {
+    requireThat(this.member(room.team, actor) || this.isOwner(actor) || this.reader(room.id, actor), 'ROOM_NOT_GRANTED',
+      'Room exists, but this identity has no active membership or room read grant. ' +
+      'A grant is announced by a control message in inbox/now.pendingMessages; ACK it and retry. ' +
+      'Use org.teams[].room.id for room ids; team names are not room ids.');
+  }
+  /**
+   * Pillar 3 (3c): cheap re-orientation. DETERMINISTIC and BOUNDED — pure SQL over real
+   * room_messages rows, no model, no compact provider, no network — so the same room state always
+   * yields the same digest and no value is ever invented: `preview` is a literal prefix of the
+   * stored body. Same access rule as read, off the gate, and it never advances the 3a cursor.
+   * `recent` is ordered oldest-first among the last N, matching room.read's seq order.
+   */
+  digest(actor: string, request: RoomDigest): RoomDigestResult {
+    const room = this.room(request.room);
+    this.requireReadable(room, actor);
+    const participants = this.database.all('SELECT DISTINCT sender FROM room_messages WHERE room=?' +
+      ' ORDER BY sender LIMIT ?', room.id, ROOM_DIGEST_PARTICIPANTS).map(row => String(row.sender));
+    const messageCount = Number(this.database.get(
+      'SELECT COUNT(*) AS n FROM room_messages WHERE room=?', room.id)!.n);
+    const unread = Number(this.database.get('SELECT COUNT(*) AS n FROM room_messages' +
+      ' WHERE room=? AND seq>?', room.id, this.cursor(room.id, actor))!.n);
+    const recent = this.database.all('SELECT sender, body, created_at FROM room_messages' +
+      ' WHERE room=? ORDER BY seq DESC LIMIT ?', room.id, ROOM_DIGEST_RECENT)
+      .map(row => ({ sender: String(row.sender), at: Number(row.created_at),
+        preview: String(row.body).slice(0, ROOM_DIGEST_PREVIEW) })).reverse();
+    return RoomDigestResultSchema.parse({ ok: true, participants, messageCount, unread, recent });
   }
   /** This member's durable read position in one room; 0 until the first unreadOnly read. */
   private cursor(room: string, actor: string): number {

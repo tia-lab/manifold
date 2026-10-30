@@ -53,6 +53,17 @@ export const RoomPostSchema = z.strictObject({
   op: z.literal('room.post'), requestId: Id, room: Id, conversationId: Id,
   body: roomBody, correlationId: Id.optional(),
 });
+// Pillar 3 (3c): every axis of the digest is capped by these constants, in the schema and in
+// the query that fills it, so the summary can never grow with room history.
+export const ROOM_DIGEST_PARTICIPANTS = 32;
+export const ROOM_DIGEST_RECENT = 10;
+export const ROOM_DIGEST_PREVIEW = 120;
+export const RoomDigestSchema = z.strictObject({ op: z.literal('room.digest'), room: Id });
+export const RoomDigestItemSchema = z.strictObject({ sender: Id, at: sequence,
+  preview: z.string().max(ROOM_DIGEST_PREVIEW).describe('A literal prefix of the real body, never a summary.') });
+export const RoomDigestResultSchema = z.strictObject({ ok: z.literal(true),
+  participants: z.array(Id).max(ROOM_DIGEST_PARTICIPANTS), messageCount: sequence, unread: sequence,
+  recent: z.array(RoomDigestItemSchema).max(ROOM_DIGEST_RECENT) });
 export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id,
   // Pillar 3 (3a): resolve the window from this member's durable cursor and advance it, so
   // re-orienting is stateless. Absent/false keeps today's caller-supplied after exactly.
@@ -223,7 +234,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit, ...projection }),
   z.strictObject({ op: z.literal('inbox'), ...page, ...projection }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional(), ...projection }), SendSchema, AckSchema,
-  RoomPostSchema, RoomReadSchema,
+  RoomPostSchema, RoomReadSchema, RoomDigestSchema,
   HelpSchema, NowSchema, DiagnoseSchema, OrgListSchema, AssignmentCloseSchema,
   IssueTemplateSchema, IssueOpenSchema,
   z.strictObject({ op: z.literal('whoami') }),
