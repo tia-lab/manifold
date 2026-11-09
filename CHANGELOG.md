@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.2] - 2026-11-09
+
+### Features
+
+- rooms: add deterministic bounded room.digest
+- rooms: project room reads to omit bodies on request
+- rooms: add durable read cursor and per-room unread counts
+- attention: surface priority mail first in the inbox notice
+- send: add permissioned, rationed, audited priority mail
+- comprehensive tests for policy rebind scenarios in Pillar 2
+- claims: scope path claims and launches to workspace roots
+- policy: add opt-in multi-root workspace foundation
+
+### Fixes
+
+- skill: update description and clarify configuration details in onboarding guide
+
+### Other
+
+- Merge pull request #4 from tia-lab:runtime
+- live: add live tests for the gate, elasticity, priority and rooms
 ## [0.1.1] - 2026-10-29
 
 ### Features
