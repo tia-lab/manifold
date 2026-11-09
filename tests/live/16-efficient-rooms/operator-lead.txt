@@ -1,0 +1,8 @@
+LIVE TEST 16 — seed a room. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t16-compose","template":"crew","size":2,"reason":"room efficiency run","launch":true,"room":true}
+2) Post four messages to that room (use the room id from the compose result):
+   {"op":"room.post","requestId":"t16-p1","room":"<room id>","conversationId":"t16","body":"kickoff: scope agreed"}
+   {"op":"room.post","requestId":"t16-p2","room":"<room id>","conversationId":"t16","body":"decision: cursor first"}
+   {"op":"room.post","requestId":"t16-p3","room":"<room id>","conversationId":"t16","body":"decision: digest is deterministic"}
+   {"op":"room.post","requestId":"t16-p4","room":"<room id>","conversationId":"t16","body":"long note: this body is deliberately long so a projection that omits bodies is measurably smaller than a full read of the same page, which is the token win the pillar claims"}
+Print the room id and every exact result, then stop.

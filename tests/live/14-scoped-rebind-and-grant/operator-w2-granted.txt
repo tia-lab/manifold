@@ -1,0 +1,4 @@
+LIVE TEST 14 — using a granted capability as w2. Use only the manifold tool. Do this, then stop.
+1) Assign the spare task (the unassigned t14 task) to w1 using the capability you were just granted:
+   {"op":"assign","requestId":"t14-a3","task":"<spare task id>","team":"<team id>","assignee":"w1","goal":"work assigned through a granted capability","acceptance":"reported"}
+Print every exact result and stop.

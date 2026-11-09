@@ -13,7 +13,10 @@ import { LimitsSchema } from '../types/limits.ts';
 import type { Limits } from '../types/limits.ts';
 import { PolicyRebindRequestSchema, PolicyRebindResultSchema } from '../types/storage.ts';
 import type { PolicyRebindResult } from '../types/storage.ts';
-import { SCHEMA, SCHEMA_VERSION } from './schema.ts';
+import { POLICY_FENCE_SCHEMA, SCHEMA, SCHEMA_VERSION } from './schema.ts';
+import { classifyRebind } from './classify.ts';
+import { readWorkspaceBlock } from './launch.ts';
+import { loadActiveConfiguration } from '../loader/index.ts';
 
 const POLICY_REBIND_SCHEMA = `
 CREATE TABLE IF NOT EXISTS policy_rebinds (
@@ -74,7 +77,35 @@ export class Database {
           SCHEMA_VERSION, project, root, policy, limits);
       });
       this.checkMetadata(root, project, policy, limits);
+      this.seedRevision(root);
     } catch (error) { this.db.close(); throw safeError(error); }
+  }
+  /**
+   * §2.8: capture the revision that is in force, so the next rebind can classify against the
+   * documents it replaces. Best-effort by design — a missing revision is handled by the R0
+   * fallback, so seeding must never block activation, and it only records what the metadata
+   * already asserts (the loaded configuration IS the stored one).
+   */
+  private seedRevision(root: string): void {
+    try {
+      this.db.exec(POLICY_FENCE_SCHEMA);
+      // SELECT *: `blueprint` and `policy_generation` are added by ensureOrgSchema after this
+      // constructor, so a database that has not adopted its blueprint yet reads '' — which must
+      // match a configuration that genuinely has no blueprint, and never a team blueprint.
+      const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get() as Record<string, unknown> | undefined;
+      if (!row) return;
+      const current = loadActiveConfiguration(root);
+      const storedBlueprint = row.blueprint === undefined ? '' : String(row.blueprint);
+      if (current.policyDigest !== String(row.policy ?? '') ||
+          current.blueprintDigest !== storedBlueprint ||
+          current.limitsDigest !== String(row.limits ?? '')) return;
+      this.run('INSERT OR IGNORE INTO policy_revisions(generation,project,policy,blueprint,limits,document,reason,at)' +
+        ' VALUES(?,?,?,?,?,?,?,?)', Number(row.policy_generation ?? 1), String(row.project ?? current.manifest.projectId),
+        current.policyDigest, current.blueprintDigest, current.limitsDigest,
+        JSON.stringify({ policy: current.manifest, teams: current.teams ?? null, limits: current.limits,
+          workspace: readWorkspaceBlock(root) ?? null }),
+        'Seeded at activation from the configuration in force.', Date.now());
+    } catch { /* the R0 fallback covers a revision that was never seeded */ }
   }
   private checkMetadata(root: string, project: string, policy: string, limits: string): void {
     const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get();
@@ -172,7 +203,9 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
     try {
       database.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;');
       database.exec(dryRun ? 'BEGIN' : 'BEGIN IMMEDIATE');
-      if (!dryRun) database.exec(POLICY_REBIND_SCHEMA);
+      // The fence tables are ensured here too: a rebind may run before this runtime has
+      // opened the database through ensureOrgSchema (a database last opened by an older build).
+      if (!dryRun) database.exec(POLICY_REBIND_SCHEMA + POLICY_FENCE_SCHEMA);
       // Older v3 databases predate the stored owner role; add it before reading or
       // writing it, otherwise the rebind UPDATE fails on the live database.
       const columns = database.prepare('PRAGMA table_info(metadata)').all() as Array<{ name?: string }>;
@@ -340,6 +373,34 @@ export function rebindPolicyTo(rootInput: string, target: RebindTarget,
         manifest.projectId, root, fromPolicy, toPolicy, fromBlueprint, toBlueprint, fromLimits, toLimits,
         fromGeneration, toGeneration, 'operator', requestId, auditReason,
         SCHEMA_VERSION, liveAttempts, activeAssignments, activeClaims, pendingLaunches, waitingExpectations, activeTeams.length, pendingMessages, at);
+      // Pillar 2 (§2.2, §2.4, §2.8): retain the revision that is now in force, then classify the
+      // transition against the revision it replaces. The classifier may only over-fence: a
+      // missing, unreadable or unknown previous revision, a workspace change, and every policy
+      // or blueprint field it cannot attribute all fall back to R0 (fence every live attempt).
+      const target = { policy: manifest, teams: teams ?? null, limits, workspace: readWorkspaceBlock(root) ?? null };
+      const previousRow = database.prepare('SELECT document FROM policy_revisions WHERE generation=?')
+        .get(fromGeneration) as { document?: string } | undefined;
+      let previous: unknown;
+      try { previous = previousRow?.document ? JSON.parse(String(previousRow.document)) : undefined }
+      catch { previous = undefined }
+      database.prepare('INSERT OR IGNORE INTO policy_revisions(generation,project,policy,blueprint,limits,document,reason,at)' +
+        ' VALUES(?,?,?,?,?,?,?,?)').run(toGeneration, manifest.projectId, toPolicy, toBlueprint, toLimits,
+        JSON.stringify(target), auditReason, at);
+      const fences = classifyRebind({
+        previous, target,
+        liveAgents: liveAgents.map(candidate => String(candidate.agent)),
+        teams: activeTeams.map(team => ({
+          createdBy: String(team.created_by),
+          members: (database.prepare('SELECT agent FROM team_members WHERE team=? AND left_at IS NULL')
+            .all(team.id) as Array<{ agent?: string }>).map(member => String(member.agent)),
+        })),
+      });
+      const fence = database.prepare('INSERT OR IGNORE INTO policy_fences' +
+        '(generation,agent,scope,reason,classification,request_id,at) VALUES(?,?,?,?,?,?,?)');
+      for (const [agent, decision] of fences)
+        fence.run(toGeneration, agent, decision.scope,
+          'Generation ' + fromGeneration + ' -> ' + toGeneration + ' (' + decision.reason + ')',
+          decision.classification, requestId, at);
       database.exec('COMMIT');
       return PolicyRebindResultSchema.parse({
         ok: true, changed: true, projectId: manifest.projectId,

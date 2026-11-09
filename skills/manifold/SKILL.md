@@ -53,6 +53,8 @@ phases, ready, launches); `org.teams | org.tasks | org.ready {after?,limit?}`; `
 the owner sees all; each item has `nextAction`); `org.phases {assignment,…}`;
 `org.launches {after?,limit?,intent?}`.
 Messaging: `send {requestId,to,conversationId,body,correlationId?}`; `ack {requestId,messageId}`.
+Priority: `send {…,priority:true,reason:"…"}` needs `canInterrupt`, draws on its own ration of 8 unread items per recipient, is audited, and only marks the follow-up notice (it never forces a stopped session to run).
+Rooms: `room.read {room, unreadOnly?:true, fields?:[…]}` reads only-new or metadata-only; `room.digest {room}` is a bounded deterministic summary (participants, count, your unread, last-10 previews) that does not move your cursor.
 Planning: `task.create {requestId,feature,kind,deps?,body}`; `task.deps {requestId,task,deps}`;
 `feature.plan {requestId,feature,tasks:[{ref,kind,deps?,body}]}`. `feature` is a
 free-form label, not a feature registry; reuse it for related tasks. No feature
@@ -69,6 +71,8 @@ Teams: `team.compose {requestId,template,size?,topology?,name?,reason,launch?,ro
 Do not assume `launched` in the first response. Use `team.reconcile` for an
 `uncertain` row only after observing the exact name and pane.
 `team.room {requestId,team,enabled,reason}`; `room.grant {requestId,room,agent,reason}`; `room.revoke {requestId,room,agent,reason}`;
+`member.grant {requestId,agent,capability,scope?,expiresAt?,reason}` adds one capability to one member with no restart (owner, or a grantor whose effective permission already holds it and who created the target team; `compose/scale` need `{templates}`, `retireOwn` is always `own`, max 16 active);
+`member.revoke {requestId,agent,capability,scope?,reason}` removes that exact grant immediately;
 `room.request {requestId,room,reason}` asks the principal, without granting access.
 `team.launch {requestId,intent}`;
 `team.reconcile {requestId,intent,outcome,observedName?,observedPane?,agent?,evidence?}`;

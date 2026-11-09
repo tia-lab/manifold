@@ -1,0 +1,4 @@
+LIVE TEST 14 — a live member grant. Use only the manifold tool. Do this, then stop.
+1) Grant w2 the mayAssign capability, which its role does not have from the blueprint:
+   {"op":"member.grant","requestId":"t14-grant","agent":"w2","capability":"mayAssign","reason":"w2 must assign the spare task"}
+Print the exact grant result (it names the agent, capability, scope and expiry) and stop.

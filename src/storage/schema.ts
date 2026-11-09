@@ -16,6 +16,111 @@ export const ATTEMPT_PID_STARTED_COLUMN = 'ALTER TABLE attempts ADD COLUMN pid_s
 // because the column is ensured on every open, before the claim indexes are created.
 export const CLAIM_ROOT_COLUMN = "ALTER TABLE claims ADD COLUMN root_name TEXT NOT NULL DEFAULT 'primary'";
 
+// Pillar 1 (.dev/phase0-arch.md §3.3): a priority send is a NORMAL immutable messages row that
+// carries a flag, plus one append-only audit row per accepted priority send. The column is
+// additive with a default, so every existing row and every unflagged send keeps exactly the
+// order, contents and accounting it has today; unread priority mail is never a prune candidate.
+export const MESSAGES_PRIORITY_COLUMN = 'ALTER TABLE messages ADD COLUMN priority INTEGER NOT NULL DEFAULT 0';
+// The separate ration: unread priority mail for ONE recipient. It never touches the 64-message
+// peer count and the peer count never counts a priority row (see PEER_PENDING in store.ts).
+export const PRIORITY_PENDING = 'SELECT COUNT(*) AS n FROM messages INDEXED BY priority_pending' +
+  ' WHERE recipient=? AND priority=1 AND processed_at IS NULL';
+export const PRIORITY_AUDIT_INSERT = 'INSERT INTO priority_sends(sender,recipient,message,reason,at) VALUES(?,?,?,?,?)';
+export const PRIORITY_SCHEMA = `
+CREATE INDEX IF NOT EXISTS priority_pending ON messages(recipient) WHERE priority=1 AND processed_at IS NULL;
+CREATE TABLE IF NOT EXISTS priority_sends (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+  message TEXT NOT NULL UNIQUE, reason TEXT NOT NULL CHECK(length(trim(reason)) > 0), at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS priority_sends_sender ON priority_sends(sender,at);
+CREATE TRIGGER IF NOT EXISTS immutable_priority_sends BEFORE UPDATE ON priority_sends
+BEGIN SELECT RAISE(ABORT,'immutable priority send'); END;
+CREATE TRIGGER IF NOT EXISTS retain_priority_sends BEFORE DELETE ON priority_sends
+BEGIN SELECT RAISE(ABORT,'retained priority send audit'); END;
+`;
+
+// Pillar 2 (.dev/phase0-arch.md §2.2, §2.8): one retained row per configuration revision that
+// actually came into force, and the durable per-transition affected-agent fence set. Additive
+// tables only, so no version bump: an older runtime still compares generation equality, which
+// is a superset of the fence test and therefore over-fences rather than under-fences.
+// Pillar 2 (§2.5, §2.8): per-member permission grants — a durable state table plus the
+// append-only event log, the same pairing as teams/teams_history. A grant may only ADD a
+// capability the blueprint does not give that role, so this table can never narrow authority.
+export const MEMBER_GRANT_SCHEMA = `
+CREATE TABLE IF NOT EXISTS member_grants (
+  agent TEXT NOT NULL,
+  capability TEXT NOT NULL,
+  scope_json TEXT NOT NULL DEFAULT '',
+  granted_by TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  revoked_at INTEGER,
+  request_id TEXT NOT NULL,
+  PRIMARY KEY(agent, capability, scope_json)
+) STRICT;
+CREATE INDEX IF NOT EXISTS member_grants_active ON member_grants(agent, revoked_at);
+CREATE TRIGGER IF NOT EXISTS immutable_member_grant_identity
+BEFORE UPDATE OF agent,capability,scope_json ON member_grants
+BEGIN SELECT RAISE(ABORT,'immutable member grant identity'); END;
+CREATE TABLE IF NOT EXISTS member_grant_events (
+  actor TEXT NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('grant','revoke')),
+  agent TEXT NOT NULL, capability TEXT NOT NULL, scope_json TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL,
+  PRIMARY KEY(actor, request_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS member_grant_events_agent ON member_grant_events(agent, at);
+CREATE TRIGGER IF NOT EXISTS immutable_member_grant_events BEFORE UPDATE ON member_grant_events
+BEGIN SELECT RAISE(ABORT,'immutable grant event'); END;
+CREATE TRIGGER IF NOT EXISTS retain_member_grant_events BEFORE DELETE ON member_grant_events
+BEGIN SELECT RAISE(ABORT,'retained grant event'); END;
+`;
+export const POLICY_FENCE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS policy_revisions (
+  generation INTEGER PRIMARY KEY,
+  project TEXT NOT NULL,
+  policy TEXT NOT NULL,
+  blueprint TEXT NOT NULL,
+  limits TEXT NOT NULL,
+  document TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS immutable_policy_revisions BEFORE UPDATE ON policy_revisions
+BEGIN SELECT RAISE(ABORT,'immutable policy revision'); END;
+CREATE TRIGGER IF NOT EXISTS retain_policy_revisions BEFORE DELETE ON policy_revisions
+BEGIN SELECT RAISE(ABORT,'retained policy revision'); END;
+CREATE TABLE IF NOT EXISTS policy_fences (
+  generation INTEGER NOT NULL,
+  agent TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  classification TEXT NOT NULL DEFAULT 'fallback',
+  request_id TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL,
+  PRIMARY KEY(generation, agent)
+) STRICT;
+CREATE INDEX IF NOT EXISTS policy_fences_agent ON policy_fences(agent, generation);
+CREATE TRIGGER IF NOT EXISTS immutable_policy_fences BEFORE UPDATE ON policy_fences
+BEGIN SELECT RAISE(ABORT,'immutable policy fence'); END;
+CREATE TRIGGER IF NOT EXISTS retain_policy_fences BEFORE DELETE ON policy_fences
+BEGIN SELECT RAISE(ABORT,'retained policy fence'); END;
+`;
+// One statement per guard: the live attempt, the active metadata and this agent's fence rows,
+// left-joined so the fence set costs no second round trip (§2.2). One row per fence; the
+// attempt/metadata columns repeat, and the caller reads them from the first row.
+export const ATTEMPT_AUTHORITY_QUERY =
+  'SELECT a.policy_generation AS attempt_generation, m.policy AS policy, m.blueprint AS blueprint,' +
+  ' m.limits AS limits, m.policy_generation AS active_generation,' +
+  ' f.generation AS fence_generation, f.scope AS fence_scope, f.reason AS fence_reason' +
+  ' FROM attempts a CROSS JOIN metadata m' +
+  ' LEFT JOIN policy_fences f ON f.agent=a.agent AND f.generation>a.policy_generation' +
+  ' WHERE a.id=? AND a.agent=? AND a.session=? AND a.ended_at IS NULL AND m.singleton=1' +
+  ' ORDER BY f.generation';
+// A generation without a recorded revision was written by a runtime that classified nothing,
+// so the guard treats it as R0 (fence every live attempt) instead of trusting silence.
+export const POLICY_REVISION_EXISTS = 'SELECT generation FROM policy_revisions WHERE generation=?';
+
 export const ORG_SCHEMA = `
 CREATE TABLE IF NOT EXISTS teams (
   id TEXT PRIMARY KEY, template TEXT NOT NULL, name TEXT NOT NULL,
@@ -173,7 +278,25 @@ CREATE TRIGGER IF NOT EXISTS immutable_org_receipts BEFORE UPDATE ON org_operati
 BEGIN SELECT RAISE(ABORT,'immutable org receipt'); END;
 CREATE TRIGGER IF NOT EXISTS retain_org_receipts BEFORE DELETE ON org_operations
 BEGIN SELECT RAISE(ABORT,'retained org receipt'); END;
-`;
+-- Pillar 5 gate decisions (additive, .dev/phase0-arch.md §1.5). Deny and flag only: the
+-- allow path must stay write-free, so an older runtime simply never reads or writes this.
+CREATE TABLE IF NOT EXISTS gate_decisions (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK(verdict IN ('deny','flag')),
+  code TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  op TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  subject_digest TEXT NOT NULL,
+  at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS gate_decisions_actor ON gate_decisions(actor,at);
+CREATE INDEX IF NOT EXISTS gate_decisions_stage ON gate_decisions(stage,at);
+CREATE TRIGGER IF NOT EXISTS immutable_gate_decisions BEFORE UPDATE ON gate_decisions
+BEGIN SELECT RAISE(ABORT,'immutable gate decision'); END;
+` + POLICY_FENCE_SCHEMA + MEMBER_GRANT_SCHEMA;
 
 export const BASE_SCHEMA = `
 CREATE TABLE metadata (
@@ -193,7 +316,8 @@ CREATE TABLE messages (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
   sender TEXT NOT NULL, recipient TEXT NOT NULL, conversation TEXT NOT NULL,
   correlation TEXT, body TEXT NOT NULL, created_at INTEGER NOT NULL,
-  published_at INTEGER, observed_at INTEGER, processed_at INTEGER
+  published_at INTEGER, observed_at INTEGER, processed_at INTEGER,
+  priority INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX inbox_pending ON messages(recipient,seq) WHERE processed_at IS NULL;
 CREATE INDEX observation_pending ON messages(recipient,seq) WHERE observed_at IS NULL AND processed_at IS NULL;
@@ -219,6 +343,9 @@ BEGIN SELECT RAISE(ABORT,'retained operation receipt for unread mail'); END;
 `;
 
 export const SCHEMA = BASE_SCHEMA + ORG_SCHEMA;
+// One writer shape for a recorded gate decision; the front door supplies every value.
+export const GATE_DECISION_INSERT =
+  'INSERT INTO gate_decisions(actor,stage,verdict,code,reason,op,request_id,subject_digest,at) VALUES(?,?,?,?,?,?,?,?,?)';
 
 
 // v4: first-class team rooms. One message + per-member deliveries; observers read-only.
@@ -254,6 +381,15 @@ CREATE TABLE IF NOT EXISTS room_readers (
   agent TEXT NOT NULL,
   granted_at INTEGER NOT NULL,
   revoked_at INTEGER,
+  PRIMARY KEY (room, agent)
+) STRICT;
+-- Pillar 3 (3a): the durable per-member-per-room read position behind room.read {unreadOnly}.
+-- Mutable bookkeeping, so no immutability trigger; the advance itself is monotonic (MAX).
+CREATE TABLE IF NOT EXISTS room_cursors (
+  room TEXT NOT NULL REFERENCES rooms(id),
+  agent TEXT NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
   PRIMARY KEY (room, agent)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS room_operations (

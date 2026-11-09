@@ -1,0 +1,6 @@
+LIVE TEST 13 — the gate allows quietly. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t13-compose","template":"pipeline","size":2,"reason":"gate default-off run","launch":true}
+2) {"op":"send","requestId":"t13-send","to":"worker1","conversationId":"t13","body":"normal traffic passes the gate"}
+3) {"op":"task.create","requestId":"t13-task","feature":"t13","kind":"implement","body":"gate transparency check"}
+4) assign that task to worker1: {"op":"assign","requestId":"t13-assign","task":"<task id>","team":"<team id>","assignee":"worker1","goal":"confirm the gate allows","acceptance":"result printed"}
+Print every exact result and stop.

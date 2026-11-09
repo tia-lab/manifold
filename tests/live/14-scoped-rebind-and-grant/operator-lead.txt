@@ -1,0 +1,8 @@
+LIVE TEST 14 — seed live work before an additive rebind. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t14-compose","template":"crew","size":3,"reason":"rebind scope run","launch":true}
+2) {"op":"task.create","requestId":"t14-task1","feature":"t14","kind":"crew","body":"work for w1 before the rebind"}
+3) {"op":"task.create","requestId":"t14-task2","feature":"t14","kind":"crew","body":"work for w2 before the rebind"}
+4) {"op":"task.create","requestId":"t14-task3","feature":"t14","kind":"crew","body":"w2 assigns this after the operator grant"}
+5) assign task1 to w1: {"op":"assign","requestId":"t14-a1","task":"<task1 id>","team":"<team id>","assignee":"w1","goal":"pre-rebind work","acceptance":"reported"}
+6) assign task2 to w2: {"op":"assign","requestId":"t14-a2","task":"<task2 id>","team":"<team id>","assignee":"w2","goal":"pre-rebind work","acceptance":"reported"}
+Leave task3 unassigned. Print every exact result and stop.

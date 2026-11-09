@@ -133,7 +133,28 @@ export const PermissionSchema = z.strictObject({
   retireOwn: z.enum(['none', 'own', 'all']).default('none'),
   /** Opt-in read-only project assignment summary; never exposes goals, acceptance or evidence. */
   readProjectAssignments: z.boolean().default(false),
+  /** Pillar 1 (§3.3): may this role interrupt a recipient with a priority send? */
+  canInterrupt: z.boolean().default(false),
 });
+
+// Pillar 2 (§2.5): per-member grants. A grant is a durable permission DELTA read at check
+// time; it may only add a capability the blueprint does not give that role, never remove or
+// weaken one. Grantable capabilities are exactly PermissionSchema's fields.
+export const GrantCapabilitySchema = z.enum([
+  'mayAssign', 'mayDispatch', 'compose', 'scale', 'retireOwn', 'readProjectAssignments', 'canInterrupt',
+]);
+export type GrantCapability = z.infer<typeof GrantCapabilitySchema>;
+export const GrantScopeSchema = z.union([
+  z.strictObject({ templates: z.array(Id).min(1).max(64) }),
+  z.strictObject({ templates: z.array(Id).min(1).max(64), scope: z.enum(['own', 'all']) }),
+  z.literal('own'),
+]);
+export type GrantScope = z.infer<typeof GrantScopeSchema>;
+export const MemberGrantViewSchema = z.strictObject({
+  agent: Id, capability: GrantCapabilitySchema, scope: GrantScopeSchema.nullable(),
+  expiresAt: Milliseconds.nullable(),
+});
+export type MemberGrantView = z.infer<typeof MemberGrantViewSchema>;
 
 export const TeamsBlueprintSchema = z.strictObject({
   version: z.literal(1),

@@ -13,9 +13,14 @@ import type {
   Permission, SessionTerminator, Task, TaskState, Team, TeamMember} from '../../types/org.ts'
 import { TaskSchema, TeamSchema } from '../../types/org.ts'
 import { activeMembers } from '../../teams.ts'
+import { activeGrants, effectivePermission } from './grants.ts'
+import type { GrantScope } from '../../types/org.ts'
 import { coordinationSignal, dependenciesDone, resolveDeadlines } from '../../coordination.ts'
-import type { OrgMutationResult } from '../../types/protocol.ts'
+import type { OrgMutationResult, Request } from '../../types/protocol.ts'
 import { OrgMutationResultSchema } from '../../types/protocol.ts'
+import { AUTHORITY_OPS, GateRunner, applyExternal, gateTransaction } from '../gate.ts'
+import { GATE_DECISION_INSERT } from '../schema.ts'
+import type { AuthorityView, GateRecord, GateStage, GateVerdict } from '../../types/gate.ts'
 import { LaunchService, NO_LAUNCHER, NO_PANE_PROVIDER, readWorkspaceBlock } from '../launch.ts'
 import { reachable } from '../seats.ts'
 import { ExpectationStore } from '../expectations.ts'
@@ -26,6 +31,28 @@ export const ACTIVE = "('assigned','reported','finalized','completion_sent')"
 const SHARED_RESOURCES = ['db-schema', 'generated-output', 'api-surface']
 export type StoredJson = Record<string, unknown> | unknown[]
 export type NotifyAssignment = (actor: string, assignee: string, assignment: string, now: number, rationale?: string) => void
+/** Wake one agent with a control notice through the caller's bounded control budget. */
+export type NotifyControl = (actor: string, recipient: string, subject: string, body: string) => void
+/**
+ * The durable fence predicate (§2.2/§2.3): a session's `attempts.policy_generation` is the
+ * configuration *basis* its memory was loaded from, and it is authoritative unless a later
+ * transition named it. Both fences — the authority guard and this core's assertCurrent — read
+ * this one fact, so they can never disagree.
+ */
+export function fenceMessage(view: AuthorityView): string {
+  const named = view.fenced.map(fence => 'generation ' + fence.generation +
+    (fence.scope ? ' (' + fence.scope + ')' : '') + ': ' + fence.reason).join('; ')
+  return 'This session was loaded from configuration generation ' + view.basisGeneration +
+    ' and ' + (view.fenced.length === 1 ? 'a later change fences it' : view.fenced.length +
+      ' later changes fence it') + ' [' + named + ']. Restart the session to receive current authority.'
+}
+export function fenceVerdict(op: string, view: AuthorityView): GateVerdict {
+  if (!AUTHORITY_OPS.has(op)) return { kind: 'allow' }
+  return view.fenced.length === 0
+    ? { kind: 'allow' }
+    : { kind: 'deny', code: 'STALE_POLICY', reason: fenceMessage(view) }}
+export function requireUnfenced(view: AuthorityView): void {
+  requireThat(view.fenced.length === 0, 'STALE_POLICY', fenceMessage(view))}
 export function parseStoredJson(text: string): StoredJson {
   try { return JSON.parse(text) as StoredJson } catch {
     throw new ManifoldError('STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.') }}
@@ -43,10 +70,18 @@ export class OrgCore {
   readonly expectations: ExpectationStore
   readonly terminations: TerminationService
   readonly notifyAssignment: NotifyAssignment
+  readonly notifyControl: NotifyControl
+  /** The one runner; org mutations reach it through `mutate`. */
+  readonly gate = new GateRunner()
+  /**
+   * Band A facts carried from the front door. Identity (`identity.binding`) ran OUTSIDE the
+   * mutation transaction, at today's placement; `mutate` only re-reads this view.
+   */
+  private carried: AuthorityView | undefined
   constructor(database: Database, root: string, policy: Manifest,
     teamsBlueprint: TeamsBlueprint | undefined, hash: string, limits: Limits, launcher: Launcher = NO_LAUNCHER,
     paneProvider: PaneProvider = NO_PANE_PROVIDER, terminator: SessionTerminator = NO_TERMINATOR, launchEnv?: Readonly<Record<string, string>>,
-    notifyAssignment: NotifyAssignment = () => {}) {
+    notifyAssignment: NotifyAssignment = () => {}, notifyControl: NotifyControl = () => {}) {
     this.database = database
     this.root = root
     // Resolve the declared roots once: absent workspace => the primary root alone.
@@ -69,21 +104,43 @@ export class OrgCore {
       liveAttempt: (agent) => this.liveAttempt(agent)})
     this.expectations = new ExpectationStore({ database, deadlines: () => resolveDeadlines(teamsBlueprint),
       parse: (schema, value) => this.parse(schema, value)})
-    this.notifyAssignment = notifyAssignment}
+    this.notifyAssignment = notifyAssignment
+    this.notifyControl = notifyControl}
   watchdog(owner: string, now: number): Expectation[] { return this.expectations.watchdog(owner, now) }
   liveAttempt(agent: string): boolean {
     return Boolean(this.database.get('SELECT id FROM attempts WHERE agent=? AND ended_at IS NULL', agent))}
   finishLaunches<T extends { ok: true; result?: OrgMutationResult }>(envelope: T): T {
     return this.launchService.finish(envelope)}
   observeLaunches(now: number): number { return this.launchService.observeLaunches(now) }
+  /** Hand the front door's band A facts down; `undefined` clears them after the call. */
+  setAuthority(view: AuthorityView | undefined): void { this.carried = view }
+  // §2.3: the digest equality that used to be this fence is replaced by consultation of the
+  // carried band-A view, so an unfenced session keeps authority even though its in-memory
+  // configuration is one generation old. A direct call (no carried view — the profile guard's
+  // "edited config.json with no rebind" case) keeps the digest comparison unchanged.
   assertCurrent(): void {
+    if (this.carried) { requireUnfenced(this.carried); return }
     const current = loadActiveConfiguration(this.root)
     requireThat(current.policyDigest === digest(this.policy) && current.blueprintDigest === this.hash
       && current.limitsDigest === digest(this.limits),
       'STALE_POLICY', 'Configuration changed; stop and reconcile before organization work.')}
+  // §2.5: the guards read the EFFECTIVE permission — the blueprint union the member's active
+  // grants. With no grants this is byte-identical to the blueprint permission it replaces.
   private permissionOf(actor: string): Permission | undefined {
     requireThat(this.teamsBlueprint, 'DENIED', 'No owner blueprint is active for organization operations.')
-    return this.teamsBlueprint.permissions[findAgent(this.policy, actor).role]}
+    return this.effectivePermissionOf(actor)}
+  /** blueprintPermission(role) ∪ activeGrants(agent); monotonic, so it can only add. */
+  effectivePermissionOf(actor: string): Permission {
+    return effectivePermission(this.blueprintPermissionOf(actor), activeGrants(this.database, actor))}
+  /** The blueprint's own permission for the actor's role, before any grant. */
+  blueprintPermissionOf(actor: string): Permission | undefined {
+    return this.teamsBlueprint?.permissions[findAgent(this.policy, actor).role]}
+  /** One durable control notice so a grantee wakes instead of polling (the room-grant pattern). */
+  notifyGrant(actor: string, agent: string, capability: string, scope: GrantScope | null, action: 'grant' | 'revoke'): void {
+    const detail = scope === null ? capability : capability + ' ' + JSON.stringify(scope)
+    this.notifyControl(actor, agent, 'member-' + action, action === 'grant'
+      ? 'Permission ' + detail + ' was granted by ' + actor + '; it applies on your next operation, with no restart.'
+      : 'Permission ' + detail + ' was revoked by ' + actor + '; operations that needed it are refused from now on.')}
   requireCompose(actor: string, template: string): void {
     const role = this.agentRole(actor)
     const permission = this.permissionOf(actor)
@@ -122,7 +179,7 @@ export class OrgCore {
   isOwner(actor: string): boolean {
     return findAgent(this.policy, actor).role === this.policy.humanFacingRole}
   canReadProjectAssignments(actor: string): boolean {
-    return this.teamsBlueprint?.permissions[this.agentRole(actor)]?.readProjectAssignments === true}
+    return this.teamsBlueprint ? this.effectivePermissionOf(actor).readProjectAssignments : false}
   parse<T>(schema: ZodType<T>, value: unknown): T {
     const parsed = schema.safeParse(value)
     requireThat(parsed.success, 'STORAGE_UNAVAILABLE', 'Corrupt organization record; preserve history.')
@@ -209,14 +266,51 @@ export class OrgCore {
   private record(actor: string, request: { requestId: string }, result: unknown): void {
     this.database.run('INSERT INTO org_operations VALUES(?,?,?,?,?)', actor, request.requestId,
       digest(request), JSON.stringify(result), Date.now())}
+  // One runner for every front door (§1.4). Identity is NOT re-evaluated here: band A ran
+  // outside this transaction and its facts are carried in. The guard closure is the permission
+  // stage (it owns requireAssign/Scale/Compose/Retire and assertClaims), the receipt probe is
+  // `replay`, capacity is unused, quality is the pass-through 4a slot, then effect and record.
   mutate(actor: string, request: { requestId: string }, guard: () => void, work: () => OrgMutationResult): OrgMutationResult {
-    return this.database.transaction(() => {
-      guard()
-      const replay = this.replay(actor, request)
-      if (replay) return replay
-      const result = work()
-      this.record(actor, request, result)
-      return result})}
+    const authority = this.carried ?? this.unboundAuthority(actor)
+    // Call sites pass the parsed protocol request; the runner needs its op and request id.
+    const gated = request as unknown as Request
+    return gateTransaction(this.gate, this.database, {
+      stages: this.gateStages(), identity: this.identityStage(), actor, request: gated,
+      context: () => ({ actor, op: gated.op, requestId: request.requestId, now: Date.now(), authority }),
+      permissionHook: guard,
+      replay: () => this.replay(actor, request),
+      record: decision => this.recordGate(decision)},
+      () => {
+        const result = work()
+        this.record(actor, request, result)
+        return result})}
+  // Fail closed when a mutation somehow arrives without the front-door binding: no carried
+  // authority means no proven basis, so an authority move is refused rather than inherited.
+  private unboundAuthority(actor: string): AuthorityView {
+    const row = this.database.get('SELECT policy_generation AS generation, policy, blueprint, limits' +
+      ' FROM metadata WHERE singleton=1') as
+      | { generation?: number; policy?: string; blueprint?: string; limits?: string } | undefined
+    return {
+      attempt: 'unbound', agent: actor, basisGeneration: 0, activeGeneration: Number(row?.generation ?? 0),
+      fenced: [],
+      configDigests: { policy: String(row?.policy ?? ''), blueprint: String(row?.blueprint ?? ''),
+        limits: String(row?.limits ?? '')}}}
+  private identityStage(): GateStage {
+    return { id: 'identity.binding', phase: 10, fail: 'closed',
+      check: ({ request, context }) => fenceVerdict(request.op, context.authority)}}
+  private gateStages(): readonly GateStage[] {
+    return [
+      // Phase 30: organization mutations reserve no per-agent capacity today; the stage keeps
+      // the single registry complete so a future bound has a declared home.
+      { id: 'budget', phase: 30, fail: 'closed' as const, check: () => ({ kind: 'allow' as const }) },
+      // Phase 40: the Jev slot. No goal or rubric configured means no verdict supplied.
+      { id: 'quality.alignment', phase: 40, fail: 'open-recorded' as const,
+        check: ({ request, context }) => applyExternal(context.external?.['quality.alignment'], context,
+          { stage: 'quality.alignment', subjectDigest: digest({ op: request.op, actor: context.actor, request }),
+            fail: 'open-recorded' })}]}
+  private recordGate(decision: GateRecord): void {
+    this.database.run(GATE_DECISION_INSERT, decision.actor, decision.stage, decision.verdict, decision.code,
+      decision.reason, decision.op, decision.requestId, decision.subjectDigest, decision.at)}
   history(team: string, event: string, detail: string, actor: string, request: { requestId: string }): void {
     const seq = Number((this.database.get('SELECT COALESCE(MAX(seq),0)+1 AS n FROM teams_history WHERE team=?', team) as { n: number }).n)
     this.database.run('INSERT INTO teams_history(team,seq,event,detail,actor,request_id,digest,at) VALUES(?,?,?,?,?,?,?,?)', team, seq,

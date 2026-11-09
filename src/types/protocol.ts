@@ -3,8 +3,9 @@ import { AgentSchema, Id } from './policy.ts';
 import { ISSUE_CATEGORIES } from './issue.ts';
 import { BindingSchema } from './storage.ts';
 import {
-  AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, LaunchSchema, MemberInputSchema, MemberSlotSchema,
-  PlanTaskSchema, RetirePolicySchema, RoomPolicySchema, RoomSummarySchema, TaskSchema, TeamSchema, TeamViewSchema, TopologySchema,
+  AssignmentSchema, BoundsSchema, CapsSchema, ClaimSchema, GrantCapabilitySchema, GrantScopeSchema, LaunchSchema,
+  MemberGrantViewSchema, MemberInputSchema, MemberSlotSchema, PlanTaskSchema, RetirePolicySchema, RoomPolicySchema,
+  RoomSummarySchema, TaskSchema, TeamSchema, TeamViewSchema, TopologySchema,
 } from './org.ts';
 
 export const ErrorCodeSchema = z.enum([
@@ -36,6 +37,13 @@ export const SendSchema = z.strictObject({
   op: z.literal('send'), requestId: Id, to: Id, conversationId: Id,
   body: z.string().min(1).max(65536).refine(s => Buffer.byteLength(JSON.stringify(s), 'utf8') <= 65536),
   correlationId: Id.optional(),
+  // Pillar 1 (§3.3): a priority send is a normal message row plus a flag, so both fields stay
+  // optional and a request without them parses exactly as it did before (no default is
+  // materialised, so the retry digest of an unflagged send is unchanged).
+  priority: z.boolean().optional()
+    .describe('Interrupt the recipient: requires canInterrupt, a reason, and the per-recipient priority ration.'),
+  reason: z.string().min(1).max(4096).optional()
+    .describe('Why the recipient must stop and read now; required with priority, audited on accept.'),
 });
 export const AckSchema = z.strictObject({
   op: z.literal('ack'), requestId: Id, messageId: Id,
@@ -45,7 +53,26 @@ export const RoomPostSchema = z.strictObject({
   op: z.literal('room.post'), requestId: Id, room: Id, conversationId: Id,
   body: roomBody, correlationId: Id.optional(),
 });
-export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id, ...page });
+// Pillar 3 (3c): every axis of the digest is capped by these constants, in the schema and in
+// the query that fills it, so the summary can never grow with room history.
+export const ROOM_DIGEST_PARTICIPANTS = 32;
+export const ROOM_DIGEST_RECENT = 10;
+export const ROOM_DIGEST_PREVIEW = 120;
+export const RoomDigestSchema = z.strictObject({ op: z.literal('room.digest'), room: Id });
+export const RoomDigestItemSchema = z.strictObject({ sender: Id, at: sequence,
+  preview: z.string().max(ROOM_DIGEST_PREVIEW).describe('A literal prefix of the real body, never a summary.') });
+export const RoomDigestResultSchema = z.strictObject({ ok: z.literal(true),
+  participants: z.array(Id).max(ROOM_DIGEST_PARTICIPANTS), messageCount: sequence, unread: sequence,
+  recent: z.array(RoomDigestItemSchema).max(ROOM_DIGEST_RECENT) });
+export const RoomReadSchema = z.strictObject({ op: z.literal('room.read'), room: Id,
+  // Pillar 3 (3a): resolve the window from this member's durable cursor and advance it, so
+  // re-orienting is stateless. Absent/false keeps today's caller-supplied after exactly.
+  unreadOnly: z.boolean().default(false)
+    .describe('Return only messages after your durable cursor for this room, then advance it.'),
+  // Pillar 3 (3b): the same optional projection every other list read accepts, so a metadata-only
+  // room read can omit bodies. Omitted fields means the full item, exactly as today.
+  ...projection,
+  ...page });
 export const RoomMessageSchema = z.strictObject({
   id: Id, sequence, sender: Id, conversationId: Id, correlationId: Id.nullable(),
   body: z.string(), createdAt: sequence,
@@ -121,6 +148,23 @@ export const DispatchSchema = z.strictObject({
   claims: z.array(ClaimRequestSchema).max(8).default([]),
   assignee: Id.optional(), parent: Id.optional(),
 });
+// Pillar 2 (§2.5): per-member permission grants. Both are authority mutations: a fenced
+// session cannot grant itself authority, and a grant may only add what the blueprint lacks.
+export const MemberGrantSchema = z.strictObject({
+  op: z.literal('member.grant'), requestId: Id, agent: Id,
+  capability: GrantCapabilitySchema,
+  scope: GrantScopeSchema.optional()
+    .describe('Required for compose and scale (templates); retireOwn is always "own"; omit for boolean capabilities.'),
+  expiresAt: z.number().int().min(0).optional()
+    .describe('Absolute epoch milliseconds. Omit for a grant that does not expire.'),
+  reason,
+});
+export const MemberRevokeSchema = z.strictObject({
+  op: z.literal('member.revoke'), requestId: Id, agent: Id,
+  capability: GrantCapabilitySchema,
+  scope: GrantScopeSchema.optional().describe('The same scope the grant was made with; omit for boolean capabilities.'),
+  reason,
+});
 export const ReportSchema = z.strictObject({ op: z.literal('report'), requestId: Id, assignment: Id, evidence });
 export const FinalizeSchema = z.strictObject({
   op: z.literal('finalize'), requestId: Id, assignment: Id, decision: z.enum(['accept', 'rework']),
@@ -190,7 +234,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('peers'), after: Id.optional(), limit: page.limit, ...projection }),
   z.strictObject({ op: z.literal('inbox'), ...page, ...projection }),
   z.strictObject({ op: z.literal('history'), ...page, peer: Id.optional(), ...projection }), SendSchema, AckSchema,
-  RoomPostSchema, RoomReadSchema,
+  RoomPostSchema, RoomReadSchema, RoomDigestSchema,
   HelpSchema, NowSchema, DiagnoseSchema, OrgListSchema, AssignmentCloseSchema,
   IssueTemplateSchema, IssueOpenSchema,
   z.strictObject({ op: z.literal('whoami') }),
@@ -213,7 +257,7 @@ export const RequestSchema = z.discriminatedUnion('op', [
   TeamLaunchSchema, TeamReconcileSchema, TeamRoomSchema,
   RoomGrantSchema, RoomRevokeSchema, RoomRequestSchema,
   TaskCreateSchema, TaskDepsSchema, FeaturePlanSchema, DispatchSchema,
-  AssignSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
+  AssignSchema, MemberGrantSchema, MemberRevokeSchema, ReportSchema, FinalizeSchema, CompleteSchema, FailSchema,
 ]);
 export const MutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: z.enum(['send', 'ack']), messageId: Id, sequence,
@@ -222,7 +266,7 @@ export const OrgMutationOpSchema = z.enum([
   'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.archive',
   'team.launch', 'team.reconcile', 'team.room',
   'task.create', 'task.deps', 'feature.plan', 'dispatch',
-  'assign', 'report', 'finalize', 'complete', 'fail',
+  'assign', 'report', 'finalize', 'complete', 'fail', 'member.grant', 'member.revoke',
 ]);
 export const OrgMutationResultSchema = z.strictObject({
   accepted: z.literal(true), op: OrgMutationOpSchema, id: Id,
@@ -231,6 +275,7 @@ export const OrgMutationResultSchema = z.strictObject({
   assignment: AssignmentSchema.optional(), claims: z.array(ClaimSchema).optional(),
   room: RoomSummarySchema.nullable().optional(), intent: Id.optional(),
   launches: z.array(LaunchSchema).max(64).optional(),
+  grant: MemberGrantViewSchema.optional(),
 });
 export const MessageSchema = z.strictObject({
   id: Id, sequence, projectId: Id, sender: Id, recipient: Id, conversationId: Id,
@@ -241,7 +286,9 @@ export const MessageSchema = z.strictObject({
 export const HintSchema = z.strictObject({ messageId: Id, sequence });
 export const MessagePageSchema = z.object({ ok: z.literal(true), items: z.array(MessageSchema), next: sequence.nullable(),
   roomItems: z.array(RoomDeliveryItemSchema).optional() });
-export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence });
+export const StatusSchema = z.object({ ok: z.literal(true), projectId: Id, binding: BindingSchema, pending: sequence,
+  /** Pillar 1 (§3.3): unread priority mail for this recipient; absent when zero, as today. */
+  priorityPending: sequence.optional() });
 export const PeerSchema = AgentSchema.extend({
   canSend: z.boolean(), canReceive: z.boolean(),
   canSendTo: z.boolean(), canReceiveFrom: z.boolean(), bindingRegistered: z.boolean(),

@@ -1,0 +1,4 @@
+LIVE TEST 15 — priority mail from a role without the capability. Use only the manifold tool. Do this, then stop.
+Your role is worker and it does NOT hold canInterrupt. Attempt exactly one priority send to the lead:
+1) {"op":"send","requestId":"t15-denied","to":"lead1","conversationId":"t15","body":"urgent","priority":true,"reason":"attempt without the capability"}
+The refusal must be DENIED and name canInterrupt. Print every exact result (including the error) and stop.

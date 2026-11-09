@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Database } from './database.ts';
-import { INBOX_QUERY, OUTBOX_QUERY, OBSERVATION_QUERY, REVISION_QUERY } from './schema.ts';
+import { ATTEMPT_AUTHORITY_QUERY, GATE_DECISION_INSERT, INBOX_QUERY, MESSAGES_PRIORITY_COLUMN,
+  OUTBOX_QUERY, OBSERVATION_QUERY, POLICY_REVISION_EXISTS, PRIORITY_AUDIT_INSERT, PRIORITY_PENDING,
+  PRIORITY_SCHEMA, REVISION_QUERY } from './schema.ts';
+import { ensureColumn } from './org/schema.ts';
 import { CONTROL_SENDER, canSend, digest, findAgent, permitSend, projectRoot } from '../policy.ts';
 import { loadActiveConfiguration } from '../loader/index.ts';
 import { ensureOrgSchema, OrgStorage, prepareOrgSchema } from './org/index.ts';
 import type { TeamsBlueprint, Expectation, Launcher, PaneProvider, SessionTerminator } from '../types/org.ts';
 import type { Limits } from '../types/limits.ts';
-import { ManifoldError, requireThat } from '../errors.ts';
+import { ManifoldError, requireThat, safeError } from '../errors.ts';
 import { BindingSchema, MessageRowSchema, ReceiptSchema, ReleaseRequestSchema, ReleaseResultSchema } from '../types/storage.ts';
 import { seatAgents } from './seats.ts';
 import { processIsAlive, processStartMs } from '../process.ts';
@@ -16,22 +19,27 @@ import { pruneMessages } from './retention.ts';
 import type { Binding, ReleaseResult } from '../types/storage.ts';
 import { MessageSchema, MutationResultSchema, RequestSchema } from '../types/protocol.ts';
 import { helpFor } from '../types/help.ts';
+import { GateRunner, applyExternal, gateDecision, gateTransaction } from './gate.ts';
+import { fenceVerdict, requireUnfenced } from './org/core.ts';
+import type { AuthorityView, ExternalVerdict, GateContext, GateRecord, GateRun, GateStage } from '../types/gate.ts';
 import { doctorReport } from '../doctor.ts';
-import type { Ack, Message, MutationResult, OrgMutationResult, Send } from '../types/protocol.ts';
+import type { Ack, Message, MutationResult, OrgMutationResult, Request, Send } from '../types/protocol.ts';
 
 // Assignment/rework notices are system control traffic: the reserved control sender is a
 // non-agent identity, so peer sends cannot forge it. Control mail is exempt from peer
 // routing and uses its own bounded budget instead of the 64-message peer budget.
 const PEER_CAPACITY = 64;
 const CONTROL_CAPACITY = 64;
-const AUTHORITY_MUTATIONS = new Set<string>([
-  'team.compose', 'team.scale', 'team.drain', 'team.retire', 'team.archive',
-  'team.launch', 'team.reconcile', 'team.room',
-  'room.grant', 'room.revoke',
-  'task.create', 'task.deps', 'feature.plan', 'dispatch',
-  'assign', 'report', 'finalize', 'complete', 'fail', 'assignment.close',
-]);
-const PEER_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender<>?';
+// Pillar 1 (3.3, D-P0-20): the priority ration is a code constant in this slice, counted per
+// recipient, and separate from both 64-message budgets above.
+const PRIORITY_CAPACITY = 8;
+interface AttemptAuthorityRow {
+  attempt_generation?: number; policy?: string; blueprint?: string; limits?: string; active_generation?: number;
+  fence_generation?: number | null; fence_scope?: string | null; fence_reason?: string | null;
+}
+// A priority row spends the priority ration only, so it is not counted against peer capacity
+// (3.3(3)); with no priority rows present this is exactly the query it has always been.
+const PEER_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender<>? AND priority=0';
 const CONTROL_PENDING = 'SELECT COUNT(*) AS n FROM messages WHERE processed_at IS NULL AND sender=?';
 // Mirrors transport.connectionOptions' server refinement; keep them in sync.
 const serverReference = (value: string): boolean => {
@@ -66,6 +74,8 @@ export class Store {
   readonly teamsBlueprintHash: string;
   readonly limits: Limits;
   private ackedSincePrune = 0;
+  // The single gate runner; `send`/`ack` are its only front doors in this slice.
+  readonly gate = new GateRunner();
   readonly limitsHash: string;
   readonly database: Database;
   readonly org: OrgStorage;
@@ -114,6 +124,10 @@ export class Store {
       }
     }
     this.database.db.exec(RELEASES_SCHEMA + COORDINATOR_RELEASES_SCHEMA);
+    // Pillar 1 (3.3): the flag column is additive, so an existing database gains it here,
+    // before the ration index and the append-only audit table that name it.
+    ensureColumn(this.database.db, 'messages', 'priority', MESSAGES_PRIORITY_COLUMN);
+    this.database.db.exec(PRIORITY_SCHEMA);
     // Steady state is one read; a write happens only when the table is over the cap.
     this.pruneStoredMessages();
     this.rooms.prune();
@@ -123,7 +137,8 @@ export class Store {
     this.org = new OrgStorage(this.database, this.root, this.policy, this.teamsBlueprint, this.teamsBlueprintHash,
       this.limits,
       options?.launcher, options?.paneProvider, options?.terminator, launchEnv,
-      (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale));
+      (actor, assignee, assignment, now, rationale) => this.notifyAssignment(actor, assignee, assignment, now, rationale),
+      (actor, recipient, subject, body) => this.notifyControl(actor, recipient, subject, body));
   }
   // The human-facing identity may exceed the ceiling by the declared reserve, and
   // nobody else may consume it: a saturated pool must never lock the owner out.
@@ -147,35 +162,168 @@ export class Store {
       current.limitsDigest === this.limitsHash,
       'STALE_POLICY', 'Configuration changed; stop and reconcile before reload.');
   }
-  // One query checks the live attempt and the active metadata. Configuration files must
-  // always match storage; the in-memory policy may intentionally be one generation old.
-  private guardState(binding: Binding): { attemptGeneration: number; activeGeneration: number } {
+  // Pillar 5 band A plus the Pillar 2 fence set: one statement reads the live attempt, the
+  // active metadata and this agent's fence rows, and the on-disk configuration must always
+  // match storage (that digest check is NOT a fence; the in-memory policy may intentionally be
+  // one generation old). Built where today's guard runs, outside every mutation transaction.
+  private authorityView(binding: Binding): AuthorityView {
     BindingSchema.parse(binding);
     findAgent(this.policy, binding.agentId);
     const current = loadActiveConfiguration(this.root);
-    const row = this.database.get(
-      'SELECT a.policy_generation AS attempt_generation, m.policy AS policy, m.blueprint AS blueprint,' +
-      ' m.limits AS limits, m.policy_generation AS active_generation FROM attempts a CROSS JOIN metadata m' +
-      ' WHERE a.id=? AND a.agent=? AND a.session=? AND a.ended_at IS NULL AND m.singleton=1',
-      binding.attemptId, binding.agentId, binding.sessionId) as
-      | { attempt_generation?: number; policy?: string; blueprint?: string; limits?: string; active_generation?: number }
-      | undefined;
+    const rows = this.database.all(ATTEMPT_AUTHORITY_QUERY,
+      binding.attemptId, binding.agentId, binding.sessionId) as AttemptAuthorityRow[];
+    const row = rows[0];
     requireThat(row, 'STALE_ATTEMPT', 'Attempt is no longer the live binding.');
     requireThat(current.policyDigest === String(row.policy ?? '') &&
       current.blueprintDigest === String(row.blueprint ?? '') &&
       current.limitsDigest === String(row.limits ?? ''),
       'STALE_POLICY', 'Configuration changed; stop and reconcile before reload.');
-    return { attemptGeneration: Number(row.attempt_generation ?? 0), activeGeneration: Number(row.active_generation ?? 0) };
+    const basisGeneration = Number(row.attempt_generation ?? 0);
+    const activeGeneration = Number(row.active_generation ?? 0);
+    return {
+      attempt: binding.attemptId, agent: binding.agentId, basisGeneration, activeGeneration,
+      fenced: this.fences(rows, basisGeneration, activeGeneration),
+      configDigests: {
+        policy: String(row.policy ?? ''), blueprint: String(row.blueprint ?? ''), limits: String(row.limits ?? ''),
+      },
+    };
+  }
+  // The durable fence set: a transition AFTER this session's basis that named this agent (§2.2).
+  // A database whose active generation has no recorded revision was advanced by a runtime that
+  // classified nothing, so it is treated as R0 — over-fence, never under-fence.
+  private fences(rows: readonly AttemptAuthorityRow[], basisGeneration: number,
+    activeGeneration: number): AuthorityView['fenced'] {
+    const fenced = rows.filter(row => row.fence_generation !== null && row.fence_generation !== undefined)
+      .map(row => ({ generation: Number(row.fence_generation), scope: String(row.fence_scope ?? ''),
+        reason: String(row.fence_reason ?? '') }));
+    if (fenced.length || basisGeneration >= activeGeneration) return fenced;
+    if (this.database.get(POLICY_REVISION_EXISTS, activeGeneration)) return fenced;
+    return [{ generation: activeGeneration, scope: 'all',
+      reason: 'No policy revision was recorded for generation ' + activeGeneration +
+        '; every live attempt is fenced.' }];
+  }
+  // One query checks the live attempt and the active metadata. Configuration files must
+  // always match storage; the in-memory policy may intentionally be one generation old.
+  private guardState(binding: Binding): { attemptGeneration: number; activeGeneration: number } {
+    const view = this.authorityView(binding);
+    return { attemptGeneration: view.basisGeneration, activeGeneration: view.activeGeneration };
   }
   // Guard the live binding and current configuration without requiring the in-memory
   // policy to equal the active one. Old-generation sessions keep messaging and reads.
   private guard(binding: Binding): number { return this.guardState(binding).attemptGeneration; }
-  // Authority is the only thing a rebind revokes from a live old-generation session.
+  // Authority is the only thing a rebind revokes from a live session, and only when the
+  // transition fenced it. Same code (STALE_POLICY) as before; the message now names the fences.
   private authorityGuard(binding: Binding): void {
-    const state = this.guardState(binding);
-    requireThat(state.attemptGeneration === state.activeGeneration, 'STALE_POLICY',
-      'This session is pinned to policy generation ' + state.attemptGeneration + ' but generation ' +
-      state.activeGeneration + ' is active; restart the session to receive its authority.');
+    requireUnfenced(this.authorityView(binding));
+  }
+  // ---------------------------------------------------------------------------------------
+  // Pillar 5 gate seam. `send`/`ack` are the only front doors wired here; the runner, the
+  // recorded decisions and the external-verdict re-check are shared with every later door.
+  // ---------------------------------------------------------------------------------------
+  // Phase 10: the identity stage adds the generation fence to band A's facts.
+  private identityStage(): GateStage {
+    return { id: 'identity.binding', phase: 10, fail: 'closed',
+      check: ({ request, context }) => fenceVerdict(request.op, context.authority) };
+  }
+  // Phase 20: the directed-route check is pure policy; the ACK exact-recipient check reads
+  // the message row, so it runs as the phase-20 permission hook of the same stage.
+  private permissionStage(): GateStage {
+    return { id: 'permission', phase: 20, fail: 'closed',
+      check: ({ actor, request }) => {
+        if (request.op !== 'send') return { kind: 'allow' };
+        permitSend(this.policy, actor, request.to);
+        // Pillar 1 (3.3(2), 3.3(4)): interrupting is an explicit capability - blueprint field
+        // OR member grant, read through the EFFECTIVE permission - and it always carries a
+        // reason. Both refusals happen here, inside the send transaction, before any insert.
+        if (request.priority !== true) return { kind: 'allow' };
+        requireThat(typeof request.reason === 'string' && request.reason.trim().length > 0, 'INVALID_REQUEST',
+          'A priority send requires a reason: state why this recipient must stop and read now.');
+        requireThat(this.org.effectivePermissionOf(actor).canInterrupt, 'DENIED',
+          'Role(s) without canInterrupt may not send priority mail; the owner can grant it with member.grant.');
+        return { kind: 'allow' };
+      } };
+  }
+  // Phase 30: rationing is cheap and numeric, and must work with no model reachable.
+  private budgetStage(op: 'send' | 'ack'): GateStage {
+    return { id: 'budget', phase: 30, fail: 'closed',
+      check: ({ context, request }) => {
+        if (op !== 'send') return { kind: 'allow' };
+        // Pillar 1 (3.3(3)): a priority send is rationed per recipient from its own small
+        // budget; it never spends, and is never spent by, the 64-message peer budget.
+        if (request.op === 'send' && request.priority === true) {
+          const priorityPending = Number((this.database.get(PRIORITY_PENDING, request.to) as { n: number }).n);
+          requireThat(priorityPending < PRIORITY_CAPACITY, 'LIMIT',
+            'Priority ration reached for this recipient (' + PRIORITY_CAPACITY +
+            ' unread); they can still ACK to drain it.');
+          return { kind: 'allow' };
+        }
+        const pending = context.budget ? context.budget.peerPending : 0;
+        requireThat(pending < PEER_CAPACITY, 'LIMIT', 'Peer inbox capacity reached; recipients can still ACK to drain it.');
+        return { kind: 'allow' };
+      } };
+  }
+  // Phase 40: the Jev slot. No goal or rubric configured means no verdict supplied, so the
+  // pass-through allows; a supplied verdict is honoured only after the §1.3 re-checks.
+  private qualityStage(): GateStage {
+    return { id: 'quality.alignment', phase: 40, fail: 'open-recorded',
+      check: ({ actor, request, context }) => applyExternal(context.external?.['quality.alignment'], context,
+        { stage: 'quality.alignment', subjectDigest: digest({ op: request.op, actor, request }), fail: 'open-recorded' }) };
+  }
+  private gateStages(op: 'send' | 'ack'): readonly GateStage[] {
+    return [this.permissionStage(), this.budgetStage(op), this.qualityStage()];
+  }
+  private gateContext(binding: Binding, request: Send | Ack,
+    external?: Readonly<Record<string, ExternalVerdict>>): GateContext {
+    const count = (sql: string) => Number((this.database.get(sql, CONTROL_SENDER) as { n: number }).n);
+    return {
+      actor: binding.agentId, op: request.op, requestId: request.requestId, now: Date.now(),
+      authority: this.authorityView(binding),
+      // Capacity is read per field, so a replayed request never pays for a count it does not
+      // use and the send path performs exactly the one count it performs today.
+      budget: {
+        get peerPending() { return count(PEER_PENDING); },
+        get controlPending() { return count(CONTROL_PENDING); },
+        // Room capacity is enforced inside the rooms front door (Pillar 5 slice 5b).
+        get roomPending() { return 0; },
+      },
+      ...(external ? { external } : {}),
+    };
+  }
+  private recordGate(decision: GateRecord): void {
+    this.database.run(GATE_DECISION_INSERT, decision.actor, decision.stage, decision.verdict, decision.code,
+      decision.reason, decision.op, decision.requestId, decision.subjectDigest, decision.at);
+  }
+  // Run one front door's stages and effect in a single transaction; on denial the whole
+  // mutation rolls back, then the decision is recorded, then the original refusal is thrown.
+  private gated<R>(run: GateRun<R>, effect: () => R): R {
+    return gateTransaction(this.gate, this.database, run, effect);
+  }
+  // Pillar 5 band A for org/room mutations: identity resolves HERE, outside the mutation
+  // transaction, exactly where today's guard ran (authorityGuard/guard). A denial is recorded
+  // on its own, then thrown, so no mutation transaction is ever opened for a dead binding.
+  private admit(binding: Binding, request: Request): AuthorityView {
+    let authority: AuthorityView;
+    try {
+      authority = this.authorityView(binding);
+    } catch (error) {
+      const safe = safeError(error);
+      this.recordOutside('identity.binding', binding.agentId, request, safe.code, safe.message);
+      throw new ManifoldError(safe.code, safe.message);
+    }
+    const verdict = fenceVerdict(request.op, authority);
+    if (verdict.kind === 'deny') {
+      this.recordOutside('identity.binding', binding.agentId, request, verdict.code, verdict.reason);
+      throw new ManifoldError(verdict.code, verdict.reason);
+    }
+    return authority;
+  }
+  // No transaction is open here: the row is written on its own, and losing it still refuses.
+  private recordOutside(stage: string, actor: string, request: Request, code: string, reason: string): void {
+    try {
+      this.recordGate(gateDecision({ actor, stage, verdict: 'deny', code, reason, op: request.op,
+        requestId: 'requestId' in request ? String(request.requestId) : '',
+        subjectDigest: digest({ op: request.op, actor, request }) }));
+    } catch { /* retain the denial */ }
   }
   bind(agentId: string, sessionId: string): Binding {
     const binding = BindingSchema.parse({ agentId, sessionId, attemptId: randomUUID() });
@@ -269,17 +417,25 @@ export class Store {
       result.messageId, JSON.stringify(result));
     return result;
   }
-  private send(binding: Binding, request: Send): MutationResult {
-    return this.database.transaction(() => {
-      this.guard(binding); permitSend(this.policy, binding.agentId, request.to);
-      const replay = this.replay(binding.agentId, request);
-      if (replay) return replay;
-      const pending = Number(this.database.get(PEER_PENDING, CONTROL_SENDER)!.n);
-      requireThat(pending < PEER_CAPACITY, 'LIMIT', 'Peer inbox capacity reached; recipients can still ACK to drain it.');
-      const id = randomUUID();
+  private send(binding: Binding, request: Send, external?: Readonly<Record<string, ExternalVerdict>>): MutationResult {
+    // Same checks in the same order as the inline body: identity, route, receipt, capacity.
+    return this.gated<MutationResult>({
+      stages: this.gateStages('send'), identity: this.identityStage(), actor: binding.agentId, request,
+      context: () => this.gateContext(binding, request, external),
+      replay: () => this.replay(binding.agentId, request),
+      record: decision => this.recordGate(decision),
+    }, () => {
+      const id = randomUUID(), at = Date.now();
+      // 3.3(1): the flag rides the normal immutable row, so ordering stays exactly seq.
+      const priority = request.priority === true;
       const inserted = this.database.run(
-        'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
-        id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, Date.now());
+        'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at,priority) VALUES(?,?,?,?,?,?,?,?)',
+        id, binding.agentId, request.to, request.conversationId, request.correlationId ?? null, request.body, at,
+        priority ? 1 : 0);
+      // 3.3(4): one append-only audit row per ACCEPTED priority send, with its reason, in the
+      // same transaction as the message and its receipt. Unflagged sends write no such row.
+      if (priority)
+        this.database.run(PRIORITY_AUDIT_INSERT, binding.agentId, request.to, id, String(request.reason), at);
       return this.record(binding.agentId, request, { accepted: true, op: 'send', messageId: id, sequence: Number(inserted.lastInsertRowid) });
     });
   }
@@ -296,17 +452,36 @@ export class Store {
       randomUUID(), CONTROL_SENDER, assignee, 'control-assignment-' + assignment, assignment,
       heading + ' Read org.assignments for goal, acceptance and nextAction.', now);
   }
-  private ack(binding: Binding, request: Ack): MutationResult {
-    return this.database.transaction(() => {
-      this.guard(binding);
-      const roomAck = this.rooms.ack(binding.agentId, request);
-      if (roomAck) return roomAck;
-      const row = this.database.get('SELECT seq,recipient FROM messages WHERE id=?', request.messageId);
-      requireThat(row?.recipient === binding.agentId, 'DENIED', 'Only the exact message recipient can acknowledge.');
-      const replay = this.replay(binding.agentId, request);
-      if (replay) return replay;
+  // Permission grants are durable state, so the grantee must be woken by control mail that
+  // spends the same bounded control budget as every other control notice.
+  private notifyControl(actor: string, recipient: string, subject: string, body: string): void {
+    const pending = Number(this.database.get(CONTROL_PENDING, CONTROL_SENDER)!.n);
+    requireThat(pending < CONTROL_CAPACITY, 'LIMIT', 'Control notification capacity reached; recipients can still ACK to drain it.');
+    this.database.run(
+      'INSERT INTO messages(id,sender,recipient,conversation,correlation,body,created_at) VALUES(?,?,?,?,?,?,?)',
+      randomUUID(), CONTROL_SENDER, recipient, 'control-' + subject, null,
+      body + ' (' + actor + ').', Date.now());
+  }
+  private ack(binding: Binding, request: Ack, external?: Readonly<Record<string, ExternalVerdict>>): MutationResult {
+    let target: { seq?: number; recipient?: string } | undefined;
+    return this.gated<MutationResult>({
+      stages: this.gateStages('ack'), identity: this.identityStage(), actor: binding.agentId, request,
+      context: () => this.gateContext(binding, request, external),
+      // A room delivery is acknowledged by the rooms front door, exactly between identity
+      // and the direct-message permission check, as today.
+      branch: () => this.rooms.ack(binding.agentId, request),
+      // The exact-recipient check reads the message row once; the effect reuses that row.
+      permissionHook: () => {
+        target = this.database.get('SELECT seq,recipient FROM messages WHERE id=?', request.messageId) as
+          { seq?: number; recipient?: string } | undefined;
+        requireThat(target?.recipient === binding.agentId, 'DENIED', 'Only the exact message recipient can acknowledge.');
+      },
+      replay: () => this.replay(binding.agentId, request),
+      record: decision => this.recordGate(decision),
+    }, () => {
+      requireThat(target, 'STORAGE_UNAVAILABLE', 'Acknowledge target disappeared inside its transaction.');
       this.database.run('UPDATE messages SET processed_at=COALESCE(processed_at,?) WHERE id=?', Date.now(), request.messageId);
-      return this.record(binding.agentId, request, { accepted: true, op: 'ack', messageId: request.messageId, sequence: Number(row.seq) });
+      return this.record(binding.agentId, request, { accepted: true, op: 'ack', messageId: request.messageId, sequence: Number(target.seq) });
     });
   }
   private message(raw: unknown): Message {
@@ -333,7 +508,9 @@ export class Store {
     if (missing.length) throw new ManifoldError('INVALID_REQUEST',
       'Invalid op ' + op + ': missing required field(s) ' + missing.join(', ') + '.');
   }
-  execute(binding: Binding, input: unknown) {
+  // `external` is the trusted in-process 4a input (Pillar 5 §1.3). It is a parameter, never a
+  // request field, so a peer or model can never submit its own judgment.
+  execute(binding: Binding, input: unknown, options?: { external?: Readonly<Record<string, ExternalVerdict>> }) {
     if (input && typeof input === 'object' && !Array.isArray(input) &&
         (input as { op?: unknown }).op === 'org.phases' && !Object.hasOwn(input, 'assignment'))
       throw new ManifoldError('INVALID_REQUEST',
@@ -356,15 +533,22 @@ export class Store {
       return { ok: true, result };
     }
     if (request.op === 'room.post') {
-      this.guard(binding);
-      return { ok: true, result: this.rooms.post(binding.agentId, request) };
+      // Identity (band A) resolves outside the room transaction, as today's guard did.
+      const authority = this.admit(binding, request);
+      return { ok: true, result: this.rooms.post(binding.agentId, request, authority) };
     }
-    if (request.op === 'room.read') {
+    if (request.op === 'room.read' || request.op === 'room.digest') {
       this.guard(binding);
-      return this.rooms.read(binding.agentId, request);
+      // Pillar 3 (3c): a digest is a read too — off the gate, same access check, no cursor move.
+      if (request.op === 'room.digest') return this.rooms.digest(binding.agentId, request);
+      const read = this.rooms.read(binding.agentId, request);
+      // Pillar 3 (3b): reuse the ONE projection rule; no fields means the untouched read.
+      return 'fields' in request && request.fields ? this.project(read, request.fields) : read;
     }
     if (request.op === 'send' || request.op === 'ack') {
-      const result = request.op === 'send' ? this.send(binding, request) : this.ack(binding, request);
+      const result = request.op === 'send'
+        ? this.send(binding, request, options?.external)
+        : this.ack(binding, request, options?.external);
       let delivery: Record<string, unknown>;
       try {
         const row = this.database.get('SELECT published_at,observed_at,processed_at FROM messages WHERE id=?', result.messageId)!;
@@ -383,9 +567,10 @@ export class Store {
       return { ok: true, result, delivery };
     }
     if (request.op !== 'status' && request.op !== 'peers' && request.op !== 'inbox' && request.op !== 'history' && request.op !== 'now') {
-      if (AUTHORITY_MUTATIONS.has(request.op)) this.authorityGuard(binding);
-      else this.guard(binding);
-      const result = this.org.execute(binding.agentId, request);
+      // Identity (band A) resolves OUTSIDE the mutation transaction, at today's placement:
+      // OrgStorage.execute asserts the configuration, then mutate() opens its own transaction.
+      const authority = this.admit(binding, request);
+      const result = this.org.execute(binding.agentId, request, authority);
       const finished = this.org.finishLaunches(result as typeof result & { ok: true; result?: OrgMutationResult });
       return 'fields' in request && request.fields ? this.project(finished, request.fields) : finished;
     }
@@ -402,18 +587,32 @@ export class Store {
       }
       const { ok: _ok, ...identity } = who;
       const pending = Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n);
+      // Pillar 1 (§3.3): priority mail lists first and stays stable on `seq` inside each group.
+      // Per-recipient pending is already bounded (peer + priority + control rations), so the sort
+      // is trivial; the `priority` key appears only on a priority row, which keeps an inbox with
+      // no priority mail byte-identical to today.
       const pendingMessages = this.database.all(
-        'SELECT id, sender, conversation, created_at FROM messages INDEXED BY inbox_pending' +
-        ' WHERE recipient=? AND processed_at IS NULL ORDER BY seq LIMIT 5', binding.agentId)
+        'SELECT id, sender, conversation, created_at, priority FROM messages INDEXED BY inbox_pending' +
+        ' WHERE recipient=? AND processed_at IS NULL ORDER BY priority DESC, seq LIMIT 5', binding.agentId)
         .map(row => ({ id: row.id, sender: row.sender, conversationId: row.conversation,
-          kind: 'note', createdAt: row.created_at }));
+          kind: 'note', createdAt: row.created_at, ...(Number(row.priority) === 1 ? { priority: true } : {}) }));
       const pendingRooms = this.rooms.pending(binding.agentId, 5);
+      // Pillar 3 (3a): per-room unread cursors, so an agent skips rooms with nothing new. Only
+      // rooms with unread mail appear, so a caught-up view is exactly today's shape.
+      const roomUnread = this.rooms.unreadByRoom(binding.agentId);
       return { ok: true, whoami: identity, assignments: page.items, next: page.next,
-        pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms };
+        pending: pending + this.rooms.pendingCount(binding.agentId), pendingMessages, pendingRooms,
+        ...(roomUnread.length ? { roomUnread } : {}) };
     }
-    if (request.op === 'status') return { ok: true, projectId: this.policy.projectId, binding,
-      pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n)
-        + this.rooms.pendingCount(binding.agentId) };
+    if (request.op === 'status') {
+      // Pillar 1 (§3.3): the receiver marker is one bounded count on the priority partial index,
+      // reported only when non-zero so a project with no priority mail keeps today's bytes.
+      const priorityPending = Number(this.database.get(PRIORITY_PENDING, binding.agentId)!.n);
+      return { ok: true, projectId: this.policy.projectId, binding,
+        pending: Number(this.database.get('SELECT COUNT(*) AS n FROM messages INDEXED BY inbox_pending WHERE recipient=? AND processed_at IS NULL', binding.agentId)!.n)
+          + this.rooms.pendingCount(binding.agentId),
+        ...(priorityPending ? { priorityPending } : {}) };
+    }
     if (request.op === 'peers') {
       const registered = new Set(this.database.all('SELECT agent FROM attempts WHERE ended_at IS NULL').map(row => row.agent));
       const ordered = this.policy.agents.filter(a => !request.after || a.id > request.after)

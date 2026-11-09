@@ -1,0 +1,5 @@
+LIVE TEST 15 — priority mail from a permitted sender. Use only the manifold tool. Do this, then stop.
+1) {"op":"team.compose","requestId":"t15-compose","template":"crew","size":3,"reason":"priority run","launch":true}
+2) {"op":"send","requestId":"t15-priority","to":"w1","conversationId":"t15","body":"stop and read: the release is blocked","priority":true,"reason":"release blocker needs an immediate decision"}
+3) {"op":"send","requestId":"t15-normal","to":"w1","conversationId":"t15","body":"this one is ordinary mail"}
+Do not resend and do not retry. Print every exact result and stop.
