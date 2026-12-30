@@ -13,7 +13,7 @@ import { LimitsSchema } from '../types/limits.ts';
 import type { Limits } from '../types/limits.ts';
 import { PolicyRebindRequestSchema, PolicyRebindResultSchema } from '../types/storage.ts';
 import type { PolicyRebindResult } from '../types/storage.ts';
-import { POLICY_FENCE_SCHEMA, SCHEMA, SCHEMA_VERSION } from './schema.ts';
+import { POLICY_FENCE_SCHEMA, POLICY_REVISION_EXISTS, SCHEMA, SCHEMA_VERSION } from './schema.ts';
 import { classifyRebind } from './classify.ts';
 import { readWorkspaceBlock } from './launch.ts';
 import { loadActiveConfiguration } from '../loader/index.ts';
@@ -94,6 +94,9 @@ export class Database {
       // match a configuration that genuinely has no blueprint, and never a team blueprint.
       const row = this.db.prepare('SELECT * FROM metadata WHERE singleton=1').get() as Record<string, unknown> | undefined;
       if (!row) return;
+      // INSERT OR IGNORE takes the write lock even when it changes nothing: without this read, every
+      // open would wait behind a concurrent writer for the whole busy timeout.
+      if (this.db.prepare(POLICY_REVISION_EXISTS).get(Number(row.policy_generation ?? 1))) return;
       const current = loadActiveConfiguration(root);
       const storedBlueprint = row.blueprint === undefined ? '' : String(row.blueprint);
       if (current.policyDigest !== String(row.policy ?? '') ||

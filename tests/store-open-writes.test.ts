@@ -34,3 +34,16 @@ test('a store adopts the running role only while it is unrecorded', t => {
     f.manifest.humanFacingRole);
   second.close();
 });
+
+test('opening an existing store does not wait behind a concurrent writer', t => {
+  const f = fixture(t);
+  f.open().close();
+  const writer = new DatabaseSync(join(f.root, STATE), { timeout: 5000 });
+  writer.exec('BEGIN IMMEDIATE');
+  try {
+    const started = performance.now();
+    f.open().close();
+    // The busy timeout is 5 seconds; any write on open would spend all of it here.
+    assert.ok(performance.now() - started < 4000, 'open waited for the write lock');
+  } finally { writer.exec('ROLLBACK'); writer.close(); }
+});
