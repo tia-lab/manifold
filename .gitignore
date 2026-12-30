@@ -16,6 +16,10 @@ coverage/
 .dev
 .env
 
+# private working material, kept local
+/AGENTS.md
+/docs/
+
 # live test runtime
 tests/live/**/root/
 tests/live/**/verified.json

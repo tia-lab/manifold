@@ -331,7 +331,6 @@ Opt into the live transport test with
 ## Further reading
 
 - [USAGE.md](USAGE.md) — configuration, commands, files and rebind boundaries.
-- [AGENTS.md](AGENTS.md) — working rules and current authorization.
 - [Manifold onboarding skill](.pi/skills/manifold-onboard/SKILL.md) — fresh-agent handoff.
 - [Specification index](specs/README.md), [product](specs/product.md),
   [runtime](specs/runtime.md), [communication](specs/communication.md),
@@ -340,4 +339,3 @@ Opt into the live transport test with
   [overlay TUI](specs/manifold-overlay.md), [engineering](specs/engineering.md),
   [structure](specs/structure.md), [profile composition](specs/profile-composition.md),
   [acceptance](specs/acceptance.md), [acceptance log](specs/acceptance-log.md).
-- [Architecture](docs/architecture.md), [layer-2 organization](docs/layer2-organization.md).
