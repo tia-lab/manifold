@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const repo = resolve(import.meta.dirname, '..');
@@ -16,12 +16,13 @@ const SKIP_DIRS = ['node_modules', '.git', '.dev', '.pi/manifold/state', '.pi/ma
 const SCAN_ROOTS = ['src', 'skills', 'tests', 'examples', '.pi/manifold/profiles'];
 
 function walk(dir: string, files: string[] = []): string[] {
-  for (const entry of readdirSync(dir)) {
-    const path = join(dir, entry);
+  // Symlinks are live-test runtime roots under /tmp, possibly dangling: neither directory nor file here.
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
     const rel = relative(repo, path);
     if (SKIP_DIRS.some(skip => rel === skip || rel.startsWith(skip + '/'))) continue;
-    if (statSync(path).isDirectory()) walk(path, files);
-    else if (/\.(ts|md|json)$/.test(entry)) files.push(rel);
+    if (entry.isDirectory()) walk(path, files);
+    else if (entry.isFile() && /\.(ts|md|json)$/.test(entry.name)) files.push(rel);
   }
   return files;
 }

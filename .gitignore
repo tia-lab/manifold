@@ -26,5 +26,6 @@ tests/live/**/verified.json
 tests/live/**/observations.jsonl
 
 tests/live/**/root
+tests/live/**/root-ceiling
 tests/live/**/root-unreachable
 tests/live/**/unreachable

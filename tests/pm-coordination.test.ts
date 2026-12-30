@@ -24,6 +24,8 @@ function pmFixture(t: { after(fn: () => void): void }) {
   const profile = JSON.parse(readFileSync(profileSource, 'utf8'));
   const original = ['lead', 'arch-1', 'eng-1', 'eng-2', 'rev-1', 'pm-1', 'pm-2'];
   profile.agents = profile.agents.filter((agent: { id: string }) => original.includes(agent.id));
+  // The tracked profile points at the owner's issue directory, which exists on one machine only.
+  profile.issue.path = root;
   // The PM owns its work team, so the fixture grants pm-work composition to the pm role.
   writeFileSync(join(root, '.pi/manifold/profiles/pm-managed.json'), JSON.stringify(profile));
   writeFileSync(join(root, '.pi/manifold/config.json'), JSON.stringify({
