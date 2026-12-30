@@ -320,12 +320,15 @@ bun run release 0.0.1 --initial
 bun run release patch --push
 ```
 
-The release command requires a clean tree, runs `npm run check` and `npm test`,
-bumps `patch`, `minor` or `major`, creates a `chore(release): vX.Y.Z` commit and
-an annotated tag locally. Nothing is pushed unless `--push` is present. The
+The release command requires a clean tree and a green CI run on GitHub for the
+current commit (read with `gh`), runs `npm run check` and `npm test`, bumps
+`patch`, `minor` or `major`, creates a `chore(release): vX.Y.Z` commit and an
+annotated tag locally. Nothing is pushed unless `--push` is present. A pushed `v*`
+tag runs CI again and then creates the GitHub Release from `CHANGELOG.md`. The
 package is `private`, so this does not publish to a registry.
 
-Opt into the live transport test with
+CI runs the check and the full test suite, including the live transport test, on
+every push to `main` and every pull request. Locally, opt into that test with
 `MANIFOLD_TEST_NATS=nats://127.0.0.1:4222 npm test` on an authorized broker.
 
 ## Further reading

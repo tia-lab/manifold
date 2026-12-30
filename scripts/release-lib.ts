@@ -37,6 +37,24 @@ export function renderSection(version: string, date: string, commits: ReleaseCom
   return '## [' + version + '] - ' + date + '\n\n' + (body || '### Other\n\n- No recorded changes.') + '\n';
 }
 
+export type CiRun = { status: string; conclusion: string | null };
+
+// Runs are newest first, as GitHub lists them; a rerun replaces an older result.
+export function ciState(runs: CiRun[]): 'green' | 'pending' | 'failed' | 'missing' {
+  const latest = runs[0];
+  if (!latest) return 'missing';
+  if (latest.status !== 'completed') return 'pending';
+  return latest.conclusion === 'success' ? 'green' : 'failed';
+}
+
+export function changelogSection(changelog: string, version: string): string {
+  const lines = changelog.split('\n');
+  const start = lines.findIndex(line => line.startsWith('## [' + version + ']'));
+  if (start < 0) return '';
+  const length = lines.slice(start + 1).findIndex(line => line.startsWith('## ['));
+  return lines.slice(start + 1, length < 0 ? undefined : start + 1 + length).join('\n').trim();
+}
+
 export function mergeChangelog(existing: string, section: string): string {
   const header = '# Changelog\n\nAll notable changes to this project are documented here.\n';
   if (!existing.trim()) return header + '\n' + section;

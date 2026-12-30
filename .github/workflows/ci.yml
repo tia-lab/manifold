@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Every commit on main keeps its own result: the release script reads it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Check and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The check links the host SDK from an installed Pi; the version is pinned here.
+      - name: Install Pi
+        run: npm install --global @earendil-works/pi-coding-agent@1.10.0
+
+      - name: Check
+        run: npm run check
+
+      - name: Test, including live NATS transport
+        env:
+          MANIFOLD_TEST_NATS: nats://127.0.0.1:4222
+        run: npm test

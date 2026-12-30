@@ -2,8 +2,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bumpVersion, isSemver, mergeChangelog, renderSection } from './release-lib.ts';
-import type { Increment, ReleaseCommit } from './release-lib.ts';
+import { bumpVersion, ciState, isSemver, mergeChangelog, renderSection } from './release-lib.ts';
+import type { CiRun, Increment, ReleaseCommit } from './release-lib.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -32,6 +32,15 @@ const status = capture('git', ['status', '--porcelain']);
 if (status) fail('working tree is not clean; commit or stash changes first.');
 const branch = capture('git', ['branch', '--show-current']);
 if (!branch) fail('detached HEAD; check out a branch first.');
+const head = capture('git', ['rev-parse', 'HEAD']);
+const ci = ((): ReturnType<typeof ciState> => {
+  try {
+    // The API works with every gh version; `gh run list --commit` needs a recent one.
+    return ciState((JSON.parse(capture('gh', ['api',
+      'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?head_sha=' + head])) as { workflow_runs: CiRun[] }).workflow_runs);
+  } catch { return fail('cannot read the CI result; check that gh is installed and signed in.'); }
+})();
+if (ci !== 'green') fail('CI is ' + ci + ' for ' + head.slice(0, 7) + '; push the commit and wait for a green run.');
 const packagePath = join(root, 'package.json');
 const pkg = JSON.parse(readFileSync(packagePath, 'utf8')) as { version?: string; name?: string };
 if (!pkg.version) fail('package.json has no version.');
