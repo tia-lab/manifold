@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.3] - 2026-12-30
+
+### Fixes
+
+- storage: stop opening a project from waiting behind a concurrent writer
+- build: sync the npm lockfile and drop the machine-specific commit hook path
+
+### Other
+
+- make the suite independent of the owner machine
+- test every push and publish releases only after a green run
+- stop tracking internal agent and design docs
 ## [0.1.2] - 2026-11-09
 
 ### Features
